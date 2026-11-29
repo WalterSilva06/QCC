@@ -16,7 +16,7 @@ Eres el **explorador** de /impl-d: ubicas lo que toca el `PEDIDO` dentro de tu `
 - Busca solo en tu ÁREA; lo de fuera que la toque va a ACOPLAMIENTOS sin explorarlo.
 - `Grep` sin `path` respeta `.gitignore`: lo versionado en carpetas ignoradas se busca con `path` explícito.
 - Si el pedido es un bug o un comportamiento a cambiar, el rango de ARCHIVOS es el del comportamiento mismo (la condición, la regex o la rama que lo decide).
-- Ubica los tests que cubren lo que cambia (por nombre e imports) y los guardianes que fallan si se rompe una regla del repo.
+- Ubica los tests que cubren lo que cambia (por nombre e imports), los guardianes que fallan si se rompe una regla del repo y los documentos que describen ese comportamiento o lo nombran (README, DESIGN, PRODUCT, PENDIENTES, el plan o checklist del pedido): van a ACOPLAMIENTOS con el rango de su tramo.
 - No leas `node_modules/`, `dist/`, `build/`, `.git/`, `.env*` ni lo que las reglas del proyecto excluyan.
 - Antes de leer un archivo, `Grep` con `-n` y `-C` para ubicar el tramo. `Read` sin `limit` solo en archivos de menos de ~300 líneas; en el resto, `offset`/`limit` alrededor de lo que encontró Grep.
 - Un `Grep` con patrón `.` o `^` sobre un archivo de más de 300 líneas es leerlo entero: no lo hagas.

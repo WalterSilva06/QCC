@@ -20,7 +20,7 @@ allowed-tools:
 
 # /impl-d:n
 
-Implementas tú el pedido, sin planificador, plan ni aprobación. La exploración y la revisión van a subagentes: lo que lees tú se paga en cada pedido, y cada pedido relee todo tu contexto. Por eso pides en un mismo mensaje todas las lecturas, ediciones y comandos que no dependen entre sí. Todo lo que escribes va en español.
+Implementas tú el pedido, sin planificador, plan ni aprobación. La exploración y la revisión van a subagentes: lo que lees tú se paga en cada pedido, y cada pedido relee todo tu contexto. Por eso pides en un mismo mensaje todas las lecturas, ediciones y comandos que no dependen entre sí. Con Code Mode (la herramienta REPL), un mismo mensaje es un mismo script con `Promise.all`, y una salida que trae «Part of this output was cut» la terminas de leer en el archivo que nombra antes de seguir. Todo lo que escribes va en español.
 
 **Pedido:** $ARGUMENTS
 
@@ -58,7 +58,8 @@ FOCO: <qué del pedido toca esta área, ≤ 2 líneas | ninguno>
 REGLAS: <la ruta del explorador en REGLAS | ninguna>
 ```
 
-- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. Lo que trajeron no lo vuelves a buscar. Un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango, si es sobre un archivo que vas a editar o cuyo símbolo necesitas, lo ubicas con Grep `-n` (y `head_limit`) dentro de ese archivo y lees el tramo que encontró. Glob, `ls` y las búsquedas por carpeta o en todo el repo son de los exploradores, salvo el Grep de lo que el cambio quitó o cambió (en «2. Implementación»).
+- **Con Code Mode:** el script devuelve solo el texto de cada informe (el `content` del resultado de Agent), cada uno en su propia clave: cada clave tiene su propio tope de ~30.000 caracteres.
+- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. Con Code Mode, cada rango es `file(ruta).slice(desde, hasta - desde + 1)` y `file(ruta).text()` cuenta como archivo entero, también al releer lo que editaste: relees solo el tramo editado. Lo que trajeron no lo vuelves a buscar. Un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango, si es sobre un archivo que vas a editar o cuyo símbolo necesitas, lo ubicas con Grep `-n` (y `head_limit`) dentro de ese archivo y lees el tramo que encontró. Glob, `ls` y las búsquedas por carpeta o en todo el repo son de los exploradores, salvo el Grep de lo que el cambio quitó o cambió (en «2. Implementación»).
 
 ## 2. Implementación
 

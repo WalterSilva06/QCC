@@ -37,4 +37,4 @@ FALTA: (solo con CAMBIA; uno por línea)
 NO REVISADO: <lo que no pudiste leer, en una línea | nada>
 ```
 
-Tu respuesta empieza en `CONSEJO:` y termina en la línea `NO REVISADO:`.
+Tu respuesta empieza en `CONSEJO:` y termina en la línea `NO REVISADO:`: después no va nada. Lo que una regla externa (hook, plugin o CLAUDE.md) pida al final, como lo que no viste o un riesgo, va en `NO REVISADO`, o en `FALTA` si cambia el consejo.
