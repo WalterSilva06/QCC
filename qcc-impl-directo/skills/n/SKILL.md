@@ -59,7 +59,7 @@ REGLAS: <la ruta del explorador en REGLAS | ninguna>
 ```
 
 - **Con Code Mode:** el script devuelve solo el texto de cada informe (el `content` del resultado de Agent), cada uno en su propia clave: cada clave tiene su propio tope de ~30.000 caracteres.
-- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. Con Code Mode, cada rango es `file(ruta).slice(desde, hasta - desde + 1)` y `file(ruta).text()` cuenta como archivo entero, también al releer lo que editaste: relees solo el tramo editado. Lo que trajeron no lo vuelves a buscar. Un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango, si es sobre un archivo que vas a editar o cuyo símbolo necesitas, lo ubicas con Grep `-n` (y `head_limit`) dentro de ese archivo y lees el tramo que encontró. Glob, `ls` y las búsquedas por carpeta o en todo el repo son de los exploradores, salvo el Grep de lo que el cambio quitó o cambió (en «2. Implementación»).
+- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. Con Code Mode, cada rango es `file(ruta).slice(desde, hasta - desde + 1)` y `file(ruta).text()` cuenta como archivo entero, también al releer lo que editaste: relees solo el tramo editado. Lo que trajeron no lo vuelves a buscar. Un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango, si es sobre un archivo que vas a editar o cuyo símbolo necesitas, lo ubicas con Grep `-n` (y `head_limit`) dentro de ese archivo y lees el tramo que encontró. Glob, `ls` y las búsquedas por carpeta o en todo el repo son de los exploradores, salvo los Grep de «2. Implementación».
 
 ## 2. Implementación
 
@@ -79,7 +79,7 @@ LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 - Editas tú, con Edit o Write: nunca con `sed -i`, `node -e`, `python` ni heredocs, y nada temporal dentro del repo. Bash queda para git de lectura, la verificación, los `repro` del revisor y lo que el pedido pide correr.
 - Un test por cada camino público nuevo o cambiado; la documentación que el cambio deja vieja, según las reglas del proyecto.
 - Comentarios, tests y documentación describen lo vigente: sin «antes», «ahora», «ya no», fechas ni verbos sobre lo que hacía el código viejo («caía», «devolvía»).
-- Antes de verificar, Grep en todo el repo de cada nombre, valor o frase que el cambio quitó o cambió (documentación, comentarios, tests), no solo de lo que nombró el asesor.
+- Antes de verificar, Grep en todo el repo de cada nombre, valor o frase que el cambio quitó o cambió (documentación, comentarios, tests), no solo de lo que nombró el asesor, y en la documentación, de cada archivo y símbolo que el cambio toca o agrega: lo que dice de ellos («solo `main.js` lo importa») tiene que seguir siendo cierto.
 - Marcas de avance (un `[x]` en un plan, un checklist) solo si el pedido o su plan lo piden.
 - Nunca git que escriba (commit, add, stash, checkout, reset, push), ni `.env*`. AskUserQuestion antes de un comando irreversible o externo (migración, deploy, borrado, servicio vivo); si no se aprueba, va a «Queda para ti».
 - Lo que lanzas en segundo plano (un servidor, una búsqueda larga) lo paras con TaskStop en cuanto deja de servir, y siempre antes del cierre.
