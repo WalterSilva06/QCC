@@ -141,6 +141,18 @@ test('lo sacado del índice con git rm --cached sale en su commit y queda en dis
   assert.doesNotMatch(r.stdout, /Quedó sin commit/)
 })
 
+test('un renombre en stage («viejo -> nuevo», como en git status) entra entero en su commit', () => {
+  const { dir } = repo()
+  escribir(dir, 'viejo.txt', 'texto\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Viejo')
+  git(dir, 'mv', 'viejo.txt', 'nuevo.txt')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['viejo.txt -> nuevo.txt'], 'Renombra viejo']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '-M', '--name-status', '--format=', 'HEAD'), 'R100\tviejo.txt\tnuevo.txt')
+  assert.equal(git(dir, 'status', '--short'), '')
+})
+
 test('corta en el primer fallo: no sigue con los demás commits ni con el push y dice qué quedó en stage', () => {
   const { dir, remoto } = repo()
   escribir(dir, '.git/hooks/pre-commit', '#!/bin/sh\ngit diff --cached --name-only | grep -q b.txt && exit 1\nexit 0\n')

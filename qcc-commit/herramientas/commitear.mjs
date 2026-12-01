@@ -99,14 +99,16 @@ function listar(rutas, nuevos) {
 }
 
 /**
- * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los `.env*`.
+ * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los `.env*`. Un renombre en stage
+ * llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas.
  * @param {string[]} archivos
  * @param {string[]} excluidos
  * @returns {{ versionados: string[], nuevos: string[], sacados: string[], faltan: string[] }}
  */
 function abrir(archivos, excluidos) {
-  const sacados = archivos.filter((a) => esEnv(a) || estaExcluida(a, excluidos))
-  const pedidas = archivos.filter((a) => !sacados.includes(a))
+  const rutas = archivos.flatMap((a) => a.split(' -> '))
+  const sacados = rutas.filter((a) => esEnv(a) || estaExcluida(a, excluidos))
+  const pedidas = rutas.filter((a) => !sacados.includes(a))
   if (!pedidas.length) return { versionados: [], nuevos: [], sacados, faltan: [] }
   const todos = { versionados: listar(pedidas, false), nuevos: listar(pedidas, true) }
   const cae = (f, a) => f === a || (a.endsWith('/') && f.startsWith(a))
