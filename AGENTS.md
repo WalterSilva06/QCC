@@ -3,7 +3,7 @@
 Herramientas personales para Claude Code, en tres plugins de un marketplace (`qcc`, en `.claude-plugin/marketplace.json`; se instalan con `claude plugin install <plugin>@qcc`). Los plugins y sus comandos tienen nombre corto, pero las carpetas conservan el largo. Cada plugin lleva `.claude-plugin/plugin.json`, `skills/`, `agents/`, `herramientas/` y, salvo `impl`, `hooks/hooks.json`:
 
 - **`panel`** (carpeta `qcc-panel/`): mod con un panel lateral que muestra el contexto de la sesión, los límites de uso, el esfuerzo y el consumo de tokens. Comando `/panel`. Ver [MODS.md](MODS.md).
-- **`impl`** (carpeta `qcc-impl/`): `/impl:n`, el flujo principal y el recomendado, sin plan ni aprobación y con el esfuerzo de `/effort`, con su modo que delega (`/impl:p`, experimental: la sesión no edita, deriva frentes parejos a trabajadores a la vez y revisa cada uno al terminar); las skills, su explorador, su asesor, su trabajador, su revisor, `corrida.mjs` (lo que la skill inyecta al empezar, el diff contra el estado inicial, el % de los límites que gastó y la fila de `registros/impl.jsonl`), sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md#impl).
+- **`impl`** (carpeta `qcc-impl/`): `/impl:n`, el flujo principal y el recomendado, sin plan ni aprobación y con el esfuerzo de `/effort`, con su modo que delega (`/impl:p`, experimental: la sesión no edita, deriva frentes parejos a trabajadores a la vez y revisa cada uno al terminar) y su modo opencode (`/impl:o`, experimental: lo mismo, con `deepseek-v4.1-flash` en opencode como trabajador y Opus de respaldo); las skills, su explorador, su asesor, su trabajador, su revisor, `corrida.mjs` (lo que la skill inyecta al empezar, el diff contra el estado inicial, el % de los límites que gastó y la fila de `registros/impl.jsonl`) y `trabajar.mjs` (el trabajador de `/impl:o`), sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md#impl).
 - **`commit`** (carpeta `qcc-commit/`): el flujo `/commit`, con su agente, su guardia `solo-git` y `commitear.mjs`, que hace los commits y el push con la respuesta del agente y anota cada corrida en `registros/commit.jsonl`. Ver [FLUJOS.md](FLUJOS.md).
 
 Los flujos corren como plugins: sus herramientas se llaman con `${CLAUDE_PLUGIN_ROOT}/herramientas/…`, y la guardia de `commit` va en su `hooks/hooks.json` y decide por el `agent_type` del evento (`commit:qcc-generador-commit`), porque los agentes de un plugin ignoran `hooks:` en su frontmatter. Los `subagent_type` llevan el prefijo del plugin (`impl:`, `commit:`); los agentes conservan su nombre `qcc-…`. Los registros de los flujos (`impl.jsonl`, `commit.jsonl`) están en `~/.claude/flujos/registros`, compartidos entre cuentas. Los plugins se leen desde este repo.
@@ -28,11 +28,12 @@ qcc-impl/                         plugin impl
   .claude-plugin/plugin.json      manifiesto
   skills/n/SKILL.md               /impl:n, el modo normal
   skills/p/SKILL.md               /impl:p, el modo que delega: sigue skills/n/SKILL.md, pero la implementación y las correcciones van a trabajadores, con una revisión por frente y una de integración
+  skills/o/SKILL.md               /impl:o, el modo opencode: sigue skills/p/SKILL.md, pero cada frente lo implementa deepseek-v4.1-flash en opencode con trabajar.mjs, con un trabajador Opus de respaldo
   agents/qcc-explorador.md        explorador Haiku low de /impl
   agents/qcc-asesor.md            asesor Opus high de /impl: revisa el enfoque antes de editar
-  agents/qcc-trabajador.md        trabajador Opus de /impl:p, con el esfuerzo de la sesión: implementa un frente y sus correcciones
-  agents/qcc-revisor.md           revisor Opus de /impl, un nivel arriba de la sesión (high como mínimo); en /impl:p, de un frente o de la integración
-  herramientas/                   corrida.mjs (--inicio: límites, base, mapa, verificación, reglas y memoria; --arbol y --diff; --fin: % de 5 h y semanal y la fila de impl.jsonl) y su test
+  agents/qcc-trabajador.md        trabajador Opus de /impl:p y respaldo de /impl:o, con el esfuerzo de la sesión: implementa un frente y sus correcciones; su cuerpo es también el mensaje de flash
+  agents/qcc-revisor.md           revisor Opus de /impl, un nivel arriba de la sesión (high como mínimo); en /impl:p y /impl:o, de un frente o de la integración
+  herramientas/                   corrida.mjs (--inicio: límites, base, mapa, verificación, reglas y memoria; --arbol y --diff; --fin: % de 5 h y semanal y la fila de impl.jsonl), trabajar.mjs (el trabajador de /impl:o: corre un frente en opencode, marca lo que editó fuera de su frente o corrió de más y deja su estado para --fin), opencode.json (sus permisos), sus tests y trabajar.humo.mjs (la prueba de humo de /impl:o, con opencode de verdad)
 qcc-commit/                       plugin commit
   .claude-plugin/plugin.json      manifiesto
   hooks/hooks.json                solo-git.mjs en PreToolUse (Bash, PowerShell)
@@ -63,6 +64,8 @@ node --test "qcc-impl/herramientas/*.test.mjs"
 ```
 
 Los cuatro comandos tienen que terminar sin errores antes de dar algo por hecho. Qué no prueban los tests del panel está en [MODS.md](MODS.md#verificar).
+
+`node --test qcc-impl/herramientas/trabajar.humo.mjs` prueba `/impl:o` con opencode y flash de verdad: gasta tokens y necesita red, así que no es uno de los cuatro y se corre aparte. Sin opencode o sin el modelo, se salta.
 
 ## Convenciones
 
