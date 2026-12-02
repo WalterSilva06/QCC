@@ -49,7 +49,7 @@ Sin exploración solo si el MAPA suma menos de ~2.000 líneas: lees tú. Si no, 
 
 - **Reparto:** las líneas del MAPA que toca el pedido, con sus tests y documentos. Cada explorador cubre ~2.000 líneas, nunca más de 2.200, con su `ÁREA` por carpeta y sin solapar; una línea del MAPA que pasa de eso se parte por grupos de archivos (los grandes los nombra el MAPA). Un área que cabe en uno no se reparte. Hasta 24, todos en un mismo mensaje; uno que el harness no deja arrancar (tiene tope de subagentes simultáneos) lo relanzas en cuanto termina otro.
 - **No caben en 24:** con `-p`, los archivos que el pedido nombra y los que importan o los importan; sin `-p`, AskUserQuestion qué acotar. Lo que queda afuera va a «Riesgos pendientes» como no explorado.
-- Agent `impl:qcc-explorador-directo`, sin overrides y con `run_in_background: false`. El prompt, nada más; el `PEDIDO` va literal, y lo que esa área tiene que buscar va en `FOCO`:
+- Agent `impl:qcc-explorador`, sin overrides y con `run_in_background: false`. El prompt, nada más; el `PEDIDO` va literal, y lo que esa área tiene que buscar va en `FOCO`:
 
 ```
 PEDIDO: <literal>
@@ -63,7 +63,7 @@ REGLAS: <la ruta del explorador en REGLAS | ninguna>
 
 ## 2. Implementación
 
-**Antes de editar**, Agent `impl:qcc-asesor-directo`, sin overrides y con `run_in_background: false`. El prompt, nada más:
+**Antes de editar**, Agent `impl:qcc-asesor`, sin overrides y con `run_in_background: false`. El prompt, nada más:
 
 ```
 PEDIDO: <literal>
@@ -93,7 +93,7 @@ LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 
 ## 4. Revisión
 
-Agent `impl:qcc-revisor-directo`, con el `effort` de «Esfuerzo» como único override y `run_in_background: false`. El prompt, nada más:
+Agent `impl:qcc-revisor`, con el `effort` de «Esfuerzo» como único override y `run_in_background: false`. El prompt, nada más:
 
 ```
 PEDIDO: <literal>

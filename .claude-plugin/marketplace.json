@@ -5,6 +5,6 @@
   "plugins": [
     { "name": "panel", "source": "./qcc-panel" },
     { "name": "commit", "source": "./qcc-commit" },
-    { "name": "impl", "source": "./qcc-impl-directo" }
+    { "name": "impl", "source": "./qcc-impl" }
   ]
 }

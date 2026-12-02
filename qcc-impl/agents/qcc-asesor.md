@@ -1,5 +1,5 @@
 ---
-name: qcc-asesor-directo
+name: qcc-asesor
 description: Asesor de solo lectura de /impl: antes de editar, compara el enfoque de la sesión con el pedido literal y responde SIGUE o CAMBIA con lo que falta. No edita ni escribe código. No usar fuera de ese flujo.
 tools: Read, Glob, Grep
 model: opus

@@ -23,7 +23,7 @@ Son herramientas personales, en tres plugins del marketplace `qcc` (`.claude-plu
 | Plugin | Carpeta | Qué es | Documentación |
 |---|---|---|---|
 | 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo y los subagentes. | [MODS.md](MODS.md) |
-| ⚡ `impl` | `qcc-impl-directo/` | `/impl:n`, el flujo principal y el recomendado, y `:p` (experimental): sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl) |
+| ⚡ `impl` | `qcc-impl/` | `/impl:n`, el flujo principal y el recomendado, y `:p` (experimental): sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl) |
 | 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios, con push opcional; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
 ## Panel
@@ -51,7 +51,7 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 
 | Comando | Para qué |
 |---|---|
-| `/impl:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó. Con `-p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). Sin carpeta de flujo ni pasos en el panel; cada corrida queda en `registros/impl.jsonl`. |
+| `/impl:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó. Con `-p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). Cada corrida queda en `registros/impl.jsonl`. |
 | `/impl:p <qué cambiar>` | Igual que `/impl:n`, pero la sesión no edita: parte el pedido en frentes parejos sin archivos en común y los deriva a la vez a trabajadores Opus, con cada corrección; revisa cada frente al terminar mientras siguen los demás, verifica y cierra con una revisión de la integración. Su contexto queda chico en tareas largas. |
 | `/commit [--solo \| --rama] [por qué]` | Separa los cambios sin commit en grupos lógicos, hace un commit en español por grupo y los sube con push, sin preguntar. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
 
@@ -95,7 +95,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` lo 
 claude plugin validate qcc-panel
 claude plugin test qcc-panel
 node --test "qcc-commit/herramientas/*.test.mjs"
-node --test "qcc-impl-directo/herramientas/*.test.mjs"
+node --test "qcc-impl/herramientas/*.test.mjs"
 ```
 
 Los cuatro comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)).

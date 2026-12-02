@@ -3,7 +3,7 @@
 Herramientas personales para Claude Code, en tres plugins de un marketplace (`qcc`, en `.claude-plugin/marketplace.json`; se instalan con `claude plugin install <plugin>@qcc`). Los plugins y sus comandos tienen nombre corto, pero las carpetas conservan el largo. Cada plugin lleva `.claude-plugin/plugin.json`, `skills/`, `agents/`, `herramientas/` y, salvo `impl`, `hooks/hooks.json`:
 
 - **`panel`** (carpeta `qcc-panel/`): mod con un panel lateral que muestra el contexto de la sesión, los límites de uso, el esfuerzo y el consumo de tokens. Comando `/panel`. Ver [MODS.md](MODS.md).
-- **`impl`** (carpeta `qcc-impl-directo/`): `/impl:n`, el flujo principal y el recomendado, sin plan ni aprobación y con el esfuerzo de `/effort`, con su modo que delega (`/impl:p`, experimental: la sesión no edita, deriva frentes parejos a trabajadores a la vez y revisa cada uno al terminar); las skills, su explorador, su asesor, su trabajador, su revisor, `corrida.mjs` (lo que la skill inyecta al empezar, el diff contra el estado inicial, el % de los límites que gastó y la fila de `registros/impl.jsonl`), sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md#impl).
+- **`impl`** (carpeta `qcc-impl/`): `/impl:n`, el flujo principal y el recomendado, sin plan ni aprobación y con el esfuerzo de `/effort`, con su modo que delega (`/impl:p`, experimental: la sesión no edita, deriva frentes parejos a trabajadores a la vez y revisa cada uno al terminar); las skills, su explorador, su asesor, su trabajador, su revisor, `corrida.mjs` (lo que la skill inyecta al empezar, el diff contra el estado inicial, el % de los límites que gastó y la fila de `registros/impl.jsonl`), sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md#impl).
 - **`commit`** (carpeta `qcc-commit/`): el flujo `/commit`, con su agente, su guardia `solo-git` y `commitear.mjs`, que hace los commits y el push con la respuesta del agente y anota cada corrida en `registros/commit.jsonl`. Ver [FLUJOS.md](FLUJOS.md).
 
 Los flujos corren como plugins: sus herramientas se llaman con `${CLAUDE_PLUGIN_ROOT}/herramientas/…`, y la guardia de `commit` va en su `hooks/hooks.json` y decide por el `agent_type` del evento (`commit:qcc-generador-commit`), porque los agentes de un plugin ignoran `hooks:` en su frontmatter. Los `subagent_type` llevan el prefijo del plugin (`impl:`, `commit:`); los agentes conservan su nombre `qcc-…`. Los registros de los flujos (`impl.jsonl`, `commit.jsonl`) están en `~/.claude/flujos/registros`, compartidos entre cuentas. Los plugins se leen desde este repo.
@@ -24,14 +24,14 @@ PENDIENTES.md                     lo que queda abierto, una línea por ítem (lo
 .claude/qcc-implementador.json    pasos de verificación de /impl
 .claude/qcc-implementador/        reglas de /impl para este repo (un archivo por rol)
 .claude-plugin/marketplace.json   marketplace «qcc» con los tres plugins (panel, impl, commit)
-qcc-impl-directo/                 plugin impl
+qcc-impl/                         plugin impl
   .claude-plugin/plugin.json      manifiesto
   skills/n/SKILL.md               /impl:n, el modo normal
   skills/p/SKILL.md               /impl:p, el modo que delega: sigue skills/n/SKILL.md, pero la implementación y las correcciones van a trabajadores, con una revisión por frente y una de integración
-  agents/qcc-explorador-directo.md  explorador Haiku low de /impl
-  agents/qcc-asesor-directo.md    asesor Opus high de /impl: revisa el enfoque antes de editar
-  agents/qcc-trabajador-directo.md  trabajador Opus de /impl:p, con el esfuerzo de la sesión: implementa un frente y sus correcciones
-  agents/qcc-revisor-directo.md   revisor Opus de /impl, un nivel arriba de la sesión (high como mínimo); en /impl:p, de un frente o de la integración
+  agents/qcc-explorador.md        explorador Haiku low de /impl
+  agents/qcc-asesor.md            asesor Opus high de /impl: revisa el enfoque antes de editar
+  agents/qcc-trabajador.md        trabajador Opus de /impl:p, con el esfuerzo de la sesión: implementa un frente y sus correcciones
+  agents/qcc-revisor.md           revisor Opus de /impl, un nivel arriba de la sesión (high como mínimo); en /impl:p, de un frente o de la integración
   herramientas/                   corrida.mjs (--inicio: límites, base, mapa, verificación, reglas y memoria; --arbol y --diff; --fin: % de 5 h y semanal y la fila de impl.jsonl) y su test
 qcc-commit/                       plugin commit
   .claude-plugin/plugin.json      manifiesto
@@ -59,7 +59,7 @@ qcc-panel/                        plugin panel
 claude plugin validate qcc-panel
 claude plugin test qcc-panel
 node --test "qcc-commit/herramientas/*.test.mjs"
-node --test "qcc-impl-directo/herramientas/*.test.mjs"
+node --test "qcc-impl/herramientas/*.test.mjs"
 ```
 
 Los cuatro comandos tienen que terminar sin errores antes de dar algo por hecho. Qué no prueban los tests del panel está en [MODS.md](MODS.md#verificar).
@@ -67,7 +67,7 @@ Los cuatro comandos tienen que terminar sin errores antes de dar algo por hecho.
 ## Convenciones
 
 - Código, comentarios, nombres y textos de UI en **español** (`medida`, `releerSemana`, «sin respuestas anotadas todavía»). Los términos técnicos y los niveles de esfuerzo quedan en inglés.
-- Estilo: sin punto y coma, comillas simples y JSDoc breve en español. La línea en blanco antes de `return` rige solo en `qcc-panel/`; `qcc-impl-directo/` y `qcc-commit/` no la usan.
+- Estilo: sin punto y coma, comillas simples y JSDoc breve en español. La línea en blanco antes de `return` rige solo en `qcc-panel/`; `qcc-impl/` y `qcc-commit/` no la usan.
 - Las del panel (atoms, hotkeys, versión) están en [MODS.md](MODS.md#convenciones-del-panel).
 - Documentación: describe cómo funciona el sistema ahora. Se reescribe la parte que cambió y se borra lo que dejó de ser cierto, sin «antes…/ahora…», «se cambió», fechas, versiones ni historial (eso lo guarda git), y solo con lo que un lector necesita para usar o mantener el sistema. Si un cambio no altera nada documentado, la documentación no se toca.
 - Pendientes: lo que queda abierto va en `PENDIENTES.md` (local, fuera de git), una línea por ítem, sin fecha; lo resuelto se borra, no se tacha.

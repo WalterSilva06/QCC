@@ -1,5 +1,5 @@
 ---
-name: qcc-explorador-directo
+name: qcc-explorador
 description: Explorador de solo lectura de /impl: ubica archivos, tests y acoplamientos de un pedido en su área. No usar fuera de ese flujo.
 tools: Read, Glob, Grep
 model: haiku

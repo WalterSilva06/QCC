@@ -1,5 +1,5 @@
 ---
-name: qcc-revisor-directo
+name: qcc-revisor
 description: Revisor de solo lectura de /impl: revisa el cambio sin commit contra el pedido literal y responde APROBADO o RECHAZADO con problemas concretos. No edita. No usar fuera de ese flujo.
 tools: Read, Glob, Grep, Bash
 model: opus

@@ -37,7 +37,7 @@ Es /impl:n con una diferencia: tú no editas. Orquestas: exploras, escribes los 
 
 **Asesor:** el de /impl:n, antes del primer trabajador, con `ENFOQUE` de hasta 15 líneas: por frente, sus archivos y su parte del pedido, con sus valores, tests y documentación. `LEÍDO` lleva también el `LEER` de cada frente. `CAMBIA` se resuelve igual que en /impl:n.
 
-**Trabajadores:** los frentes que no esperan a otro, todos en un mismo mensaje: Agent `impl:qcc-trabajador-directo`, con `run_in_background: true` (cada uno avisa al terminar y su revisión arranca sin esperar a los demás; no los esperas con comandos) y en `effort` el esfuerzo de la sesión (si no hay, sin override); uno que el harness no deja arrancar lo relanzas en cuanto termina otro. Uno que espera a otro lo lanzas cuando ese reporta `HECHO`. El prompt, nada más; el `PEDIDO` va literal y la `TAREA` copia los valores, textos y formatos del pedido sin resumirlos:
+**Trabajadores:** los frentes que no esperan a otro, todos en un mismo mensaje: Agent `impl:qcc-trabajador`, con `run_in_background: true` (cada uno avisa al terminar y su revisión arranca sin esperar a los demás; no los esperas con comandos) y en `effort` el esfuerzo de la sesión (si no hay, sin override); uno que el harness no deja arrancar lo relanzas en cuanto termina otro. Uno que espera a otro lo lanzas cuando ese reporta `HECHO`. El prompt, nada más; el `PEDIDO` va literal y la `TAREA` copia los valores, textos y formatos del pedido sin resumirlos:
 
 ```
 PEDIDO: <literal>
@@ -57,7 +57,7 @@ MEMORIA: <la ruta de MEMORIA | ninguna>
 
 ## 4. Revisión
 
-Una por frente, que arranca cuando ese frente termina, y una de integración al final. Cada una es Agent `impl:qcc-revisor-directo`, con el `effort` de «Esfuerzo» como único override, `run_in_background: true` (sigues con lo demás y su veredicto te llega al terminar) y el prompt de «4. Revisión» de /impl:n con lo de abajo. Un RECHAZADO (el árbol, el test de cada PROBLEMA, `DESCARTADOS`, el ciclo siguiente) y lo de tras un APROBADO son los de /impl:n, con cada corrección a cargo de su trabajador (ver «Correcciones») y el tope de «Límite»: los `descartado:` de sus `NOTAS` van a `DESCARTADOS`.
+Una por frente, que arranca cuando ese frente termina, y una de integración al final. Cada una es Agent `impl:qcc-revisor`, con el `effort` de «Esfuerzo» como único override, `run_in_background: true` (sigues con lo demás y su veredicto te llega al terminar) y el prompt de «4. Revisión» de /impl:n con lo de abajo. Un RECHAZADO (el árbol, el test de cada PROBLEMA, `DESCARTADOS`, el ciclo siguiente) y lo de tras un APROBADO son los de /impl:n, con cada corrección a cargo de su trabajador (ver «Correcciones») y el tope de «Límite»: los `descartado:` de sus `NOTAS` van a `DESCARTADOS`.
 
 - **De frente:** cuando su trabajador reporta `HECHO` (un ROJO propio en sus `TESTS` va antes como corrección). Después de `PEDIDO` van `FRENTE`, `ARCHIVOS` y `TAREA` de su encargo, con lo que sumaron sus correcciones, y `VERIFICACIÓN` es la línea `TESTS` del reporte. Lo que se corrige en un frente ya revisado (sus PROBLEMAS o un ROJO de la verificación) lo revisa un ciclo más de ese frente, con `CORRECCIONES` desde el `--arbol` que tomas antes de mandar la corrección.
 - **De integración:** con todos los frentes en `HECHO` y la verificación en VERDE, sin esperar las revisiones de frente en curso. Revisa solo lo que no ve ninguna de frente: los archivos sin dueño, lo que un frente usa de otro y que cada parte del pedido esté hecha en algún frente. Después de `SUCIOS PREVIOS` van:

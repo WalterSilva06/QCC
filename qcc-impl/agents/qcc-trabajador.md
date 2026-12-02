@@ -1,5 +1,5 @@
 ---
-name: qcc-trabajador-directo
+name: qcc-trabajador
 description: Trabajador de /impl:p: implementa el frente del pedido que le deriva la sesión, editando solo sus archivos (otros trabajadores pueden editar los suyos a la vez); corre sus tests, reporta y aplica las correcciones que le devuelve la sesión. No usar fuera de ese flujo.
 tools: Read, Edit, Write, Glob, Grep, Bash
 model: opus

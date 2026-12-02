@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -11,7 +11,16 @@ const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 const RESET_5H = '2026-11-14T05:00:00.000Z'
 const RESET_SEM = '2026-11-16T09:00:00.000Z'
 const lectura = (t, pct5, pctSem, reset5 = RESET_5H, resetSem = RESET_SEM) => ({ t, five_hour: { pct: pct5, resetsAt: reset5 }, seven_day: { pct: pctSem, resetsAt: resetSem } })
-const temporal = (nombre) => fs.mkdtempSync(path.join(os.tmpdir(), `qcc-impl-${nombre}-`))
+/** Las carpetas de `temporal`: se borran al terminar el archivo. */
+const temporales = []
+const temporal = (nombre) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `qcc-impl-${nombre}-`))
+  temporales.push(dir)
+  return dir
+}
+after(() => {
+  for (const dir of temporales) fs.rmSync(dir, { recursive: true, force: true })
+})
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 
 /** Un repo con `a.txt` en el commit y `suelto.txt` sin seguimiento. */
@@ -131,13 +140,13 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
     fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: tipo }))
     fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), lineas([uso(`${id}-1`, t, 3, { content: [{ type: 'text', text: texto }] })]))
   }
-  agente('e1', 'impl:qcc-explorador-directo', '2026-11-14T01:00:10Z', 'ARCHIVOS')
-  agente('r2', 'impl:qcc-revisor-directo', '2026-11-14T01:05:00Z', 'VEREDICTO: APROBADO\nCRITERIOS:')
-  agente('r1', 'impl:qcc-revisor-directo', '2026-11-14T01:03:00Z', 'VEREDICTO: RECHAZADO')
-  agente('viejo', 'impl:qcc-revisor-directo', '2026-11-13T23:00:00Z', 'VEREDICTO: APROBADO')
-  agente('a1', 'impl:qcc-asesor-directo', '2026-11-14T01:02:00Z', 'CONSEJO: SIGUE')
-  agente('t1', 'impl:qcc-trabajador-directo', '2026-11-14T01:02:30Z', 'ESTADO: HECHO')
-  agente('t2', 'impl:qcc-trabajador-directo', '2026-11-14T01:02:31Z', 'ESTADO: HECHO')
+  agente('e1', 'impl:qcc-explorador', '2026-11-14T01:00:10Z', 'ARCHIVOS')
+  agente('r2', 'impl:qcc-revisor', '2026-11-14T01:05:00Z', 'VEREDICTO: APROBADO\nCRITERIOS:')
+  agente('r1', 'impl:qcc-revisor', '2026-11-14T01:03:00Z', 'VEREDICTO: RECHAZADO')
+  agente('viejo', 'impl:qcc-revisor', '2026-11-13T23:00:00Z', 'VEREDICTO: APROBADO')
+  agente('a1', 'impl:qcc-asesor', '2026-11-14T01:02:00Z', 'CONSEJO: SIGUE')
+  agente('t1', 'impl:qcc-trabajador', '2026-11-14T01:02:30Z', 'ESTADO: HECHO')
+  agente('t2', 'impl:qcc-trabajador', '2026-11-14T01:02:31Z', 'ESTADO: HECHO')
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, '-p arregla el login')
   assert.equal(r.modo, 'normal')
@@ -165,7 +174,7 @@ test('consumoDe anota qué revisó cada revisor de /impl:p', () => {
   const sub = path.join(dir, 's', 'subagents')
   fs.mkdirSync(sub, { recursive: true })
   const revisor = (id, t, prompt, texto) => {
-    fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'impl:qcc-revisor-directo' }))
+    fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'impl:qcc-revisor' }))
     fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), [
       { type: 'user', timestamp: t, message: { role: 'user', content: prompt } },
       { type: 'assistant', timestamp: t, message: { id: `${id}-1`, model: 'claude-opus-5-5', usage: { output_tokens: 1 }, content: [{ type: 'text', text: texto }] } },
