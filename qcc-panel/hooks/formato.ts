@@ -2,7 +2,7 @@
 
 import type { SessionContextBreakdown } from 'claude-code'
 
-import type { Desglose, FilaSemana, Historial, Parte, Pesado, Pestana } from '../types'
+import type { Desglose, FilaSemana, Parte, Pesado, Pestana } from '../types'
 
 const MINUTO = 60_000
 const HORA = 60 * MINUTO
@@ -23,17 +23,6 @@ export function barraPartida(parte: number, sub: number, ancho: number): { princ
   const celdasSub = Math.min(Math.max(Math.round((sub / 100) * ancho), 0), llenas)
 
   return { principal: '█'.repeat(llenas - celdasSub), sub: '█'.repeat(celdasSub), vacio: '░'.repeat(ancho - llenas) }
-}
-
-/**
- * Como `barraPartida`, con un tramo más: las celdas del hilo principal durante un flujo, que salen de
- * `principal`. `flujo` es un porcentaje de la sección (0-100) y nunca pasa de lo que queda en `principal`.
- */
-export function barraTramos(parte: number, flujo: number, sub: number, ancho: number): { principal: string, flujo: string, sub: string, vacio: string } {
-  const b = barraPartida(parte, sub, ancho)
-  const celdasFlujo = Math.min(Math.max(Math.round((flujo / 100) * ancho), 0), b.principal.length)
-
-  return { principal: b.principal.slice(celdasFlujo), flujo: '█'.repeat(celdasFlujo), sub: b.sub, vacio: b.vacio }
 }
 
 /** Un trozo de barra ya dibujado: su texto y su color. */
@@ -62,17 +51,15 @@ export function unirPorColor(trozos: readonly TrozoBarra[]): TrozoBarra[] {
 }
 
 /**
- * El desglose de una fila por tramos: «directo 6,4M · orquestador 3,5M · sub 3M», sin los tramos en 0.
- * Sin flujo ni sub, vacío. Si no cabe en `ancho` (mínimo 1) quita los espacios y, si aún no cabe, recorta con «…».
+ * El desglose de una fila por tramos: «directo 6,4M · sub 3M», sin los tramos en 0.
+ * Sin sub, vacío. Si no cabe en `ancho` (mínimo 1) quita los espacios y, si aún no cabe, recorta con «…».
  */
-export function desgloseTramos(f: Pick<FilaSemana, 'total' | 'flujo' | 'sub'>, ancho: number): string {
-  const flujo = f.flujo ?? 0
+export function desgloseTramos(f: Pick<FilaSemana, 'total' | 'sub'>, ancho: number): string {
   const sub = f.sub ?? 0
-  if (flujo <= 0 && sub <= 0) return ''
+  if (sub <= 0) return ''
 
   const partes = [
-    { nombre: 'directo', n: Math.max(0, f.total - flujo - sub) },
-    { nombre: 'orquestador', n: flujo },
+    { nombre: 'directo', n: Math.max(0, f.total - sub) },
     { nombre: 'sub', n: sub },
   ]
     .filter(p => p.n > 0)
@@ -283,19 +270,10 @@ export function repartir(medidas: readonly number[], ancho: number, separacion =
 }
 
 /**
- * Si lo leído antes de `flujos.jsonl` sirve todavía: solo con `v: 7` (una caché de una versión anterior trae filas de otro registro, no trae los
- * tokens ni el % de 5 h de cada fila, trae dólares o `totales` de más, y sigue viva tras `/reload-plugins`) y con la misma fecha de modificación.
+ * La pestaña guardada si es una de las tres; con cualquier otro valor (también un `flujo` o un `historial` guardados, que no son pestañas), `'inicio'`.
+ * Con `vista`, `agentes` en `false` oculta «Agentes» y también da `'inicio'`; sin ella, todas valen.
  */
-export function historialVigente(actual: Pick<Historial, 'v' | 'mtimeMs'> | null | undefined, mtimeMs: number): boolean {
-  return actual != null && actual.v === 7 && actual.mtimeMs === mtimeMs
-}
-
-/**
- * La pestaña guardada si es una de las cuatro; con cualquier otro valor (también el viejo `flujo`), `'inicio'`. Con `vista`, una
- * pestaña oculta (`historial` o `agentes` en `false`) también da `'inicio'`; sin ella, todas valen.
- */
-export function pestanaValida(x: unknown, vista?: { historial: boolean; agentes?: boolean }): Pestana {
-  if (x === 'historial') return vista?.historial === false ? 'inicio' : x
+export function pestanaValida(x: unknown, vista?: { agentes?: boolean }): Pestana {
   if (x === 'agentes') return vista?.agentes === false ? 'inicio' : x
 
   return x === 'semana' ? x : 'inicio'

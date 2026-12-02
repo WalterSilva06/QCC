@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Color, EngineInterface, Register, SessionContextUsage, SessionRateLimit, TurnStepResult } from 'claude-code'
 
-import type { Actividad, Esfuerzo, FilaSemana, Flujo, Medida, Pestana, Semana } from '../types'
+import type { Actividad, Esfuerzo, FilaSemana, Medida, Pestana, Semana } from '../types'
 import {
   agentesEnCurso,
   anotarAgente,
@@ -11,50 +11,27 @@ import {
   cerrarAgente,
   anotarFondo,
   esperaFondo,
+  nombreModelo,
   pasarAEspera,
   quitarFondo,
   filasEnEspera,
   resumenAgentes,
+  rolDeAgente,
 } from './agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from './cache'
 import { comandoCarpeta, tipoDeRuta } from './carpeta'
 import type { SistemaCarpeta } from './carpeta'
-import { decidirFreno } from './freno'
-import {
-  abrirEspera,
-  anotarConfig,
-  anotarExplorador,
-  avanzar,
-  baseDeUso,
-  cerrarEspera,
-  cerrarExploradorSinId,
-  congelarConsumo,
-  datosDeExplorador,
-  iniciarFlujo,
-  marcarAgente,
-  marcarOrquestador,
-  nombreOrquestador,
-  resumenFlujo,
-  rolDeAgente,
-  senalAlTerminar,
-  senalDeHerramienta,
-  sumarGasto,
-  sumarGastoDeExplorador,
-  terminarFlujo,
-} from './flujo'
-import { cifraMinutos, leerHistorial, lineasHistorial, promedioHistorial, rutaHistorial, rutaLimites, snapshotLimites, unirHistorial } from './historial'
-import { COPIA_NORMAL, detectar, rutaSkill, vistaDe } from './instalados'
+import { rutaLimites, snapshotLimites } from './limites'
 import {
   aDesglose,
   barra,
-  barraTramos,
+  barraPartida,
   conPulso,
   cuando,
   cuotaUsado,
   desgloseTramos,
   etiquetasAlineadas,
   falta,
-  historialVigente,
   lineaContexto,
   lineaLimite,
   marcador,
@@ -122,11 +99,7 @@ const semana = atom({ plugin: 'panel', key: 'semana' } as const, null)
 const sesion = atom({ plugin: 'panel', key: 'sesion' } as const, null)
 const pestana = atom({ plugin: 'panel', key: 'pestana' } as const, 'inicio')
 const actividad = atom({ plugin: 'panel', key: 'actividad' } as const, {})
-const flujo = atom({ plugin: 'panel', key: 'flujo' } as const, null)
-const historial = atom({ plugin: 'panel', key: 'historial' } as const, null)
 const home = atom({ plugin: 'panel', key: 'home' } as const, null)
-const freno = atom({ plugin: 'panel', key: 'freno' } as const, null)
-const instalados = atom({ plugin: 'panel', key: 'instalados' } as const, null)
 const cache = atom({ plugin: 'panel', key: 'cache' } as const, null)
 const avisoContexto = atom({ plugin: 'panel', key: 'avisoContexto' } as const, 0)
 const agentes = atom({ plugin: 'panel', key: 'agentes' } as const, [])
@@ -144,9 +117,6 @@ const PREF_PESTANA = 'prefs:pestana'
 
 /** Color del tramo de subagentes en las dos tablas («Esta sesión» y «Esta semana»). */
 const COLOR_SUB = 'purple_FOR_SUBAGENTS_ONLY'
-
-/** Color del tramo del hilo principal durante un flujo en las barras de «Esta sesión» y «Esta semana»; distinto de `claude`, de `COLOR_SUB` y de success/warning/subtle de los ■. */
-const COLOR_FLUJO = 'cyan_FOR_SUBAGENTS_ONLY'
 
 /** Columnas de las cifras de cada fila: total (7) + salida (7). */
 const COLUMNAS_CIFRAS = 14
@@ -170,27 +140,15 @@ async function anotarUso(
   modelo: string,
   nivel: NivelEsfuerzo,
   subagente: boolean,
-  deFlujo: boolean,
   uso: Uso,
 ) {
   await enFila(async () => {
     const k = `${PREFIJO}${await $.session.id()}`
     const t = await $.clock.now()
     const antes = comoRegistro(await $.store.get(k))
-    await $.store.set(k, anotar(antes, t, clave(modelo, nivel, subagente, deFlujo), uso))
+    await $.store.set(k, anotar(antes, t, clave(modelo, nivel, subagente), uso))
   })
   await releerSemana($)
-}
-
-/** Si hay un flujo en curso en esta sesión. Nunca rechaza: ante un fallo dice que no. */
-async function enFlujo($: EngineInterface): Promise<boolean> {
-  try {
-    const f = await read($, flujo)
-
-    return f !== null && f.estado === 'en curso'
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -269,19 +227,7 @@ async function mostrarPestanas($: EngineInterface) {
   }
 }
 
-/** La lectura del historial en vuelo, compartida: otra petición mientras tanto espera a esta en vez de abrir una segunda. */
-let lecturaHistorial: Promise<void> | null = null
-
-/** La fecha de modificación (ms) de `ruta`; `null` si no existe o no se puede mirar. */
-async function fechaDeRegistro($: EngineInterface, ruta: string): Promise<number | null> {
-  try {
-    return (await $.fs.stat(ruta)).mtimeMs
-  } catch {
-    return null
-  }
-}
-
-/** El pedido de la carpeta personal en vuelo, compartido: la detección de implementadores y el historial no abren dos `node -p`. */
+/** El pedido de la carpeta personal en vuelo, compartido: dos escrituras del snapshot de límites no abren dos `node -p`. */
 let lecturaCasa: Promise<string> | null = null
 
 /** Pide la carpeta personal a `node` si aún no se conoce (`''` si falla y no se repite). Nunca rechaza. */
@@ -295,7 +241,7 @@ async function pedirCarpetaPersonal($: EngineInterface): Promise<string> {
       const r = await $.process.run(['node', '-p', 'require("os").homedir()'], { timeoutMs: 5_000 })
       if (r.exitCode === 0) pedida = r.stdout.trim()
     } catch {
-      // Sin la carpeta personal no hay historial.
+      // Sin la carpeta personal el snapshot solo se escribe con `CLAUDE_CONFIG_DIR`.
     }
     await update($, home, () => pedida)
 
@@ -314,49 +260,6 @@ function carpetaPersonal($: EngineInterface): Promise<string> {
   }
 
   return lecturaCasa
-}
-
-/**
- * Lee `flujos.jsonl` si cambió desde la última vez: pide la carpeta personal una vez (`''` si falla y no se repite),
- * mira la fecha del archivo y solo lo lee si es otra. Un fallo, o que el archivo no exista, deja el historial como estaba.
- */
-async function leerArchivoHistorial($: EngineInterface) {
-  try {
-    const casa = await carpetaPersonal($)
-
-    const ruta = rutaHistorial(casa)
-    if (ruta === null) return
-
-    const mtimeMs = await fechaDeRegistro($, ruta)
-    // El archivo no existe: el historial queda como estaba.
-    if (mtimeMs === null) return
-
-    const actual = (await read($, historial)) ?? null
-    // Una caché sin `v: 7` viene de una versión anterior (con filas de otro registro, sin los tokens o el % de 5 h de cada fila, con dólares o con `totales`): se vuelve a leer.
-    if (historialVigente(actual, mtimeMs)) return
-
-    // Un archivo que existe y no se deja leer deja el historial como estaba (lanza).
-    const texto = await $.fs.read(ruta)
-    if (typeof texto !== 'string') return
-
-    // En pantalla van solo las 10 filas más recientes.
-    const filas = unirHistorial([leerHistorial(texto, 10)], 10)
-
-    await update($, historial, () => ({ v: 7 as const, mtimeMs, filas }))
-  } catch {
-    // Sin archivo o sin lectura el historial queda como estaba.
-  }
-}
-
-/** Relee el historial. Nunca rechaza: un fallo del panel no puede frenar una pulsación, un turno ni el arranque. */
-function releerHistorial($: EngineInterface): Promise<void> {
-  if (lecturaHistorial === null) {
-    lecturaHistorial = leerArchivoHistorial($).finally(() => {
-      lecturaHistorial = null
-    })
-  }
-
-  return lecturaHistorial
 }
 
 /** Lo último que se escribió en `qcc-limites.json` (sin su hora) y cuándo: con los mismos límites se reescribe a lo sumo una vez por minuto. */
@@ -386,64 +289,6 @@ async function escribirLimites($: EngineInterface, limites: readonly SessionRate
   }
 }
 
-/** Si existe `ruta`: `true` o `false`; `null` si no se pudo comprobar (dudoso, no «no está»). */
-async function existeArchivo($: EngineInterface, ruta: string | null): Promise<boolean | null> {
-  if (ruta === null) return null
-  try {
-    const r: unknown = await $.fs.exists(ruta)
-
-    return typeof r === 'boolean' ? r : null
-  } catch {
-    return null
-  }
-}
-
-/**
- * Detecta qué implementadores hay instalados (ajustes y `SKILL.md`) y actualiza el atom solo si el resultado cambió.
- * Nunca rechaza: un fallo del panel no puede frenar el arranque ni el tick, y un fallo de detección deja todo visible.
- */
-async function detectarInstalados($: EngineInterface): Promise<void> {
-  try {
-    let ajustes: unknown = null
-    try {
-      ajustes = await $.settings.read()
-    } catch {
-      // Sin ajustes legibles la detección es dudosa.
-    }
-    const casa = await carpetaPersonal($)
-    const normal = await existeArchivo($, rutaSkill(casa, COPIA_NORMAL))
-    const nuevo = detectar({ ajustes, normal })
-    const actual = (await read($, instalados)) ?? null
-    if (actual !== null && actual.normal === nuevo.normal) return
-
-    await update($, instalados, () => nuevo)
-  } catch {
-    // Sin detección el panel muestra todo.
-  }
-}
-
-/**
- * Cambia el flujo en curso con la hora actual (para el tiempo de cada paso). Nunca rechaza:
- * un fallo del panel no puede frenar una skill, una herramienta ni el fin de un turno.
- */
-async function marcarFlujo($: EngineInterface, cambio: (f: Flujo | null, t: number) => Flujo | null) {
-  try {
-    const t = await $.clock.now()
-    await update($, flujo, f => cambio(f, t))
-  } catch {
-    // Sin seguimiento la sección queda como estaba.
-  }
-}
-
-/** Lo gastado por esta sesión, fila por fila. Nunca rechaza: sin ello el consumo del flujo queda sin dato. */
-async function readSesion($: EngineInterface): Promise<Semana | null> {
-  try {
-    return await read($, sesion)
-  } catch {
-    return null
-  }
-}
-
 /** Suma una herramienta al subagente que la llama (un agente desconocido no cambia nada). Nunca rechaza: no puede frenar una herramienta. */
 async function contarHerramienta($: EngineInterface, agentId: string | null | undefined, enFondo = false) {
   try {
@@ -469,7 +314,7 @@ async function registrarGastoAgente(
   esfuerzo: string | number | undefined,
 ) {
   try {
-    const nombre = modelo === '' ? '' : nombreOrquestador(modelo, esfuerzo)
+    const nombre = modelo === '' ? '' : nombreModelo(modelo, esfuerzo)
     await update($, agentes, antes => anotarGasto(antes ?? [], agentId, uso, nombre))
   } catch {
     // Sin la cuenta, la línea del agente queda sin cifras.
@@ -539,7 +384,6 @@ async function anotarAlVolver(
 
 /**
  * Elige la pestaña, la recuerda entre sesiones y lleva la fila de pestañas al borde de la ventana. Pulsarla de nuevo no cambia nada.
- * Con «Historial» mira además si `flujos.jsonl` cambió.
  */
 async function elegirPestana($: EngineInterface, p: Pestana) {
   await update($, pestana, () => p)
@@ -556,18 +400,6 @@ async function elegirPestana($: EngineInterface, p: Pestana) {
   } catch {
     // Sin reloj no hay desplazamiento.
   }
-  if (p !== 'historial') return
-
-  // Al abrir la pestaña se mira si el archivo cambió; la pestaña ya cambió, esto solo añade el historial.
-  // Con la carpeta personal ya conocida solo se mira el archivo y se espera; sin ella, `node -p` puede tardar y la pulsación no lo espera.
-  let conocida = false
-  try {
-    conocida = ((await read($, home)) ?? null) !== null
-  } catch {
-    // Sin saberlo, no se espera.
-  }
-  const lectura = releerHistorial($)
-  if (conocida) await lectura
 }
 
 async function precisar($: EngineInterface) {
@@ -711,7 +543,6 @@ export const register: Register = on => {
       // Sin limpiar, la caducidad de la espera lo corrige.
     }
     try {
-      // `flujo` no se vacía aquí: un `/reload-plugins` a mitad de flujo no lo pierde.
       const guardada = pestanaValida(await $.store.get(PREF_PESTANA))
       await update($, pestana, () => guardada)
     } catch {
@@ -724,18 +555,11 @@ export const register: Register = on => {
       // Podar es limpieza: si falla, se intenta en la próxima sesión.
     }
     await releerSemana($)
-    // En segundo plano: pide la carpeta personal (y lee el historial) sin frenar el arranque, para que abrir la pestaña «Historial»
-    // no espere a `node -p`; con la pestaña abierta desde antes, el historial se ve sin esperar al tick.
-    void releerHistorial($)
-    // También en segundo plano: qué implementadores hay decide las pestañas, y hasta saberlo se muestra todo.
-    void detectarInstalados($)
 
     // Mueve la cuenta regresiva y suma lo que otras sesiones anotaron; no llama a ningún modelo.
     $.clock.every(TICK_MS, () => {
       void $.clock.now().then(t => update($, ahora, () => t))
       void releerSemana($)
-      void releerHistorial($)
-      void detectarInstalados($)
     })
 
     // El pulso solo avanza (y redibuja) mientras alguna fila tiene una petición en curso; en reposo no redibuja.
@@ -792,30 +616,6 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Frena un envío una sola vez con un aviso (el siguiente, igual, pasa). Todo el cálculo va en el try: si algo falla, el envío pasa.
-  on('prompt.submit', async ($, e, next) => {
-    const decision: { motivo: string | null } = { motivo: null }
-    try {
-      // Solo lo que escribe la persona; una notificación, un mensaje de otra sesión o un prompt de plugin nunca se frena.
-      if (!e.isMeta && (e.origin.kind === 'composer' || e.origin.kind === 'bridge')) {
-        const m = await read($, medida)
-        const f = await read($, flujo)
-        const cierre = f === null ? null : { estado: f.estado, fin: f.fin }
-        await update($, freno, antes => {
-          const d = decidirFreno({ texto: e.text, comando: e.command?.name }, m?.tokens, cierre, antes ?? null)
-          decision.motivo = d.motivo
-
-          return d.freno
-        })
-      }
-    } catch {
-      decision.motivo = null
-    }
-    if (decision.motivo !== null) return { drop: decision.motivo }
-
-    return next(e)
-  })
-
   // `/clear` no dispara `session.start`: sin esto el panel seguiría con el contexto anterior
   // hasta el próximo turno. Los límites son de la cuenta y siguen valiendo.
   on('session.end', async ($, e, next) => {
@@ -825,8 +625,6 @@ export const register: Register = on => {
     } catch {
       // No puede frenar el cierre.
     }
-    // Cualquier razón: el flujo de esta sesión no sigue en la que viene.
-    await marcarFlujo($, () => null)
     if (e.reason === 'clear') {
       try {
         await update($, medida, m => (m === null ? null : { ventana: m.ventana, limites: m.limites }))
@@ -856,8 +654,6 @@ export const register: Register = on => {
       } catch {
         // El panel no puede frenar una petición al modelo.
       }
-      // Con qué modelo trabaja el orquestador: la skill dice uno, pero la sesión puede estar en otro.
-      await marcarFlujo($, f => marcarOrquestador(f, nombreOrquestador(e.model, e.effort)))
     }
 
     // La fila se abre y se cierra con el id de la petición, no con el de la respuesta.
@@ -885,10 +681,8 @@ export const register: Register = on => {
       await marcarActividad($, (a, t) => terminarPeticion(a, id, t, pideHerramienta))
     }
 
-    // Con qué modelo y esfuerzo respondió el subagente; el nombre se calcula dentro para que un error lo atrape marcarFlujo.
     const agentId = e.agentId
     if (agentId !== undefined) {
-      await marcarFlujo($, f => anotarConfig(f, agentId, nombreOrquestador(r.usage?.model || e.model, e.effort)))
       // Una respuesta sin herramientas es la final: cierra al agente, en primer o segundo plano; si esperaba su tarea de fondo, solo suelta la marca.
       if (esperando) await soltarEspera($, agentId, id)
       else if (!pideHerramienta) await cerrarAlResponder($, agentId)
@@ -905,13 +699,9 @@ export const register: Register = on => {
     if (r.usage !== null) {
       // Lo que gastó el subagente en esta respuesta, para su línea de detalle en «Agentes».
       if (agentId !== undefined) await registrarGastoAgente($, agentId, r.usage, r.usage.model || e.model, e.effort)
-      // El gasto cuenta hilo principal y subagentes; va antes de anotarUso para que `turn.complete` no cierre el flujo entre medio.
       const uso = r.usage
-      await marcarFlujo($, f => sumarGastoDeExplorador(sumarGasto(f, uso), e.agentId, uso))
       try {
-        // La marca se decide al llegar la respuesta: en la fila, `turn.complete` ya pudo cerrar el flujo.
-        const deFlujo = e.agentId === undefined && (await enFlujo($))
-        await anotarUso($, r.usage.model || e.model, e.effort, e.agentId !== undefined, deFlujo, r.usage)
+        await anotarUso($, r.usage.model || e.model, e.effort, e.agentId !== undefined, r.usage)
       } catch {
         // Perder una cuenta es mejor que frenar la respuesta.
       }
@@ -929,7 +719,7 @@ export const register: Register = on => {
     return r
   })
 
-  // El turno del hilo principal terminó: ninguna fila espera ya una herramienta y el flujo, si había, cierra.
+  // El turno del hilo principal terminó: ninguna fila espera ya una herramienta.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       try {
@@ -939,138 +729,37 @@ export const register: Register = on => {
       } catch {
         // La espera caduca sola a los 30 min.
       }
-      // Lo gastado hasta aquí queda fijo en el flujo que acaba de terminar; el trabajo que siga en la sesión no lo mueve.
-      const ses = await readSesion($)
-      // Si el flujo estaba en curso y este turno lo cierra; se decide dentro del callback, con el estado que `update` leyó.
-      let terminoAhora = false
-      let estadoFin = ''
-      // Los subagentes lanzados durante el flujo que aún corren: sin ellos el corte del turno sí lo interrumpe.
-      let vivos: { estado: string; desde: number }[] = []
-      try {
-        vivos = (await read($, agentes)) ?? []
-      } catch {
-        // Sin saberlo, el turno sin CIERRE interrumpe el flujo.
-      }
-      await marcarFlujo($, (f, t) => {
-        const enVuelo = f !== null && vivos.some(a => a.estado === 'corriendo' && a.desde >= f.inicio)
-        const fin = terminarFlujo(f, e.reason, e.answer, t, enVuelo)
-        // Con agentes en vuelo y sin cierre, `terminarFlujo` devuelve el mismo flujo: sigue en curso.
-        terminoAhora = f !== null && f.estado === 'en curso' && fin !== null && fin.estado !== 'en curso'
-        estadoFin = fin === null ? '' : fin.estado
-
-        return terminoAhora ? congelarConsumo(fin, ses) : fin
-      })
-      if (terminoAhora) avisar($, `Flujo terminado: ${estadoFin}`)
-      // El flujo ya anotó su fila en `flujos.jsonl`; `releerHistorial` nunca rechaza.
-      if (terminoAhora) await releerHistorial($)
     }
-
-    return next(e)
-  })
-
-  // Solo observa: el texto de la skill pasa tal cual.
-  on('skill.prompt', async ($, e, next) => {
-    // Lo que la sesión ya gastó, para descontarlo del consumo del flujo nuevo.
-    const base = baseDeUso(await readSesion($))
-    await marcarFlujo($, (f, t) => iniciarFlujo(e.skill, e.text, t, base) ?? f)
 
     return next(e)
   })
 
   // Solo observa: la herramienta corre y su resultado vuelve tal cual (un error de `next` no se traga).
-  on('tool.call', async ($, e, siguiente) => {
-    // La pestaña «Agentes» anota la herramienta antes y, al volver, su archivo o el cierre de su `Agent`; el resultado y el error de `siguiente` pasan intactos.
+  on('tool.call', async ($, e, next) => {
+    // La pestaña «Agentes» anota la herramienta antes y, al volver, su archivo o el cierre de su `Agent`; el resultado y el error de `next` pasan intactos.
     await contarHerramienta($, e.agentId, (e as unknown as Record<string, unknown>).run_in_background === true)
-    const next = async (evento: Parameters<typeof siguiente>[0]): Promise<Awaited<ReturnType<typeof siguiente>>> => {
-      let r: Awaited<ReturnType<typeof siguiente>>
-      try {
-        r = await siguiente(evento)
-      } catch (error) {
-        await anotarAlVolver($, e, undefined, false)
-        throw error
-      }
-      await anotarAlVolver($, e, r, true)
-
-      return r
-    }
-
-    const s = senalDeHerramienta(e.tool, e as unknown as Record<string, unknown>, e.agentId)
-    if (s === null) return next(e)
-
-    // Una pregunta del hilo principal con el flujo en curso espera a la persona: se decide antes de que `marcarFlujo` la anote.
-    const avisarPregunta = s.tipo === 'pregunta' && e.agentId === undefined && (await enFlujo($))
-
-    await marcarFlujo($, (f, t) => {
-      if (s.tipo === 'pregunta') return abrirEspera(avanzar(f, s, t), t)
-
-      return s.tipo === 'agente' ? marcarAgente(avanzar(f, s, t), s.nombre) : avanzar(f, s, t)
-    })
-    if (s.tipo === 'pregunta' && avisarPregunta) avisar($, s.plan ? 'El plan espera tu aprobación' : 'El flujo te hace una pregunta')
-
-    // Mientras la pregunta espera al usuario, ese tiempo es espera y no trabajo; se cierra siempre, también si falla o se interrumpe.
-    if (s.tipo === 'pregunta') {
-      try {
-        return await next(e)
-      } finally {
-        await marcarFlujo($, (f, t) => cerrarEspera(f, t))
-      }
-    }
-
-    const fin = senalAlTerminar(s)
-    if (fin === null) return next(e)
-
-    const esExplorador = s.tipo === 'agente' && s.nombre === 'explorador'
-    const llamada = typeof e.tool_use_id === 'string' ? e.tool_use_id : undefined
-
-    // La vuelta se descuenta siempre, también si la herramienta falla; el error de `next` sigue su camino intacto.
-    let bien = false
-    let datos: ReturnType<typeof datosDeExplorador> = null
+    let r: Awaited<ReturnType<typeof next>>
     try {
-      const r = await next(e)
-      bien = true
-      try {
-        // Lo que dice el resultado de un explorador (su agentId, su duración); leerlo no puede romper la herramienta.
-        if (esExplorador) datos = datosDeExplorador(e, r)
-      } catch {
-        // Sin los datos, la línea del explorador queda sin esa cifra.
-      }
-
-      return r
-    } finally {
-      const d = datos
-      await marcarFlujo($, (f, t) => {
-        const avanzado = avanzar(f, senalAlTerminar(s, bien) ?? fin, t)
-
-        if (d !== null) return anotarExplorador(avanzado, d.id, { descripcion: d.descripcion, ms: d.ms, hasta: t })
-
-        // Un explorador que falló o volvió sin `agentId` no deja de contar su tiempo si no se fija aquí.
-        return esExplorador ? cerrarExploradorSinId(avanzado, e, t, llamada) : avanzado
-      })
+      r = await next(e)
+    } catch (error) {
+      await anotarAlVolver($, e, undefined, false)
+      throw error
     }
+    await anotarAlVolver($, e, r, true)
+
+    return r
   })
 
   // Solo observa: el lanzamiento sigue su camino (nunca se niega) y su resultado, o su error, vuelve tal cual.
   on('agent.spawn', async ($, e, next) => {
     const r = await next(e)
-    // Cualquier subagente (de cualquier flujo) queda anotado para la pestaña «Agentes»; sin `agentId` en el resultado no hay nada que anotar.
+    // Cualquier subagente queda anotado para la pestaña «Agentes»; sin `agentId` en el resultado no hay nada que anotar.
     try {
       const vivo = objeto(r)?.agentId
       const t = await $.clock.now()
       await update($, agentes, antes => anotarAgente(antes ?? [], { id: vivo, tipo: e.subagentType, descripcion: e.description, llamada: e.tool_use_id, t }))
     } catch {
       // Sin la anotación, la pestaña «Agentes» no lo muestra.
-    }
-    let id = ''
-    try {
-      const agentId = (r as { agentId?: unknown }).agentId
-      if (typeof e.subagentType === 'string' && rolDeAgente(e.subagentType) === 'explorador' && typeof agentId === 'string') id = agentId
-    } catch {
-      // Sin el id, el explorador se anota al volver su resultado.
-    }
-    if (id !== '') {
-      const descripcion = typeof e.description === 'string' ? e.description : ''
-      const llamada = typeof e.tool_use_id === 'string' ? e.tool_use_id : undefined
-      await marcarFlujo($, (f, t) => anotarExplorador(f, id, { descripcion, desde: t, llamada }))
     }
 
     return r
@@ -1085,11 +774,8 @@ export const register: Register = on => {
     const sem = await read($, semana)
     const ses = await read($, sesion)
     const act = await read($, actividad)
-    const fl = await read($, flujo)
     // Atoms nuevos: tras un `/reload-plugins` el estado anterior puede no traerlos.
     const pestGuardada = (await read($, pestana)) ?? 'inicio'
-    const his = (await read($, historial)) ?? null
-    const inst = (await read($, instalados)) ?? null
     const cac = (await read($, cache)) ?? null
     const ags = (await read($, agentes)) ?? []
     const arcs = (await read($, archivos)) ?? []
@@ -1097,10 +783,8 @@ export const register: Register = on => {
     const paso = (await read($, fase)) ?? 0
     const t = await $.clock.now()
 
-    // Qué se muestra según los implementadores instalados; la evidencia de uso gana sobre un «no está».
-    const vista = vistaDe(inst, { flujo: fl !== null, historial: (his?.filas.length ?? 0) > 0 })
-    // Una pestaña oculta dibuja «Inicio»; la preferencia guardada no se borra. «Agentes» solo existe con algún agente anotado.
-    const pest = pestanaValida(pestGuardada, { ...vista, agentes: ags.length > 0 })
+    // «Agentes» solo existe con algún agente anotado: oculta, dibuja «Inicio» y la preferencia guardada no se borra.
+    const pest = pestanaValida(pestGuardada, { agentes: ags.length > 0 })
 
     // Todo va en tarjetas con borde: lo de dentro mide el cuerpo menos el marco.
     const interior = Math.max(1, e.props.bodyColumns - MARCO)
@@ -1111,14 +795,13 @@ export const register: Register = on => {
     const maxDia = (s: Semana) => Math.max(1, ...s.dias.map(x => x.total))
 
     /**
-     * La barra de una fila: un `Text` por tramo (principal, flujo, subagente y vacío), sin los vacíos.
+     * La barra de una fila: un `Text` por tramo (principal, subagente y vacío), sin los vacíos.
      * Con `activa` (petición en curso) su parte llena destella con `conPulso` en `DESTELLO`, al ritmo del atom `fase`; fuera del destello cada tramo conserva su color.
      */
-    const barraConTramos = (parte: number, flujo: number, sub: number, anchoBarra: number, activa: boolean) => {
-      const b = barraTramos(parte, flujo, sub, anchoBarra)
+    const barraConTramos = (parte: number, sub: number, anchoBarra: number, activa: boolean) => {
+      const b = barraPartida(parte, sub, anchoBarra)
       const llenos: TrozoBarra[] = [
         { texto: b.principal, color: 'claude' },
-        { texto: b.flujo, color: COLOR_FLUJO },
         { texto: b.sub, color: COLOR_SUB },
       ]
       // Solo palpita lo lleno: lo vacío queda quieto.
@@ -1140,7 +823,7 @@ export const register: Register = on => {
      * Bajo cada fila va su barra con el % de la sección (barra + % = ancho).
      * Con `conActividad`, cada fila lleva un solo ■ y « xN» (`agentesEnCurso`, x0 sin ninguno). El ■ lleva el color
      * de la fila (`estadoDeFila`): verde si alguna petición está en vuelo, amarillo si espera, gris si está inactiva.
-     * Con `conDesglose`, bajo la barra de cada fila con flujo o subagentes va su desglose (`desgloseTramos`).
+     * Con `conDesglose`, bajo la barra de cada fila con subagentes va su desglose (`desgloseTramos`).
      * Con `conDias`, tras las filas va el total de cada día («por día»).
      * El encabezado lleva el total y la salida.
      */
@@ -1209,7 +892,6 @@ export const register: Register = on => {
                     <Box>
                       {barraConTramos(
                         parte,
-                        ((f.flujo ?? 0) / s.total) * 100,
                         ((f.sub ?? 0) / s.total) * 100,
                         Math.max(1, ancho - 7),
                         conActividad && estadoDeFila(act, idsDeActividad(f), t) === 'activo',
@@ -1270,12 +952,11 @@ export const register: Register = on => {
 
     /**
      * Los botones de las pestañas, arriba de todo en todas las vistas, repartidos en filas según el ancho (cada uno mide `[ label ]`;
-     * las etiquetas son cortas para que los cuatro quepan en una fila de 40 columnas). «Carpeta» va al pie (`pieCarpeta`).
+     * las etiquetas son cortas para que los tres quepan en una fila de 32 columnas). «Carpeta» va al pie (`pieCarpeta`).
      */
     const botones = [
       { clave: 'pestana-inicio', pestana: 'inicio', hotkey: 'i', label: 'Inicio', alPulsar: () => elegirPestana($, 'inicio') },
       { clave: 'pestana-semana', pestana: 'semana', hotkey: 's', label: 'Semana', alPulsar: () => elegirPestana($, 'semana') },
-      ...(vista.historial ? [{ clave: 'pestana-historial', pestana: 'historial', hotkey: 'h', label: 'Hist.', alPulsar: () => elegirPestana($, 'historial') }] : []),
       ...(ags.length > 0 ? [{ clave: 'pestana-agentes', pestana: 'agentes', hotkey: 'a', label: 'Agentes', alPulsar: () => elegirPestana($, 'agentes') }] : []),
     ]
     const filaPestanas = (
@@ -1379,39 +1060,6 @@ export const register: Register = on => {
     )
 
     /**
-     * La pestaña «Historial»: el promedio y, por flujo, sus líneas (la de identidad; después, dim, el título en hasta 2 líneas y las cifras
-     * con dólares, tiempo, tokens y cambios). Sin filas, un aviso.
-     */
-    const promedio = his === null ? {} : promedioHistorial(his.filas)
-    const bloqueHistorial = tarjeta(
-      'tarjeta-historial',
-      'suggestion',
-      <Box key="historial" flexDirection="column">
-        <Text bold color="suggestion">
-          Historial
-        </Text>
-        {his === null || his.filas.length === 0 ? (
-          <Text dimColor>sin flujos anotados todavía</Text>
-        ) : (
-          <Box flexDirection="column">
-            <Text dimColor wrap="truncate-end">
-              {`promedio ${cifraMinutos(promedio.minutos)} · ${his.filas.length} flujos`}
-            </Text>
-            {his.filas.map((f, i) => (
-              <Box key={`historial-${i}`} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
-                {lineasHistorial(f, interior).map((linea, j) => (
-                  <Text key={`historial-${i}-${j}`} bold={j === 0} dimColor={j > 0} wrap="truncate-end">
-                    {linea}
-                  </Text>
-                ))}
-              </Box>
-            ))}
-          </Box>
-        )}
-      </Box>,
-    )
-
-    /**
      * La pestaña «Agentes»: el resumen, por subagente una línea con el glifo de su estado, el rol, el tiempo y las herramientas y debajo su
      * descripción, y los archivos tocados, de lo más reciente a lo más viejo.
      */
@@ -1476,7 +1124,6 @@ export const register: Register = on => {
      */
     const entradasLeyenda = [
       { color: 'claude', nombre: 'directo' },
-      ...(vista.orquestador ? [{ color: COLOR_FLUJO, nombre: 'orquestador' }] : []),
       { color: COLOR_SUB, nombre: 'subagentes' },
     ]
     const leyenda = (separada: boolean) => (
@@ -1520,18 +1167,6 @@ export const register: Register = on => {
       )
     }
 
-    if (pest === 'historial') {
-      return (
-        <Box flexDirection="column">
-          {cabeceraPanel}
-          {filaPestanas}
-          {bloqueLimites}
-          {bloqueHistorial}
-          {pieCarpeta}
-        </Box>
-      )
-    }
-
     if (pest === 'semana') {
       return (
         <Box flexDirection="column">
@@ -1564,9 +1199,8 @@ export const register: Register = on => {
     }
 
     /**
-     * La cabecera de «Esta sesión»: «SESIÓN  Opus 5.5 · high». El modelo con el esfuerzo y, con un implementador
-     * instalado y un flujo en curso, el resumen del flujo. Si no cabe se recorta el flujo, nunca el modelo ni el
-     * esfuerzo. El total de la sesión va en la nota de abajo, no en esta fila.
+     * La cabecera de «Esta sesión»: «SESIÓN  Opus 5.5 · high», el modelo con el esfuerzo. El total de la sesión va en
+     * la nota de abajo, no en esta fila.
      */
     const cabeceraSesion = (
       <Box key="sesion-cabecera">
@@ -1580,18 +1214,6 @@ export const register: Register = on => {
             {esf === null ? '—' : `${familia(esf.modelo)} · ${nivel}`}
           </Text>
         </Box>
-        {vista.flujo && fl !== null && (
-          <Box>
-            <Text dimColor wrap="truncate-end">
-              {' · flujo '}
-            </Text>
-            <Box key="flujo-resumen">
-              <Text dimColor wrap="truncate-end">
-                {resumenFlujo(fl, t)}
-              </Text>
-            </Box>
-          </Box>
-        )}
       </Box>
     )
     // Una sola fila como las de los límites: etiqueta, barra, cifra y cola. Con desglose y medición, solo etiqueta y

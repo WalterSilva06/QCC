@@ -59,8 +59,6 @@ export type FilaSemana = {
   salida: number
   /** Tokens de subagente dentro de `total`; solo lo pone `unirOrigenes`, que se aplica al dibujar «Esta sesión» y «Esta semana». */
   sub?: number
-  /** Tokens del hilo principal durante un flujo en curso, dentro de `total`; solo en filas `principal` y solo si los hay. */
-  flujo?: number
 }
 
 /** Los tokens de un día local. */
@@ -100,131 +98,14 @@ export type ActividadFila = {
 /** La actividad por id de fila (`Opus 5.5|high|principal`, igual al de las filas de `Semana`). */
 export type Actividad = Record<string, ActividadFila>
 
-/** El flujo `/impl` de la sesión y dónde va. */
-export type Flujo = {
-  /** La skill que lo inició. */
-  nombre: 'impl'
-  /** Índice del paso actual dentro de los pasos de su flujo (0 es Preflight). */
-  paso: number
-  /** Ya salió algún agente `ejecutor`: distingue la verificación del Preflight de la final. */
-  ejecuto: boolean
-  /** Salió un `revisor` desde el último `ejecutor` de Ejecución, así que el próximo `verificar.mjs` es el final (paso 6). Si falta, `false`. */
-  reviso?: boolean
-  /** Ya hubo la verificación final desde el último `estado.mjs --base`; los `ejecutor` siguientes son correcciones del cierre y conservan `reviso`. Si falta, `false`. */
-  cierre?: boolean
-  /** Exploradores en vuelo (salieron y aún no vuelven); si falta, 0. */
-  exploradores?: number
-  /** Exploradores lanzados en todo el flujo, de todas las tandas; no baja al volver. Si falta, cuentan los que están en vuelo. */
-  totalExploradores?: number
-  /** Algún explorador de la tanda en curso volvió sin error; si falta, `false`. */
-  exploro?: boolean
-  /** Planificadores lanzados en todo el flujo, con los re-planes; solo `/impl`. Si falta, 0. */
-  planes?: number
-  /** Ejecutores lanzados en todo el flujo, con las correcciones. Si falta, 0, o 1 si `ejecuto`. */
-  ejecuciones?: number
-  /** Revisores lanzados, por índice del paso en que queda el flujo al lanzarlos. Si falta, ninguno. */
-  revisiones?: Record<number, number>
-  /** Revisores en vuelo (salieron y aún no vuelven); si falta, 0. */
-  revisores?: number
-  /** `en curso`, o cómo terminó: `completo`, `detenido` (CIERRE … DETENIDO) o `interrumpido`. */
-  estado: 'en curso' | 'completo' | 'detenido' | 'interrumpido'
-  /** Hora (ms) en que empezó el flujo. */
-  inicio: number
-  /** Hora (ms) en que empezó el tramo abierto de trabajo del paso actual (con una pregunta abierta, no corre). */
-  desde: number
-  /** Ms de trabajo acumulados por índice de paso, sin contar el tramo abierto ni la espera al usuario; falta el paso que nunca se visitó. */
-  tiempos: Record<number, number>
-  /** Ms esperando al usuario (`AskUserQuestion`) por índice de paso, sin la espera abierta; no está en `tiempos`. Si falta, 0. */
-  esperaUsuario?: Record<number, number>
-  /** Tokens por índice de paso, `[total, salida]`: suma del usage de cada petición (hilo principal y subagentes) que respondió con el flujo en curso en ese paso. Falta si no hubo ninguna; falta el paso sin gasto. */
-  gasto?: Record<number, [number, number]>
-  /**
-   * Un registro por explorador, por `agentId`, en orden de primera aparición. `descripcion` es la que se le dio al lanzarlo; `desde` la hora (ms) del lanzamiento;
-   * `ms` su duración final; `gasto` el total de los cuatro campos del usage de sus `turn.step` (nunca `totalTokens`); `llamada` el `tool_use_id`
-   * del `Agent` que lo lanzó (falta en los registros de la 0.17.0), para cerrar el suyo si vuelve sin `agentId`;
-   * `config` los modelos y esfuerzos observados de sus peticiones («Haiku 5.5 high»), en orden de primera aparición y sin repetir.
-   * Cada campo falta hasta que se conoce. Si falta el campo entero (atom 0.16.0 o anterior) o no es una lista, no hay detalle por explorador.
-   */
-  detalleExploradores?: { id: string; descripcion?: string; desde?: number; ms?: number; gasto?: number; llamada?: string; config?: string[] }[]
-  /** Hora (ms) en que empezó la espera abierta al usuario; `null` o ausente si no hay. */
-  preguntaDesde?: number | null
-  /** Ms que el flujo pasó interrumpido antes de reanudarse (un turno cortado, p. ej. por el límite de uso); no es trabajo ni espera. Si falta, 0. */
-  pausa?: number
-  /** Hora (ms) en que terminó; `null` mientras está en curso. */
-  fin: number | null
-  /** Lo que la sesión llevaba gastado al empezar el flujo, por fila de «Esta sesión» (`modelo|esfuerzo|origen`): `[total, salida]`. Si falta, 0 en cada fila. */
-  usoBase?: Record<string, [number, number]>
-  /** Lo que gastó el flujo, fijado al terminar (con el hilo principal y los subagentes por separado); falta si no gastó nada o si terminó antes de existir este campo. */
-  consumo?: FilaSemana[]
-  /** Modelo y esfuerzo del hilo principal (el orquestador) en su última petición durante el flujo, p. ej. «Opus 5.5 high». Falta hasta la primera. */
-  orquestador?: string
-  /** `subagent_type` del último `Agent` que lanzó el hilo principal durante el flujo; sirve para atribuir las peticiones de los subagentes. Falta hasta el primero. */
-  ultimoAgente?: string
-  /**
-   * Modelo y esfuerzo observados de cada agente, por índice de paso y por agente (`planificador`, `ejecutor`, `revisor`, `explorador`),
-   * en orden de primera aparición y sin repetir: `{ 5: { revisor: ['Sonnet 5.5 high', 'Sonnet 5.5 medium'] } }`. Solo se escribe lo observado: nunca `{}` ni `[]`.
-   */
-  configs?: Record<number, Record<string, string[]>>
-}
+/** Las pestañas del panel: «Inicio», «Gasto semanal» y «Agentes». «Carpeta» es un botón, no una pestaña. «Agentes» solo aparece si hay algún agente anotado. Un `flujo` o un `historial` guardados no son pestañas: abren «Inicio». */
+export type Pestana = 'inicio' | 'semana' | 'agentes'
 
-/**
- * Una fila del historial de flujos (`~/.claude/flujos/registros/flujos.jsonl`), ya reducida a lo que muestra la pestaña «Historial».
- */
-export type FilaHistorial = {
-  /** Hora de cierre del flujo, ISO. */
-  t: string
-  /** Nombre de la carpeta del repo (último tramo de `raiz`); `?` si falta. */
-  repo: string
-  /** Minutos activos; falta si no se anotaron. */
-  minutos?: number
-  /** Revisión final: `✓` aprobó a la primera, `↻` hubo rechazos, `✗` flujo detenido o cancelado, `·` sin dato. */
-  revision: '✓' | '↻' | '✗' | '·'
-  /** Clasificación corta: «CRÍTICO (#1, #5)», «sin criterios» o los primeros 30 caracteres. */
-  clasificacion: string
-  /** Cuántas subtareas anotó el flujo; falta si no hubo dato. */
-  subtareas?: number
-  /** El flujo se canceló o alguna subtarea quedó BLOQUEADA. */
-  aviso: boolean
-  /** Título del flujo (o la primera línea del pedido); falta si no hay. */
-  titulo?: string
-  /** % de la ventana de 5 h que gastó el flujo (`limites.five_hour.gasto` de la fila); falta sin dato, con reinicio o si le faltó algún tramo. */
-  cincoHoras?: number
-  /** Minutos de espera (v2), solo si son más de 0. */
-  espera?: number
-  /** Líneas añadidas en total por las subtareas; falta si ninguna lo anotó. */
-  mas?: number
-  /** Líneas quitadas en total por las subtareas; falta si ninguna lo anotó. */
-  menos?: number
-  /** Total de tokens del flujo (entrada, leídos, escritos y salida); falta si la fila no lo anotó. */
-  tokens?: number
-  /** Tokens de salida del flujo; falta si la fila no lo anotó. */
-  salida?: number
-  /** Sesiones que sumó un flujo reanudado (`sesiones` de la fila); falta con una sola. */
-  sesiones?: number
-}
-
-/** El historial leído de `flujos.jsonl`: su fecha de modificación (ms) y las últimas filas, la más reciente primero. */
-export type Historial = {
-  /** Forma de lo guardado: `7` trae solo filas de `flujos.jsonl`, con los tokens y el % de 5 h de cada una, sin dólares ni `totales`. Una caché sin `v`, o con `2` a `6`, se vuelve a leer. */
-  v?: 7
-  mtimeMs: number
-  filas: FilaHistorial[]
-}
-
-/** Qué implementadores hay instalados: `true` está, `false` no está (con certeza), `null` dudoso (algo de la detección falló). */
-export type Instalados = {
-  /** `/impl`. */
-  normal: boolean | null
-}
-
-/** Las pestañas del panel: «Inicio», «Gasto semanal», «Historial» y «Agentes». «Carpeta» es un botón, no una pestaña. «Historial» puede estar oculta si no hay un implementador instalado; «Agentes» solo aparece si hay algún agente anotado. Un `flujo` guardado por una versión anterior ya no es una pestaña: abre «Inicio». */
-export type Pestana = 'inicio' | 'semana' | 'historial' | 'agentes'
-
-/** Un subagente visto en la sesión (de cualquier flujo), tal como lo muestra la pestaña «Agentes». */
+/** Un subagente visto en la sesión, tal como lo muestra la pestaña «Agentes». */
 export type AgenteVisto = {
   /** Su `agentId`, el que trae el resultado de `agent.spawn` y el `agentId` de sus herramientas. */
   id: string
-  /** Su `subagent_type` tal cual (`impl:qcc-ejecutor`); vacío si no vino. */
+  /** Su `subagent_type` tal cual (`impl-d:qcc-revisor-directo`); vacío si no vino. */
   tipo: string
   /** La `description` con que se lanzó; vacía si no vino. */
   descripcion: string
@@ -261,16 +142,6 @@ export type ArchivoTocado = {
   t: number
 }
 
-/**
- * Estado del freno de contexto de `prompt.submit`. Solo se escribe lo que tiene valor; sin campos el freno es `null`, nunca `{}`.
- */
-export type Freno = {
-  /** El último envío se frenó con un aviso; el siguiente pasa (es el reenvío) y borra la marca. */
-  frenado?: true
-  /** `fin` del último flujo cerrado cuyo primer mensaje posterior ya se vio, para avisar una sola vez por cierre. */
-  cierreVisto?: number
-}
-
 /** El caché del prompt del hilo principal: lo acumulado de sus respuestas y cuándo fue la última. */
 export type Cache = {
   /** Tokens de entrada leídos del caché, sumados. */
@@ -298,16 +169,8 @@ declare module 'claude-code' {
       pestana?: Pestana
       /** Qué filas de «Esta sesión» tienen una petición en curso o esperan a otra; solo de esta terminal. */
       actividad: Actividad
-      /** El flujo `/impl` en curso o ya terminado; `null` si la sesión no inició ninguno. */
-      flujo: Flujo | null
-      /** Las últimas filas de `flujos.jsonl` con la fecha de modificación con que se leyeron; `null` hasta la primera lectura o si falló. Si falta (estado de una versión anterior), `null`. */
-      historial?: Historial | null
       /** La carpeta personal, pedida a `node` una vez por sesión: `null` si aún no se pidió, `''` si falló (y no se vuelve a pedir). Si falta, `null`. */
       home?: string | null
-      /** El freno de contexto de `prompt.submit`; `null` si no hay nada que recordar. Solo de esta terminal. Si falta (estado de una versión anterior), `null`. */
-      freno?: Freno | null
-      /** Los implementadores detectados (ajustes y `SKILL.md`); `null` si aún no se detectó o si la detección fue dudosa. Si falta (estado de una versión anterior), `null`. */
-      instalados?: Instalados | null
       /** El caché del prompt del hilo principal; `null` hasta la primera respuesta o tras un `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `null`. */
       cache?: Cache | null
       /** El umbral más alto de contexto ya avisado con un toast (80 o 95); 0 si ninguno, y vuelve a 0 cuando el % baja de 80. Si falta (estado de una versión anterior), 0. */

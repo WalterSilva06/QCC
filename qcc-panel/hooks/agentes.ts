@@ -2,7 +2,7 @@
 
 import type { AgenteVisto, ArchivoTocado } from '../types'
 import { duracion, tokens } from './formato'
-import { rolDeAgente } from './flujo'
+import { familia, nombreEsfuerzo } from './semana'
 
 /** Cuántos agentes se guardan: al pasarse se caen primero los terminados más viejos. */
 export const TOPE_AGENTES = 40
@@ -30,6 +30,19 @@ type UsoAgente = {
 
 /** Una línea de archivo de la pestaña: su ruta (recortada por delante si no cabe) y la cola con las ediciones y el último agente. */
 export type LineaArchivo = { ruta: string; cola: string }
+
+/**
+ * El rol corto de un agente: su nombre sin espacios, sin el prefijo de su plugin (`commit:` o uno que empiece por `qcc`) ni `qcc-`
+ * (`commit:qcc-generador-commit` y `qcc-generador-commit` → `generador-commit`).
+ */
+export function rolDeAgente(nombre: string): string {
+  return nombre.trim().replace(/^(?:(?:commit|qcc(?:-[a-z]+)*):)?qcc-/, '')
+}
+
+/** «Opus 5.5 high»: el modelo y el esfuerzo de una petición, igual que en las filas de «Esta sesión». */
+export function nombreModelo(modelo: string, esfuerzo: string | number | undefined): string {
+  return `${familia(modelo)} ${nombreEsfuerzo(esfuerzo === undefined ? '' : String(esfuerzo))}`
+}
 
 /** Un texto limpio de espacios; lo que no es texto vale ''. */
 function texto(x: unknown): string {

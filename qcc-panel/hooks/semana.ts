@@ -8,7 +8,7 @@ const SEMANA = 7 * DIA
 
 /**
  * Lo que se guarda por sesión: hora (ms, inicio de la hora) → clave → cuatro cuentas. La clave es
- * `modelo|esfuerzo`, `modelo|esfuerzo|sub` (subagente) o `flujo|modelo|esfuerzo` (hilo principal durante un flujo).
+ * `modelo|esfuerzo` o `modelo|esfuerzo|sub` (subagente); una `flujo|modelo|esfuerzo` guardada cuenta como `modelo|esfuerzo`.
  */
 export type Registro = Record<string, Record<string, Cuentas>>
 
@@ -29,15 +29,9 @@ export const PREFIJO = 'uso:'
 /** Lo que tenga más de esto se borra al abrir una sesión. */
 export const RETENCION_MS = 15 * DIA
 
-/**
- * `modelo|esfuerzo` para el hilo principal (igual que los datos viejos), `modelo|esfuerzo|sub`
- * para un subagente y `flujo|modelo|esfuerzo` para el hilo principal durante un flujo en curso
- * (`deFlujo`; un subagente no lleva el prefijo).
- */
-export function clave(modelo: string, esfuerzo: NivelEsfuerzo, subagente = false, deFlujo = false): string {
-  const base = `${modelo}|${esfuerzo === undefined ? '' : String(esfuerzo)}${subagente ? '|sub' : ''}`
-
-  return deFlujo && !subagente ? `flujo|${base}` : base
+/** `modelo|esfuerzo` para el hilo principal (igual que los datos viejos) y `modelo|esfuerzo|sub` para un subagente. */
+export function clave(modelo: string, esfuerzo: NivelEsfuerzo, subagente = false): string {
+  return `${modelo}|${esfuerzo === undefined ? '' : String(esfuerzo)}${subagente ? '|sub' : ''}`
 }
 
 export function inicioDeHora(t: number): number {
@@ -179,7 +173,7 @@ export function resumir(registros: readonly Registro[], desde: number, ahora?: n
       const dia = inicioDeDia(h)
 
       for (const [k, c] of Object.entries(porClave)) {
-        // `modelo|esfuerzo` (principal, también los datos viejos), `modelo|esfuerzo|sub` o `flujo|modelo|esfuerzo`.
+        // `modelo|esfuerzo` (principal, también los datos viejos) o `modelo|esfuerzo|sub`; una `flujo|modelo|esfuerzo` guardada es principal.
         const partes = k.split('|')
         const deFlujo = partes.length >= 3 && partes[0] === 'flujo'
         if (deFlujo) partes.shift()
@@ -193,7 +187,6 @@ export function resumir(registros: readonly Registro[], desde: number, ahora?: n
         const fila = filas.get(id) ?? { modelo, esfuerzo, origen, total: 0, salida: 0 }
         fila.total += c[0] + c[1] + c[2] + c[3]
         fila.salida += c[1]
-        if (deFlujo) fila.flujo = (fila.flujo ?? 0) + c[0] + c[1] + c[2] + c[3]
         filas.set(id, fila)
         totales.set(dia, (totales.get(dia) ?? 0) + c[0] + c[1] + c[2] + c[3])
       }
@@ -214,8 +207,7 @@ export function resumir(registros: readonly Registro[], desde: number, ahora?: n
 
 /**
  * Junta las filas del mismo modelo y esfuerzo (principal y subagentes) en una sola, de origen
- * `principal`, y las reordena por total; suma también `flujo` y solo lo pone si es mayor que 0.
- * Los totales, los días y las fechas no cambian.
+ * `principal`, y las reordena por total. Los totales, los días y las fechas no cambian.
  */
 export function unirOrigenes(s: Semana): Semana {
   const unidas = new Map<string, FilaSemana>()
@@ -226,7 +218,6 @@ export function unirOrigenes(s: Semana): Semana {
     fila.total += f.total
     fila.salida += f.salida
     if (f.origen === 'subagente') fila.sub = (fila.sub ?? 0) + f.total
-    if ((f.flujo ?? 0) > 0) fila.flujo = (fila.flujo ?? 0) + (f.flujo ?? 0)
     unidas.set(id, fila)
   }
 

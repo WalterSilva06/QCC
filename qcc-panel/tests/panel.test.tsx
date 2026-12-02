@@ -10,43 +10,17 @@ import {
   anotarGasto,
   anotarHerramienta,
   cerrarAgente,
+  nombreModelo,
   quitarFondo,
   resumenAgentes,
+  rolDeAgente,
   TOPE_AGENTES,
   TOPE_ARCHIVOS,
 } from '../hooks/agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from '../hooks/cache'
 import { comandoCarpeta, tipoDeRuta } from '../hooks/carpeta'
-import {
-  PASOS,
-  abrirEspera,
-  anotarConfig,
-  anotarExplorador,
-  avanzar,
-  baseDeUso,
-  cerrarExploradorSinId,
-  cerrarEspera,
-  congelarConsumo,
-  consumoDeFlujo,
-  datosDeExplorador,
-  iniciarFlujo,
-  marcarAgente,
-  marcarOrquestador,
-  nodos,
-  nombreOrquestador,
-  resumenFlujo,
-  rolDeAgente,
-  senalAlTerminar,
-  senalDeHerramienta,
-  sumarGasto,
-  sumarGastoDeExplorador,
-  terminarFlujo,
-} from '../hooks/flujo'
-import type { Nodo, Senal } from '../hooks/flujo'
-import { decidirFreno, UMBRAL_FRENO } from '../hooks/freno'
-import { cifraMinutos, clasificacionCorta, filaDeRegistro, leerHistorial, lineaCifras, lineaIdentidad, lineasHistorial, promedioHistorial, rutaHistorial, rutaLimites, snapshotLimites, unirHistorial } from '../hooks/historial'
-import { detectar, rutaSkill, vistaDe } from '../hooks/instalados'
-import { aDesglose, barra, barraPartida, barraTramos, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, historialVigente, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor } from '../hooks/formato'
+import { rutaLimites, snapshotLimites } from '../hooks/limites'
+import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor } from '../hooks/formato'
 import {
   ESPERA_MAX_MS,
   anotar,
@@ -69,7 +43,7 @@ import {
   unirOrigenes,
 } from '../hooks/semana'
 import type { Cuentas, Registro } from '../hooks/semana'
-import type { Actividad, AgenteVisto, ArchivoTocado, Cache, Desglose, FilaSemana, Flujo, Freno, Parte, Semana } from '../types'
+import type { Actividad, AgenteVisto, ArchivoTocado, Cache, Desglose, FilaSemana, Parte, Semana } from '../types'
 
 const AHORA = Date.parse('2026-10-09T15:00:00Z')
 
@@ -244,36 +218,12 @@ describe('formato', () => {
     expect(conPulso(trozos, 6, 'D')).toEqual(trozos)
   })
 
-  test('barraTramos: el tramo del flujo sale de lo principal; el de subagentes y la barra no cambian', async () => {
-    const ancho = 10
+  test('desgloseTramos: directo y sub; quita espacios y luego recorta según el ancho', async () => {
+    const f = { total: 12_900_000, sub: 3_000_000 }
 
-    expect(barraTramos(50, 20, 20, ancho)).toEqual({ principal: '█', flujo: '██', sub: '██', vacio: '░░░░░' })
-    expect(barraTramos(50, 0, 0, ancho)).toEqual({ principal: '█████', flujo: '', sub: '', vacio: '░░░░░' })
-    expect(barraTramos(50, 50, 0, ancho)).toEqual({ principal: '', flujo: '█████', sub: '', vacio: '░░░░░' })
-    // El flujo nunca pasa de lo que queda en principal.
-    expect(barraTramos(50, 40, 20, ancho)).toEqual({ principal: '', flujo: '███', sub: '██', vacio: '░░░░░' })
-
-    for (const parte of [0, 3, 14, 50, 77, 100, 130, -5]) {
-      for (const flujo of [0, 4, 20, 50, 100, 250, -10]) {
-        for (const sub of [0, 4, 20, 50]) {
-          const t = barraTramos(parte, flujo, sub, ancho)
-          const p = barraPartida(parte, sub, ancho)
-
-          expect(t.principal + t.flujo + t.sub + t.vacio).toBe(barra(parte, ancho))
-          expect(t.sub).toBe(p.sub)
-          expect(t.vacio).toBe(p.vacio)
-          if (flujo === 0) expect(t.principal).toBe(p.principal)
-        }
-      }
-    }
-  })
-
-  test('desgloseTramos: directo, orquestador y sub; quita espacios y luego recorta según el ancho', async () => {
-    const f = { total: 12_900_000, flujo: 3_500_000, sub: 3_000_000 }
-
-    expect(desgloseTramos(f, 40)).toBe('directo 6,4M · orquestador 3,5M · sub 3M')
-    expect(desgloseTramos(f, 36)).toBe('directo 6,4M·orquestador 3,5M·sub 3M')
-    expect(desgloseTramos(f, 20)).toBe('directo 6,4M·orques…')
+    expect(desgloseTramos(f, 40)).toBe('directo 9,9M · sub 3M')
+    expect(desgloseTramos(f, 20)).toBe('directo 9,9M·sub 3M')
+    expect(desgloseTramos(f, 10)).toBe('directo 9…')
     expect(desgloseTramos(f, 0)).toBe('…')
   })
 
@@ -356,23 +306,32 @@ describe('formato', () => {
     expect(repartir([3, 20, 3], 10)).toEqual([[0], [1], [2]])
   })
 
-  test('desgloseTramos: sin flujo ni sub queda vacío, omite tramos en 0 y nunca pasa del ancho', async () => {
+  test('desgloseTramos: sin sub queda vacío, omite tramos en 0 y nunca pasa del ancho', async () => {
     expect(desgloseTramos({ total: 5_000_000 }, 40)).toBe('')
-    expect(desgloseTramos({ total: 5_000_000, flujo: 0, sub: 0 }, 40)).toBe('')
+    expect(desgloseTramos({ total: 5_000_000, sub: 0 }, 40)).toBe('')
     expect(desgloseTramos({ total: 100_000, sub: 100_000 }, 40)).toBe('sub 100k')
-    expect(desgloseTramos({ total: 1_000_000, flujo: 400_000 }, 40)).toBe('directo 600k · orquestador 400k')
+    expect(desgloseTramos({ total: 1_000_000, sub: 400_000 }, 40)).toBe('directo 600k · sub 400k')
     // Un redondeo que deja el directo en negativo lo deja en 0, y se omite.
-    expect(desgloseTramos({ total: 100_000, flujo: 60_000, sub: 50_000 }, 40)).toBe('orquestador 60k · sub 50k')
+    expect(desgloseTramos({ total: 100_000, sub: 110_000 }, 40)).toBe('sub 110k')
 
     for (const ancho of [32, 40]) {
       for (const f of [
-        { total: 12_900_000, flujo: 3_500_000, sub: 3_000_000 },
+        { total: 12_900_000, sub: 3_000_000 },
         { total: 100_000, sub: 100_000 },
-        { total: 999_000_000, flujo: 123_400_000, sub: 456_700_000 },
+        { total: 999_000_000, sub: 456_700_000 },
       ]) {
         expect(desgloseTramos(f, ancho).length).toBeLessThanOrEqual(ancho)
       }
     }
+  })
+
+  test('pestanaValida: inicio, semana y agentes; agentes oculta da inicio y cualquier otro valor, también flujo o historial, da inicio', async () => {
+    for (const p of ['inicio', 'semana', 'agentes'] as const) expect(pestanaValida(p)).toBe(p)
+    for (const x of ['flujo', 'historial', 'otra', '', 7, true, null, undefined, {}, ['flujo']]) expect(pestanaValida(x)).toBe('inicio')
+    expect(pestanaValida('agentes', { agentes: false })).toBe('inicio')
+    expect(pestanaValida('agentes', { agentes: true })).toBe('agentes')
+    expect(pestanaValida('agentes', {})).toBe('agentes')
+    expect(pestanaValida('semana', { agentes: false })).toBe('semana')
   })
 
   test('totalConSalida: total y salida juntos; sin salida, solo el total', async () => {
@@ -670,7 +629,7 @@ function motorCarpeta(on: On, root: string, salidas: Record<string, { exitCode: 
   const estado = { root, negar: false }
   on('session.root', () => ({ value: estado.root }))
   on('process.run', (_$, e) => {
-    // La carpeta personal que pide el historial al abrir la pestaña «Historial» no es una corrida de «Carpeta»: se niega sin anotarla.
+    // La carpeta personal que pide el snapshot de límites no es una corrida de «Carpeta»: se niega sin anotarla.
     if (e.argv[0] === 'node') return { deny: 'sin node en este motor' }
     corridas.push({ argv: [...e.argv], cwd: e.init?.cwd })
     if (estado.negar) return { deny: `negado: ${e.argv[0]}` }
@@ -942,13 +901,7 @@ describe('semana', () => {
     expect(unirOrigenes({ ...s, filas: [], total: 0, salida: 0 }).filas).toEqual([])
   })
 
-  test('clave: el hilo principal durante un flujo lleva el prefijo flujo|; el subagente no', async () => {
-    expect(clave('claude-opus-5-5', 'high', false, true)).toBe('flujo|claude-opus-5-5|high')
-    expect(clave('claude-opus-5-5', undefined, false, true)).toBe('flujo|claude-opus-5-5|')
-    expect(clave('claude-opus-5-5', 'high', true, true)).toBe('claude-opus-5-5|high|sub')
-  })
-
-  test('resumir: flujo|… es principal con su parte en flujo; las filas sin flujo no llevan el campo', async () => {
+  test('resumir: una clave guardada flujo|… cuenta como principal de su modelo·esfuerzo, sin campo aparte', async () => {
     const h = inicioDeHora(AHORA)
     const r: Registro = {
       [String(h)]: {
@@ -961,31 +914,10 @@ describe('semana', () => {
     const s = resumir([r], h - 1)
 
     expect(s.filas).toEqual([
-      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 17, salida: 1, flujo: 7 },
+      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 17, salida: 1 },
       { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'subagente', total: 5, salida: 0 },
-      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 2, salida: 0, flujo: 2 },
+      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 2, salida: 0 },
     ])
-    // Así lo suma una terminal sin recargar: la familia de la clave con prefijo sale igual.
-    expect(familia('flujo|claude-opus-5-5')).toBe('Opus 5.5')
-  })
-
-  test('unirOrigenes: suma flujo por modelo·esfuerzo y solo lo pone si lo hay', async () => {
-    const h = inicioDeHora(AHORA)
-    const r: Registro = {
-      [String(h)]: {
-        'claude-opus-5-5|high': [10, 2, 0, 0],
-        'flujo|claude-opus-5-5|high': [4, 1, 0, 0],
-        'claude-opus-5-5|high|sub': [5, 1, 0, 0],
-        'claude-sonnet-5-5|low': [12, 4, 0, 0],
-      },
-    }
-    const u = unirOrigenes(resumir([r], h - 1, AHORA))
-    const opus = u.filas.find(f => f.modelo === 'Opus 5.5')
-    const sonnet = u.filas.find(f => f.modelo === 'Sonnet 5.5')
-
-    expect(opus).toEqual({ modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 23, salida: 4, sub: 6, flujo: 5 })
-    expect(sonnet).not.toHaveProperty('flujo')
-    expect(sonnet?.total).toBe(16)
   })
 
   test('la semana es la ventana del límite semanal; sin él, 7 días atrás', async () => {
@@ -1040,7 +972,7 @@ describe('semana', () => {
       ['claude', '█'.repeat(8) + '░'.repeat(17)],
     ])
     // El desglose solo está en la fila con subagente.
-    expect(deSesion.filter(t => /^(directo|orquestador|sub) /.test(t))).toEqual(['directo 100k · sub 100k'])
+    expect(deSesion.filter(t => /^(directo|sub) /.test(t))).toEqual(['directo 100k · sub 100k'])
     expect(textos).toContain('   100k')
     expect(textos.indexOf('esf   ')).toBe(-1)
 
@@ -1567,7 +1499,7 @@ describe('semana', () => {
       for (const [titulo, pestana] of [['SESIÓN  ', 'pestana-inicio'], ['Esta semana', 'pestana-semana']] as const) {
         await ui.press({ key: pestana })
         if (titulo === 'SESIÓN  ') {
-          // El total ya no comparte fila con la cabecera (modelo, esfuerzo y flujo): va en la nota, que se trunca al ancho.
+          // El total no comparte fila con la cabecera (modelo y esfuerzo): va en la nota, que se trunca al ancho.
           const sesion = (await ui.find({ type: 'Box', key: 'sesion-cabecera' }))?.text ?? ''
           expect(sesion).not.toContain(' · sal ')
           if (ancho >= 40) expect(sesion.length).toBeLessThanOrEqual(ancho)
@@ -2105,1824 +2037,6 @@ describe('actividad (puro)', () => {
   })
 })
 
-describe('flujo (puro)', () => {
-  const estado = (modo: 'preflight' | 'base' | 'cambios' | 'diff' | 'otro'): Senal => ({ tipo: 'estado', modo })
-  const verificar: Senal = { tipo: 'verificar' }
-  const agente = (nombre: string): Senal => ({ tipo: 'agente', nombre })
-  const agenteFin = (nombre: string, bien = true): Senal => ({ tipo: 'agente-fin', nombre, bien })
-  const pregunta = (plan: boolean): Senal => ({ tipo: 'pregunta', plan })
-
-  /** Inicia el flujo y devuelve el paso en que queda tras cada señal. */
-  function pasos(skill: string, senales: Senal[], texto = ''): number[] {
-    let f = iniciarFlujo(skill, texto)
-    const vistos: number[] = []
-
-    for (const s of senales) {
-      f = avanzar(f, s)
-      vistos.push(f?.paso ?? -1)
-    }
-
-    return vistos
-  }
-
-  const bash = (command: string) => senalDeHerramienta('Bash', { command }, undefined)
-  const doc = (f: Flujo | null) => (f ? `${f.estado}:${f.paso}` : 'null')
-
-  test('iniciarFlujo: solo impl (con o sin / y prefijo)', async () => {
-    const base = { paso: 0, ejecuto: false, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null }
-
-    expect(iniciarFlujo('impl', '')).toEqual({ ...base, nombre: 'impl' })
-    expect(iniciarFlujo('/impl-ligero', '')).toBeNull()
-    expect(iniciarFlujo('claude-config:impl', '')).toEqual({ ...base, nombre: 'impl' })
-    expect(iniciarFlujo('simplify', '')).toBeNull()
-    expect(iniciarFlujo('/impl:otra', '')).toBeNull()
-    expect(iniciarFlujo('', '')).toBeNull()
-    // Con la hora, el flujo y su primer tramo empiezan ahí, sin tiempos ni fin.
-    expect(iniciarFlujo('impl', '', 5_000)).toEqual({
-      nombre: 'impl',
-      paso: 0,
-      ejecuto: false,
-      estado: 'en curso',
-      inicio: 5_000,
-      desde: 5_000,
-      tiempos: {},
-      fin: null,
-    })
-  })
-
-  test('iniciarFlujo acepta impl y rechaza los nombres viejos, otro plugin e implementador', async () => {
-    expect(iniciarFlujo('impl', '')?.nombre).toBe('impl')
-    expect(iniciarFlujo('/qcc:impl', '')?.nombre).toBe('impl')
-    expect(iniciarFlujo('impl:impl', '')?.nombre).toBe('impl')
-    expect(iniciarFlujo('/otro:otro', '')).toBeNull()
-    expect(iniciarFlujo('qcc-implementador', '')).toBeNull()
-    expect(iniciarFlujo('implementador', '')).toBeNull()
-    expect(iniciarFlujo('/qcc:implementador', '')).toBeNull()
-    expect(PASOS).not.toHaveProperty('implementador')
-  })
-
-  test('subagent_type qcc-explorador da la misma señal que explorador', async () => {
-    for (const rol of ['explorador', 'planificador', 'revisor-plan', 'ejecutor', 'revisor']) {
-      expect(rolDeAgente(`qcc-${rol}`)).toBe(rol)
-      expect(rolDeAgente(` qcc-${rol} `)).toBe(rol)
-      expect(rolDeAgente(rol)).toBe(rol)
-      expect(senalDeHerramienta('Agent', { subagent_type: `qcc-${rol}` }, undefined)).toEqual(senalDeHerramienta('Agent', { subagent_type: rol }, undefined))
-    }
-
-    expect(senalDeHerramienta('Agent', { subagent_type: 'qcc-explorador' }, undefined)).toEqual(agente('explorador'))
-    expect(senalDeHerramienta('Agent', { subagent_type: 'qcc-' }, undefined)).toBeNull()
-  })
-
-  test('subagent_type con el prefijo del plugin (impl:qcc-explorador) da el mismo rol; el de otro plugin no', async () => {
-    for (const rol of ['explorador', 'planificador', 'ejecutor', 'revisor']) {
-      expect(rolDeAgente(`impl:qcc-${rol}`)).toBe(rol)
-      expect(rolDeAgente(` impl:qcc-${rol} `)).toBe(rol)
-      expect(senalDeHerramienta('Agent', { subagent_type: `impl:qcc-${rol}` }, undefined)).toEqual(agente(rol))
-    }
-
-    // Los agentes de commit llevan su propio prefijo y no se confunden con los del flujo.
-    expect(rolDeAgente('commit:qcc-generador-commit')).toBe('generador-commit')
-    expect(rolDeAgente('otro:qcc-explorador')).toBe('otro:qcc-explorador')
-    expect(senalDeHerramienta('Agent', { subagent_type: 'otro:qcc-explorador' }, undefined)).not.toEqual(agente('explorador'))
-    expect(senalDeHerramienta('Agent', { subagent_type: 'impl:qcc-' }, undefined)).toBeNull()
-  })
-
-  test('iniciarFlujo: el texto del pedido no cambia el flujo', async () => {
-    const base = { paso: 0, ejecuto: false, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null }
-    const relevo = '**Pedido:** RELEVO · inicio\nPEDIDO: arreglar el panel'
-    const uso: Flujo['usoBase'] = { 'Opus 5.5|high|principal': [100, 10] }
-
-    // Con o sin la marca, impl abre impl.
-    for (const texto of [relevo, '**Pedido:** arreglar el panel']) {
-      expect(iniciarFlujo('impl', texto)).toEqual({ ...base, nombre: 'impl' })
-      expect(iniciarFlujo('/claude-config:impl', texto)).toEqual({ ...base, nombre: 'impl' })
-    }
-
-    expect(iniciarFlujo('impl', relevo, 5_000, uso)).toEqual({ ...base, nombre: 'impl', inicio: 5_000, desde: 5_000, usoBase: uso })
-  })
-
-  test('senalDeHerramienta: estado.mjs con sus opciones, verificar.mjs, ~ y $HOME, y no un cat', async () => {
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')).toEqual(estado('preflight'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')).toEqual(estado('base'))
-    expect(bash('node "$HOME/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs" --cambios')).toEqual(estado('cambios'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --diff 2>&1')).toEqual(estado('diff'))
-    expect(bash('cd repo && node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')).toEqual(estado('base'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/verificar.mjs')).toEqual(verificar)
-    expect(bash('node "$HOME/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/verificar.mjs"')).toEqual(verificar)
-    // Si aparecen los dos, manda estado.
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/verificar.mjs && node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios')).toEqual(estado('cambios'))
-
-    // Casos negativos: leer el script no es correrlo, y una opción dentro de una ruta no cuenta.
-    expect(bash('cat ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')).toBeNull()
-    expect(bash('cat ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/verificar.mjs | node')).toBeNull()
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/otro.mjs')).toBeNull()
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/mi-estado.mjs')).toBeNull()
-    expect(bash('node x.mjs | cat estado.mjs')).toBeNull()
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --basement')).toEqual(estado('preflight'))
-    expect(bash('node ~/--base/.claude/flujos/estado.mjs')).toEqual(estado('preflight'))
-    expect(bash('ls')).toBeNull()
-
-    // En un plugin: ruta absoluta con `/` (la que deja ${CLAUDE_PLUGIN_ROOT}), entre comillas y con espacios en una carpeta.
-    expect(bash('node "C:/Users/Juan Pérez/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs" --base --paso 5')).toEqual({ tipo: 'estado', modo: 'base', paso: 5 })
-    expect(bash('node "C:\\Users\\x\\.claude\\plugins\\cache\\qcc\\impl\\0.1.0\\herramientas\\estado.mjs" --cambios')).toEqual(estado('cambios'))
-    expect(bash('node "/home/x/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/verificar.mjs"')).toEqual(verificar)
-    // La guía que inyecta la skill (--guia) no es el preflight.
-    expect(bash('node "/home/x/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs" --guia comun')).toEqual(estado('otro'))
-    expect(senalDeHerramienta('Bash', {}, undefined)).toBeNull()
-    expect(senalDeHerramienta('Bash', { command: 3 }, undefined)).toBeNull()
-  })
-
-  test('senalDeHerramienta: estado.mjs con --paso trae el paso; sin él, con un valor roto o después de -- no', async () => {
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios abc123 --desde x --paso 6')).toEqual({ tipo: 'estado', modo: 'cambios', paso: 6 })
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base --paso 5')).toEqual({ tipo: 'estado', modo: 'base', paso: 5 })
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --paso 0')).toEqual({ tipo: 'estado', modo: 'preflight', paso: 0 })
-
-    // Sin marca o con un valor que no es un entero: la misma señal de siempre, sin el campo.
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios')).toEqual(estado('cambios'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios --paso x')).toEqual(estado('cambios'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios --paso')).toEqual(estado('cambios'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios --paso -1')).toEqual(estado('cambios'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios --paso 6x')).toEqual(estado('cambios'))
-
-    // Después de `--` son rutas: no cuenta.
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --diff abc123 -- --paso 6')).toEqual(estado('diff'))
-
-    // --guardar, --estado, --cancelar y --reglas son «otro»: no son el preflight, con o sin --paso.
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --guardar a86c3e plan --paso 2')).toEqual({ tipo: 'estado', modo: 'otro', paso: 2 })
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cancelar --paso 4')).toEqual({ tipo: 'estado', modo: 'otro', paso: 4 })
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cancelar')).toEqual(estado('otro'))
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --estado')).toEqual(estado('otro'))
-    expect(bash('node "$HOME/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs" --reglas')).toEqual(estado('otro'))
-    // --reanudar y --aprobado tampoco abren un flujo nuevo: fijan su --paso.
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --reanudar --paso 0')).toEqual({ tipo: 'estado', modo: 'otro', paso: 0 })
-    expect(bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --aprobado --ajustes "x" --paso 4')).toEqual({ tipo: 'estado', modo: 'otro', paso: 4 })
-  })
-
-  test('estado con --paso: manda sobre la heurística; sin marca o fuera de rango, la heurística', async () => {
-    const marcado = (paso: number): Senal => ({ tipo: 'estado', modo: 'cambios', paso })
-    const f = (paso: number): Flujo => ({ nombre: 'impl', paso, ejecuto: true, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null })
-
-    expect(avanzar(f(5), marcado(6))?.paso).toBe(6)
-    expect(avanzar(f(5), { tipo: 'estado', modo: 'base', paso: 5 })?.paso).toBe(5)
-    // «otro» sin marca deja el paso; con marca, la marca manda.
-    expect(avanzar(f(5), { tipo: 'estado', modo: 'otro' })?.paso).toBe(5)
-    expect(avanzar(f(1), { tipo: 'estado', modo: 'otro', paso: 2 })?.paso).toBe(2)
-
-    // `--paso 9` no existe: queda lo que daba la heurística (en 5, `--cambios` sigue en 5; en 6, pasa a 7).
-    expect(avanzar(f(5), marcado(9))?.paso).toBe(5)
-    expect(avanzar(f(6), marcado(9))?.paso).toBe(7)
-    expect(avanzar(f(5), estado('cambios'))?.paso).toBe(5)
-  })
-
-  test('una sola subtarea con marcas: la revisión final cuenta en Verificación final', async () => {
-    const senales = [
-      bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base --paso 5'),
-      agente('ejecutor'),
-      bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios abc --desde x --paso 6'),
-      bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/verificar.mjs'),
-      agente('revisor'),
-      bash('node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --cambios abc --desde x --paso 7'),
-    ]
-
-    let flujo = iniciarFlujo('impl', '')
-    const vistos: number[] = []
-
-    for (const s of senales) {
-      expect(s).not.toBeNull()
-
-      flujo = s === null ? flujo : avanzar(flujo, s)
-      vistos.push(flujo?.paso ?? -1)
-    }
-
-    expect(vistos).toEqual([5, 5, 6, 6, 6, 7])
-    expect(flujo?.revisiones).toEqual({ 6: 1 })
-
-    const lista = flujo === null ? [] : nodos(flujo)
-
-    expect(lista[5]?.revisiones).toBeUndefined()
-    expect(lista[6]?.revisiones).toBe(1)
-    expect(lista[7]?.estado).toBe('actual')
-  })
-
-  test('senalDeHerramienta: Agent, AskUserQuestion (header Plan), Edit/Write no mueven y nada de un subagente', async () => {
-    expect(senalDeHerramienta('Agent', { subagent_type: 'explorador' }, undefined)).toEqual(agente('explorador'))
-    expect(senalDeHerramienta('Agent', { subagent_type: '' }, undefined)).toBeNull()
-    expect(senalDeHerramienta('Agent', { prompt: 'x' }, undefined)).toBeNull()
-
-    expect(senalDeHerramienta('AskUserQuestion', { questions: [{ header: 'Plan' }] }, undefined)).toEqual(pregunta(true))
-    expect(senalDeHerramienta('AskUserQuestion', { questions: [{ header: 'Otra' }, { header: ' plan ' }] }, undefined)).toEqual(pregunta(true))
-    expect(senalDeHerramienta('AskUserQuestion', { questions: [{ header: 'Planes' }] }, undefined)).toEqual(pregunta(false))
-    expect(senalDeHerramienta('AskUserQuestion', {}, undefined)).toEqual(pregunta(false))
-
-    for (const file_path of ['/repo/MODS.md', '/repo/.claude/qcc-implementador.md', 'D:\\repo\\FLUJOS.md']) {
-      expect(senalDeHerramienta('Edit', { file_path }, undefined)).toBeNull()
-      expect(senalDeHerramienta('Write', { file_path }, undefined)).toBeNull()
-    }
-
-    expect(senalDeHerramienta('Read', { file_path: '/repo/MODS.md' }, undefined)).toBeNull()
-    expect(senalDeHerramienta('Grep', {}, undefined)).toBeNull()
-
-    // Lo que hace un subagente no mueve el flujo.
-    expect(senalDeHerramienta('Bash', { command: 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs' }, 'agente-1')).toBeNull()
-    expect(senalDeHerramienta('Agent', { subagent_type: 'ejecutor' }, 'agente-1')).toBeNull()
-    expect(senalDeHerramienta('Edit', { file_path: '/repo/a.ts' }, 'agente-1')).toBeNull()
-    expect(senalDeHerramienta('AskUserQuestion', { questions: [{ header: 'Plan' }] }, 'agente-1')).toBeNull()
-  })
-
-  test('senalAlTerminar: el explorador y el revisor', async () => {
-    expect(senalAlTerminar(agente('explorador'))).toEqual(agenteFin('explorador'))
-    expect(senalAlTerminar(agente('explorador'), false)).toEqual(agenteFin('explorador', false))
-    expect(senalAlTerminar(agente('revisor'))).toEqual(agenteFin('revisor'))
-    expect(senalAlTerminar(agente('revisor'), false)).toEqual(agenteFin('revisor', false))
-    expect(senalAlTerminar(agente('planificador'))).toBeNull()
-    expect(senalAlTerminar(agente('ejecutor'))).toBeNull()
-    expect(senalAlTerminar(agente('revisor-plan'))).toBeNull()
-    expect(senalAlTerminar(agenteFin('explorador'))).toBeNull()
-    expect(senalAlTerminar(verificar)).toBeNull()
-  })
-
-  test('impl CRÍTICO: de Preflight a Cierre con ciclo de corrección y revisión integral', async () => {
-    const subtarea = [estado('base'), agente('ejecutor'), estado('cambios'), agente('revisor')]
-    const secuencia = [
-      estado('preflight'),
-      verificar,
-      agente('explorador'),
-      agenteFin('explorador'),
-      agente('planificador'),
-      pregunta(true),
-      ...subtarea,
-      ...subtarea,
-      verificar,
-      agente('revisor'),
-      estado('cambios'),
-      verificar,
-    ]
-
-    expect(pasos('impl', secuencia)).toEqual([0, 0, 1, 2, 2, 4, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 7, 7])
-  })
-
-  test('planificador lleva al paso 2 y cuenta el plan', async () => {
-    const f: Flujo = { nombre: 'impl', paso: 1, ejecuto: false, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null }
-
-    const plan = avanzar(f, agente('planificador'), 1_000)
-    expect(plan).toMatchObject({ paso: 2, planes: 1 })
-    // Un re-plan sigue en el 2 y suma otro.
-    expect(avanzar(plan, agente('planificador'), 2_000)).toMatchObject({ paso: 2, planes: 2 })
-  })
-
-  test('revisor-plan, de flujos anteriores, no mueve el paso', async () => {
-    const secuencia = [estado('preflight'), agente('explorador'), agenteFin('explorador'), agente('planificador'), agente('revisor-plan'), pregunta(true)]
-
-    expect(pasos('impl', secuencia)).toEqual([0, 1, 2, 2, 2, 4])
-  })
-
-  test('impl NORMAL: sin planificador salta de Plan a Aprobación', async () => {
-    expect(
-      pasos('impl', [estado('preflight'), agente('explorador'), agenteFin('explorador'), pregunta(true), estado('base')]),
-    ).toEqual([0, 1, 2, 4, 5])
-    // Una pregunta que no es el plan no mueve nada; el fin de otro agente tampoco.
-    expect(pasos('impl', [agente('explorador'), pregunta(false), agenteFin('planificador')])).toEqual([1, 1, 1])
-    // El fin del explorador solo cuenta desde Exploración.
-    expect(pasos('impl', [estado('base'), agenteFin('explorador')])).toEqual([5, 5])
-    expect(pasos('impl', [estado('diff')])).toEqual([0])
-  })
-
-  test('un verificar sin revisor antes queda en Ejecución; tras el revisor marca Verificación final y Cierre', async () => {
-    const secuencia = [
-      estado('base'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      estado('base'),
-      agente('ejecutor'),
-      agente('revisor'),
-      verificar,
-      estado('cambios'),
-      verificar,
-    ]
-
-    // El índice 3 es el verificar de una subtarea (sin revisor antes): queda en Ejecución.
-    expect(pasos('impl', secuencia)).toEqual([5, 5, 5, 5, 5, 5, 5, 6, 7, 7])
-  })
-
-  test('el verificar y el revisor de cada subtarea quedan en Ejecución; solo el verificar tras el último revisor marca Verificación final', async () => {
-    const sub = [estado('base'), agente('ejecutor'), estado('cambios'), verificar, agente('revisor')]
-    const secuencia = [pregunta(true), ...sub, ...sub, verificar, agente('revisor'), estado('cambios'), verificar]
-
-    expect(pasos('impl', secuencia)).toEqual([4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 7, 7])
-
-    let f = iniciarFlujo('impl', '', 0)
-
-    for (const s of secuencia) f = avanzar(f, s, 1_000)
-
-    expect(f).toMatchObject({ ejecuciones: 2, revisiones: { 5: 2, 6: 1 } })
-    expect(nodos(f as Flujo)[5]?.revisiones).toBe(2)
-    expect(nodos(f as Flujo)[6]?.revisiones).toBe(1)
-  })
-
-  test('una corrección de la subtarea (RECHAZADO o verificar ROJO) sigue en Ejecución', async () => {
-    const secuencia = [
-      estado('base'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-    ]
-
-    expect(pasos('impl', secuencia)).toEqual(Array(12).fill(5))
-
-    let f = iniciarFlujo('impl', '', 0)
-
-    for (const s of secuencia) f = avanzar(f, s, 1_000)
-
-    expect(f).toMatchObject({ paso: 5, revisiones: { 5: 2 } })
-  })
-
-  test('verificación final ROJA y corrección de la revisión final vuelven a Verificación final', async () => {
-    const secuencia = [
-      estado('base'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-      verificar,
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-    ]
-
-    expect(pasos('impl', secuencia)).toEqual([5, 5, 5, 5, 5, 6, 5, 5, 6, 6, 5, 5, 6, 6])
-
-    let f = iniciarFlujo('impl', '', 0)
-
-    for (const s of secuencia) f = avanzar(f, s, 1_000)
-
-    expect(f).toMatchObject({ revisiones: { 5: 1, 6: 2 } })
-  })
-
-  test('estado --base tras un verificar en 6 abre otra subtarea en Ejecución', async () => {
-    const secuencia = [
-      estado('base'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-      verificar,
-      estado('base'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-    ]
-
-    expect(pasos('impl', secuencia)).toEqual([5, 5, 5, 5, 5, 6, 5, 5, 5, 5, 5])
-  })
-
-  test('una corrección del cierre con dos ejecutores seguidos conserva la verificación final', async () => {
-    const secuencia = [
-      estado('base'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-      agente('revisor'),
-      verificar,
-      agente('ejecutor'),
-      agente('ejecutor'),
-      estado('cambios'),
-      verificar,
-    ]
-
-    expect(pasos('impl', secuencia).at(-1)).toBe(6)
-  })
-
-  test('reviso y cierre: solo se escriben cuando hay algo que anotar y un flujo sin ellos se tolera', async () => {
-    const nuevo = iniciarFlujo('impl', '') as Flujo
-
-    expect(nuevo).not.toHaveProperty('reviso')
-    expect(nuevo).not.toHaveProperty('cierre')
-
-    // Flujo en 5 con `ejecuto` y sin los campos (atom de 0.13.0).
-    const en5: Flujo = { ...nuevo, paso: 5, ejecuto: true }
-    const ejecutado = avanzar(en5, agente('ejecutor'), 0)
-
-    expect(ejecutado).toEqual({ ...en5, ejecuciones: 2 })
-    expect(avanzar(en5, verificar, 0)).toEqual(en5)
-
-    // Flujo en 6 sin los campos: el verificar se queda en 6.
-    const en6: Flujo = { ...en5, paso: 6 }
-
-    expect(avanzar(en6, verificar, 0)).toEqual(en6)
-
-    // Tras un revisor queda `reviso: true`.
-    const revisado = avanzar(en5, agente('revisor'), 0) as Flujo
-
-    expect(revisado.reviso).toBe(true)
-    expect(revisado).not.toHaveProperty('cierre')
-
-    // Un ejecutor en 5 sin `cierre` deja `reviso` en false.
-    expect(avanzar(revisado, agente('ejecutor'), 0)).toMatchObject({ paso: 5, reviso: false })
-
-    // Un verificar con `reviso: true` escribe `cierre: true`.
-    const cerrado = avanzar(revisado, verificar, 0) as Flujo
-
-    expect(cerrado).toMatchObject({ paso: 6, reviso: true, cierre: true })
-
-    // Un ejecutor con `cierre: true` conserva `reviso: true`.
-    expect(avanzar(cerrado, agente('ejecutor'), 0)).toMatchObject({ paso: 5, reviso: true, cierre: true })
-
-    // `--base` con `cierre: true` lo pone en false.
-    expect(avanzar(cerrado, estado('base'), 0)).toMatchObject({ paso: 5, cierre: false })
-  })
-
-  test('PASOS impl: Plan en el paso 2 y Revisión del plan en el 3', async () => {
-    expect(PASOS.impl).toHaveLength(8)
-    expect(PASOS.impl[2]).toBe('Plan')
-    expect(PASOS.impl[3]).toBe('Revisión del plan')
-    expect(PASOS.impl.slice(4)).toEqual(['Aprobación', 'Ejecución', 'Verificación final', 'Cierre'])
-  })
-
-  test('sin flujo o terminado: ninguna señal lo cambia ni lo revive', async () => {
-    const senales: Senal[] = [
-      estado('preflight'),
-      estado('base'),
-      estado('cambios'),
-      verificar,
-      agente('explorador'),
-      agente('ejecutor'),
-      pregunta(true),
-      agenteFin('revisor'),
-    ]
-
-    for (const s of senales) expect(avanzar(null, s)).toBeNull()
-
-    for (const respuesta of ['CIERRE · listo', 'CIERRE · x — DETENIDO']) {
-      const f = terminarFlujo({ ...(iniciarFlujo('impl', '') as Flujo), paso: 5 }, 'answer', respuesta)
-
-      for (const s of senales) expect(avanzar(f, s)).toEqual(f)
-    }
-
-    // Interrumpido: el preflight, `verificar`, una pregunta y la vuelta de un agente no lo retoman (ver «reanudar»).
-    for (const razon of ['answer', 'abort', 'error']) {
-      const f = terminarFlujo({ ...(iniciarFlujo('impl', '') as Flujo), paso: 5 }, razon, 'listo')
-
-      for (const s of [estado('preflight'), verificar, pregunta(true), agenteFin('revisor'), agente('otro')]) expect(avanzar(f, s)).toEqual(f)
-    }
-  })
-
-  test('reanudar: un flujo interrumpido sin CIERRE sigue con estado.mjs o un agente del flujo, y la pausa no cuenta como trabajo', async () => {
-    const f: Flujo = { ...(iniciarFlujo('impl', '', 1_000) as Flujo), paso: 5, ejecuto: true, desde: 4_000 }
-    // El límite de uso corta el turno con una respuesta sin CIERRE a los 10 s: queda interrumpido, con el consumo fijado.
-    const cortado = { ...(terminarFlujo(f, 'answer', 'Llegué al límite de uso', 10_000) as Flujo), consumo: [] }
-    expect(cortado).toMatchObject({ estado: 'interrumpido', fin: 10_000, tiempos: { 5: 6_000 } })
-
-    // Dos horas después el orquestador retoma con `estado.mjs --base --sub 4 --paso 5`.
-    const T = 10_000 + 7_200_000
-    const vivo = avanzar(cortado, { tipo: 'estado', modo: 'base', paso: 5 }, T) as Flujo
-    expect(vivo).toMatchObject({ estado: 'en curso', fin: null, desde: T, pausa: 7_200_000, paso: 5, tiempos: { 5: 6_000 } })
-    expect(vivo.consumo).toBeUndefined()
-    // Un agente del flujo también lo retoma y mueve el paso.
-    expect(avanzar(cortado, agente('revisor'), T)).toMatchObject({ estado: 'en curso', paso: 5, pausa: 7_200_000 })
-
-    // Cierra de verdad 60 s después: el total (desde el inicio, 1 s) no cuenta las dos horas de pausa: 9 s antes del corte y 60 s después.
-    const cierre = avanzar(vivo, { tipo: 'estado', modo: 'cambios', paso: 7 }, T + 30_000)
-    const fin = terminarFlujo(cierre, 'answer', 'CIERRE · x — COMPLETO', T + 60_000) as Flujo
-    expect(fin).toMatchObject({ estado: 'completo', tiempos: { 5: 36_000, 7: 30_000 } })
-    const lista = nodos(fin, T + 60_000)
-    expect(lista[lista.length - 1]).toMatchObject({ etiqueta: 'Terminado', ms: 69_000 })
-    expect(resumenFlujo(fin, T + 60_000)).toBe('/impl · Terminado · 1 min 9 s')
-  })
-
-  test('terminarFlujo: completo, detenido por CIERRE … DETENIDO, interrumpido; idempotente', async () => {
-    const f: Flujo = {
-      nombre: 'impl',
-      paso: 6,
-      ejecuto: true,
-      estado: 'en curso',
-      inicio: 1_000,
-      desde: 4_000,
-      tiempos: {},
-      fin: null,
-    }
-    // Cierra a los 10 s: el tramo abierto (6 s) se suma al paso actual y el flujo fija su fin.
-    const T = 10_000
-    const cerrado = (estado: Flujo['estado']): Flujo => ({ ...f, estado, tiempos: { 6: 6_000 }, desde: T, fin: T })
-
-    expect(terminarFlujo(f, 'answer', 'CIERRE · todo listo', T)).toEqual(cerrado('completo'))
-    // Sin `CIERRE ·` el turno se cortó (p. ej. el límite de uso): queda interrumpido y se puede retomar.
-    expect(terminarFlujo(f, 'answer', undefined, T)).toEqual(cerrado('interrumpido'))
-    expect(terminarFlujo(f, 'answer', 'Llegué al límite de uso', T)).toEqual(cerrado('interrumpido'))
-    expect(terminarFlujo(f, 'answer', 'Resumen\nCIERRE · subtarea 2 — DETENIDO\nmás texto', T)).toEqual(cerrado('detenido'))
-    // El DETENIDO debe ir en la misma línea que CIERRE.
-    expect(terminarFlujo(f, 'answer', 'CIERRE · listo\nDETENIDO', T)).toEqual(cerrado('completo'))
-    expect(terminarFlujo(f, 'abort', 'CIERRE · x — DETENIDO', T)).toEqual(cerrado('interrumpido'))
-    expect(terminarFlujo(f, 'error', undefined, T)).toEqual(cerrado('interrumpido'))
-    expect(terminarFlujo(null, 'answer', 'x', T)).toBeNull()
-    // Sin hora no suma tiempo: el tramo queda en 0 y el fin en la hora del tramo abierto.
-    expect(terminarFlujo(f, 'abort')).toEqual({ ...f, estado: 'interrumpido', tiempos: { 6: 0 }, fin: 4_000 })
-
-    const detenido = terminarFlujo(f, 'answer', 'CIERRE · x — DETENIDO', T)
-    expect(terminarFlujo(detenido, 'abort', undefined, T + 5_000)).toEqual(detenido)
-    expect(terminarFlujo(detenido, 'answer', 'CIERRE · ok', T + 5_000)).toEqual(detenido)
-    expect(doc(terminarFlujo(f, 'abort', undefined, T))).toBe('interrumpido:6')
-  })
-
-  test('terminarFlujo con agentes en vuelo sigue en curso salvo CIERRE o abort', async () => {
-    const f: Flujo = { nombre: 'impl', paso: 6, ejecuto: true, estado: 'en curso', inicio: 1_000, desde: 4_000, tiempos: {}, fin: null }
-    const T = 10_000
-    const cerrado = (estado: Flujo['estado']): Flujo => ({ ...f, estado, tiempos: { 6: 6_000 }, desde: T, fin: T })
-
-    // Turno sin `CIERRE ·` con agentes en vuelo: la misma referencia, sigue en curso.
-    expect(terminarFlujo(f, 'answer', 'Espero a los agentes', T, true)).toBe(f)
-    expect(terminarFlujo(f, 'answer', undefined, T, true)).toBe(f)
-    // Con `CIERRE ·` cierra como siempre.
-    expect(terminarFlujo(f, 'answer', 'CIERRE · todo listo', T, true)).toEqual(cerrado('completo'))
-    expect(terminarFlujo(f, 'answer', 'CIERRE · x — DETENIDO', T, true)).toEqual(cerrado('detenido'))
-    // Otra razón: interrumpido aunque haya agentes.
-    expect(terminarFlujo(f, 'abort', undefined, T, true)).toEqual(cerrado('interrumpido'))
-    expect(terminarFlujo(f, 'error', 'sin cierre', T, true)).toEqual(cerrado('interrumpido'))
-    // Sin agentes en vuelo (o sin el parámetro) queda como antes.
-    expect(terminarFlujo(f, 'answer', 'sin cierre', T, false)).toEqual(cerrado('interrumpido'))
-    expect(terminarFlujo(null, 'answer', 'x', T, true)).toBeNull()
-  })
-
-  test('avanzar y terminarFlujo: el tiempo se acumula por paso, también al volver', async () => {
-    /** Dónde va el flujo: paso, inicio del tramo abierto y tiempos acumulados. */
-    const tramo = (x: Flujo | null) => ({ paso: x?.paso, desde: x?.desde, tiempos: x?.tiempos })
-
-    let f = iniciarFlujo('impl', '', 1_000)
-    expect(tramo(f)).toEqual({ paso: 0, desde: 1_000, tiempos: {} })
-
-    // Si el paso no cambia no se suma nada ni se mueve el tramo abierto.
-    f = avanzar(f, estado('preflight'), 3_000)
-    expect(tramo(f)).toEqual({ paso: 0, desde: 1_000, tiempos: {} })
-
-    // Un paso nuevo suma el tramo al paso que deja y abre otro desde la hora de la señal.
-    f = avanzar(f, agente('explorador'), 4_000)
-    expect(tramo(f)).toEqual({ paso: 1, desde: 4_000, tiempos: { 0: 3_000 } })
-    f = avanzar(f, agenteFin('explorador'), 10_000)
-    expect(tramo(f)).toEqual({ paso: 2, desde: 10_000, tiempos: { 0: 3_000, 1: 6_000 } })
-
-    expect(avanzar(f, pregunta(false), 50_000)).toEqual(f)
-    expect(avanzar(f, agenteFin('explorador'), 60_000)).toEqual(f)
-
-    // Salta de Plan a Ejecución: el paso 2 suma y los saltados (3 y 4) no tienen tiempo.
-    f = avanzar(f, estado('base'), 12_000)
-    expect(tramo(f)).toEqual({ paso: 5, desde: 12_000, tiempos: { 0: 3_000, 1: 6_000, 2: 2_000 } })
-
-    // El ejecutor en Ejecución no cambia de paso: marca `ejecuto` pero no suma tiempo.
-    f = avanzar(f, agente('ejecutor'), 14_000)
-    expect(f?.ejecuto).toBe(true)
-    expect(tramo(f)).toEqual({ paso: 5, desde: 12_000, tiempos: { 0: 3_000, 1: 6_000, 2: 2_000 } })
-
-    // Verificación final y vuelta a Ejecución: volver a un paso ya visitado acumula.
-    // El revisor de la subtarea: el siguiente verificar es el final.
-    f = avanzar(f, agente('revisor'), 18_000)
-    f = avanzar(f, verificar, 20_000)
-    expect(tramo(f)).toEqual({ paso: 6, desde: 20_000, tiempos: { 0: 3_000, 1: 6_000, 2: 2_000, 5: 8_000 } })
-    f = avanzar(f, estado('base'), 25_000)
-    expect(tramo(f)).toEqual({ paso: 5, desde: 25_000, tiempos: { 0: 3_000, 1: 6_000, 2: 2_000, 5: 8_000, 6: 5_000 } })
-    f = avanzar(f, verificar, 31_000)
-    expect(tramo(f)).toEqual({ paso: 6, desde: 31_000, tiempos: { 0: 3_000, 1: 6_000, 2: 2_000, 5: 14_000, 6: 5_000 } })
-
-    // Sin hora, el paso cambia pero no suma tiempo.
-    expect(tramo(avanzar(f, estado('cambios')))).toEqual({
-      paso: 7,
-      desde: 31_000,
-      tiempos: { 0: 3_000, 1: 6_000, 2: 2_000, 5: 14_000, 6: 5_000 },
-    })
-
-    // Terminar cierra el tramo abierto y fija el fin.
-    const fin = terminarFlujo(f, 'answer', 'CIERRE · ok', 36_000)
-    expect(fin).toMatchObject({ estado: 'completo', paso: 6, desde: 36_000, fin: 36_000, inicio: 1_000 })
-    expect(fin?.tiempos).toEqual({ 0: 3_000, 1: 6_000, 2: 2_000, 5: 14_000, 6: 10_000 })
-    // Una hora anterior al tramo abierto no resta.
-    expect(terminarFlujo(f, 'abort', undefined, 1_000)?.tiempos[6]).toBe(5_000)
-
-    // Terminado no se revive: ni suma ni cambia.
-    expect(avanzar(fin, estado('base'), 90_000)).toEqual(fin)
-  })
-
-  test('nodos y resumenFlujo con tiempos: pasados, actual en curso, saltados sin tiempo y total', async () => {
-    let f = iniciarFlujo('impl', '', 0)
-    f = avanzar(f, agente('explorador'), 5_000)
-    f = avanzar(f, agenteFin('explorador'), 25_000)
-    f = avanzar(f, estado('base'), 30_000)
-    f = avanzar(f, agente('ejecutor'), 32_000)
-    // Ahora: paso 5 (Ejecución) desde los 30 s; a los 200 s lleva 170 s en el paso.
-    const T = 200_000
-    const lista = nodos(f as Flujo, T)
-
-    expect(lista.map(n => n.ms)).toEqual([5_000, 20_000, 5_000, undefined, undefined, 170_000, undefined, undefined, undefined])
-    expect(lista.map(n => n.estado)).toEqual(['pasado', 'pasado', 'pasado', 'pasado', 'pasado', 'actual', 'pendiente', 'pendiente', 'pendiente'])
-    expect(resumenFlujo(f, T)).toBe('/impl · Ejecución · 3 min 20 s')
-
-    // Volver a Ejecución después de la Verificación final: el actual suma lo de antes y lo de ahora.
-    let g = avanzar(f, agente('revisor'), 100_000)
-    g = avanzar(g, verificar, 100_000)
-    g = avanzar(g, estado('base'), 110_000)
-    // El paso 6 (ahora pendiente) no muestra tiempo aunque ya se visitó.
-    expect(nodos(g as Flujo, 150_000).map(n => n.ms)).toEqual([5_000, 20_000, 5_000, undefined, undefined, 70_000 + 40_000, undefined, undefined, undefined])
-
-    // Terminado: el último nodo trae el total y el tramo abierto ya se cerró.
-    const fin = terminarFlujo(f, 'answer', 'CIERRE · ok', 3_900_000) as Flujo
-    const final = nodos(fin, 9_999_999)
-
-    expect(final[5]).toEqual({ etiqueta: 'Ejecución', estado: 'pasado', veces: 1, ms: 3_870_000 })
-    expect(final.at(-1)).toEqual({ etiqueta: 'Terminado', estado: 'actual', ms: 3_900_000 })
-    expect(final.slice(6, 8).map(n => n.ms)).toEqual([undefined, undefined])
-    // El total de un flujo terminado no sigue corriendo con la hora.
-    expect(resumenFlujo(fin, 9_999_999)).toBe('/impl · Terminado · 1 h 5 min')
-
-    // Sin la hora no hay tiempos en ningún nodo.
-    expect(nodos(f as Flujo).every(n => n.ms === undefined)).toBe(true)
-    expect(nodos(fin).every(n => n.ms === undefined)).toBe(true)
-  })
-
-  test('nodos y resumenFlujo: pasado, actual, pendiente y Terminado al final', async () => {
-    const f: Flujo = { nombre: 'impl', paso: 5, ejecuto: true, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null }
-    const lista = nodos(f)
-
-    expect(lista.map(n => n.etiqueta)).toEqual([...PASOS.impl, 'Terminado'])
-    expect(lista.map(n => n.estado)).toEqual([
-      'pasado', 'pasado', 'pasado', 'pasado', 'pasado', 'actual', 'pendiente', 'pendiente', 'pendiente',
-    ])
-    expect(resumenFlujo(f)).toBe('/impl · Ejecución')
-
-    const completo = terminarFlujo(f, 'answer', 'CIERRE · ok') as Flujo
-    expect(nodos(completo).map(n => n.estado)).toEqual([
-      'pasado', 'pasado', 'pasado', 'pasado', 'pasado', 'pasado', 'pendiente', 'pendiente', 'actual',
-    ])
-    expect(nodos(completo).at(-1)?.etiqueta).toBe('Terminado')
-    expect(resumenFlujo(completo)).toBe('/impl · Terminado')
-
-    // Un flujo guardado con un nombre que ya no existe no lanza: no tiene pasos y se resume sin ellos.
-    const viejo = { ...f, nombre: 'otro', paso: 3 } as unknown as Flujo
-    expect(nodos(viejo, 1_000)).toEqual([{ etiqueta: 'Terminado', estado: 'pendiente' }])
-    expect(resumenFlujo(viejo)).toBe('/otro')
-    expect(resumenFlujo(terminarFlujo(viejo, 'abort'))).toBe('/otro · Terminado · interrumpido')
-    expect(() => avanzar(viejo, agente('explorador'), 1_000)).not.toThrow()
-    expect(resumenFlujo(null)).toBe('sin flujo en esta sesión')
-  })
-
-  test('resumenFlujo con y sin la hora', async () => {
-    const f: Flujo = { nombre: 'impl', paso: 2, ejecuto: false, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null }
-
-    expect(resumenFlujo(f, 4_000)).toBe('/impl · Plan · 4 s')
-    expect(resumenFlujo(f)).toBe('/impl · Plan')
-  })
-
-  test('las funciones no mutan el flujo que reciben', async () => {
-    const original: Flujo = {
-      nombre: 'impl',
-      paso: 4,
-      ejecuto: false,
-      estado: 'en curso',
-      inicio: 0,
-      desde: 1_000,
-      tiempos: Object.freeze({ 3: 500 }),
-      fin: null,
-    }
-    const f: Flujo = Object.freeze({ ...original })
-
-    const a = avanzar(f, agente('ejecutor'), 4_000)
-    expect(a).toEqual({ ...f, paso: 5, ejecuto: true, ejecuciones: 1, desde: 4_000, tiempos: { 3: 500, 4: 3_000 } })
-    expect(a).not.toBe(f)
-    expect(avanzar(f, estado('diff'), 4_000)).toEqual(f)
-    expect(terminarFlujo(f, 'answer', 'CIERRE · x — DETENIDO', 4_000)?.estado).toBe('detenido')
-    expect(nodos(f, 4_000)).toHaveLength(9)
-    expect(resumenFlujo(f, 4_000)).toBe('/impl · Aprobación · 4 s')
-    expect(f).toEqual(original)
-    expect(f.tiempos).toEqual({ 3: 500 })
-  })
-
-  test('un flujo con la forma 0.9.3 (sin inicio, desde, tiempos ni fin) no lanza: empieza en la hora que se le da', async () => {
-    const viejo = { nombre: 'impl', variante: null, paso: 4, ejecuto: false, estado: 'en curso' } as unknown as Flujo
-
-    // Dibujar: nodos y línea resumen cuentan desde esa hora.
-    expect(resumenFlujo(viejo, 9_000)).toBe('/impl · Aprobación · 0 s')
-    expect(nodos(viejo, 9_000).find(n => n.estado === 'actual')?.ms).toBe(0)
-    expect(resumenFlujo(viejo)).toBe('/impl · Aprobación')
-    expect(nodos(viejo, 9_000)).toHaveLength(9)
-    expect(nodos(viejo, 9_000).at(-1)).toEqual({ etiqueta: 'Terminado', estado: 'pendiente' })
-
-    // Uno ya terminado, también sin fin: se dibuja con «Terminado» actual y sin tiempo.
-    const terminado = { ...viejo, estado: 'completo' } as Flujo
-    expect(resumenFlujo(terminado, 9_000)).toBe('/impl · Terminado · 0 s')
-    expect(nodos(terminado, 9_000).at(-1)).toEqual({ etiqueta: 'Terminado', estado: 'actual' })
-
-    // Avanzar sin cambio de paso conserva el paso y deja los campos completos.
-    expect(avanzar(viejo, estado('diff'), 9_000)).toEqual({ ...viejo, inicio: 9_000, desde: 9_000, tiempos: {}, fin: null })
-
-    // Avanzar con cambio de paso abre el tramo siguiente a esa hora.
-    expect(avanzar(viejo, agente('ejecutor'), 9_000)).toEqual({
-      ...viejo,
-      paso: 5,
-      ejecuto: true,
-      ejecuciones: 1,
-      inicio: 9_000,
-      desde: 9_000,
-      tiempos: { 4: 0 },
-      fin: null,
-    })
-
-    // Terminar cierra con fin y estado.
-    expect(terminarFlujo(viejo, 'answer', 'CIERRE · x — COMPLETO', 9_000)).toEqual({
-      ...viejo,
-      estado: 'completo',
-      inicio: 9_000,
-      desde: 9_000,
-      tiempos: { 4: 0 },
-      fin: 9_000,
-    })
-    expect(terminarFlujo(viejo, 'aborted')?.estado).toBe('interrumpido')
-    expect(viejo).not.toHaveProperty('tiempos')
-  })
-
-  test('varios exploradores: Exploración hasta que vuelve el último, en cualquier orden', async () => {
-    const A = agente('explorador')
-    const F = agenteFin('explorador')
-
-    expect(pasos('impl', [estado('preflight'), A, A, A, F, F, F])).toEqual([0, 1, 1, 1, 1, 1, 2])
-    expect(pasos('impl', [A, A, F, A, F, F])).toEqual([1, 1, 1, 1, 1, 2])
-  })
-
-  test('varios exploradores: el tiempo de Exploración corre desde el primero hasta que vuelve el último, una sola vez', async () => {
-    const A = agente('explorador')
-    const F = agenteFin('explorador')
-    const tramo = (x: Flujo | null) => ({ paso: x?.paso, desde: x?.desde, tiempos: x?.tiempos })
-
-    let f = iniciarFlujo('impl', '', 0)
-
-    for (const t of [1_000, 3_000, 4_000]) {
-      f = avanzar(f, A, t)
-      expect(tramo(f)).toEqual({ paso: 1, desde: 1_000, tiempos: { 0: 1_000 } })
-    }
-
-    for (const t of [10_000, 12_000]) {
-      f = avanzar(f, F, t)
-      expect(tramo(f)).toEqual({ paso: 1, desde: 1_000, tiempos: { 0: 1_000 } })
-    }
-
-    f = avanzar(f, F, 15_000)
-    expect(tramo(f)).toEqual({ paso: 2, desde: 15_000, tiempos: { 0: 1_000, 1: 14_000 } })
-  })
-
-  test('exploradores que fallan: cuentan como vueltos; si fallan todos queda en Exploración; relanzar lo destraba', async () => {
-    const A = agente('explorador')
-    const F = agenteFin('explorador')
-    const M = agenteFin('explorador', false)
-
-    expect(pasos('impl', [A, A, F, M])).toEqual([1, 1, 1, 2])
-    expect(pasos('impl', [A, A, M, F])).toEqual([1, 1, 1, 2])
-    expect(pasos('impl', [A, A, M, M, A, F])).toEqual([1, 1, 1, 1, 1, 2])
-    expect(pasos('impl', [A, M])).toEqual([1, 1])
-  })
-
-  test('el contador de exploradores nunca es negativo y una tanda nueva lo reinicia', async () => {
-    const A = agente('explorador')
-    const F = agenteFin('explorador')
-
-    // Un fin de más no deja el contador bajo cero.
-    let g = iniciarFlujo('impl', '')
-    for (const s of [A, F, F]) g = avanzar(g, s)
-    expect(g).toMatchObject({ paso: 2, exploradores: 0, exploro: true })
-
-    // Desde otro paso, un explorador abre una tanda nueva: reinicia el contador y `exploro`.
-    const f: Flujo = {
-      nombre: 'impl',
-      paso: 3,
-      ejecuto: false,
-      exploradores: 2,
-      exploro: true,
-      estado: 'en curso',
-      inicio: 0,
-      desde: 0,
-      tiempos: {},
-      fin: null,
-    }
-    const nueva = avanzar(f, A)
-    expect(nueva).toMatchObject({ paso: 1, exploradores: 1, exploro: false })
-    expect(avanzar(nueva, F)).toMatchObject({ paso: 2, exploradores: 0, exploro: true })
-
-    // Otro agente no toca el contador.
-    expect(avanzar(f, agenteFin('planificador'))).toEqual(f)
-
-    // Un flujo congelado no se muta.
-    const congelado: Flujo = Object.freeze({ ...f, tiempos: Object.freeze({}) })
-    expect(() => avanzar(congelado, A, 1_000)).not.toThrow()
-    expect(() => avanzar(congelado, F, 1_000)).not.toThrow()
-    expect(congelado).toEqual(f)
-  })
-
-  test('un flujo con la forma 0.9.4 (sin exploradores ni exploro) no lanza: su explorador en vuelo, al volver, pasa a Plan', async () => {
-    const viejo: Flujo = {
-      nombre: 'impl',
-      paso: 1,
-      ejecuto: false,
-      estado: 'en curso',
-      inicio: 0,
-      desde: 1_000,
-      tiempos: { 0: 1_000 },
-      fin: null,
-    }
-
-    const vuelto = avanzar(viejo, agenteFin('explorador'), 5_000)
-    expect(vuelto).toMatchObject({ paso: 2, exploradores: 0, tiempos: { 0: 1_000, 1: 4_000 } })
-    expect(Number.isNaN(vuelto?.exploradores)).toBe(false)
-    expect(avanzar(viejo, agente('explorador'), 2_000)).toMatchObject({ paso: 1, exploradores: 1 })
-
-    // La forma 0.9.3 en Exploración: al volver su explorador pasa a Plan.
-    const v093 = { nombre: 'impl', variante: null, paso: 1, ejecuto: false, estado: 'en curso' } as unknown as Flujo
-    expect(avanzar(v093, agenteFin('explorador'), 5_000)?.paso).toBe(2)
-
-    expect(() => nodos(viejo, 3_000)).not.toThrow()
-    expect(() => resumenFlujo(viejo, 3_000)).not.toThrow()
-  })
-
-  test('totalExploradores suma en cada tanda y se conserva al volver y al cerrar', async () => {
-    const A = agente('explorador')
-    const F = agenteFin('explorador')
-    let f = iniciarFlujo('impl', '', 0)
-
-    for (const s of [A, A, A, F, F, F]) f = avanzar(f, s, 1_000)
-    expect(f).toMatchObject({ totalExploradores: 3, exploradores: 0, paso: 2 })
-
-    // Otra tanda desde Plan: el total sigue y suma; los en vuelo reinician.
-    f = avanzar(f, A, 2_000)
-    expect(f).toMatchObject({ totalExploradores: 4, exploradores: 1, paso: 1 })
-
-    const cerrado = terminarFlujo(f, 'answer', 'CIERRE · ok', 3_000)
-    expect(cerrado).toMatchObject({ totalExploradores: 4, estado: 'completo' })
-    expect(avanzar(cerrado, A, 4_000)).toBe(cerrado)
-    expect(avanzar(cerrado, F, 4_000)).toBe(cerrado)
-    expect(terminarFlujo(f, 'clear', undefined, 3_000)).toMatchObject({ totalExploradores: 4, estado: 'interrumpido' })
-  })
-
-  test('nodos: Exploración lleva exploradores solo si hubo y no está pendiente', async () => {
-    const A = agente('explorador')
-    const F = agenteFin('explorador')
-    const nuevo = iniciarFlujo('impl', '', 0) as Flujo
-
-    // Sin exploradores el nodo no trae la propiedad.
-    expect(nodos(nuevo)[1]).toEqual({ etiqueta: 'Exploración', estado: 'pendiente' })
-
-    let f: Flujo | null = nuevo
-    // La primera señal abre Exploración a 1 s; el último regreso, a 6 s, la cierra con 5 s.
-    const senales = [A, A, A, F, F, F]
-
-    for (const [i, s] of senales.entries()) f = avanzar(f, s, 1_000 * (i + 1))
-
-    expect(nodos(f as Flujo)[1]).toEqual({ etiqueta: 'Exploración', estado: 'pasado', exploradores: 3 })
-    expect(nodos(f as Flujo, 7_000)[1]).toEqual({ etiqueta: 'Exploración', estado: 'pasado', exploradores: 3, ms: 5_000 })
-
-    const fin = terminarFlujo(f, 'answer', 'CIERRE · ok', 6_000) as Flujo
-    expect(nodos(fin)[1].exploradores).toBe(3)
-    expect(nodos(fin, 9_000)[1].exploradores).toBe(3)
-
-    // Exploración en curso con lanzados en vuelo.
-    const enVuelo = avanzar(avanzar(nuevo, A, 1_000), A, 1_000) as Flujo
-    expect(nodos(enVuelo, 2_000)[1]).toMatchObject({ estado: 'actual', exploradores: 2 })
-
-    // Volver al paso 0: Exploración queda pendiente y no lleva el total.
-    const atras = avanzar(f, estado('preflight'), 2_000) as Flujo
-    expect(atras.paso).toBe(0)
-    expect(nodos(atras)[1]).toEqual({ etiqueta: 'Exploración', estado: 'pendiente' })
-    expect(nodos(atras, 3_000)[1].exploradores).toBeUndefined()
-  })
-
-  test('un flujo con la forma 0.9.5 (exploradores sin totalExploradores) no lanza', async () => {
-    const A = agente('explorador')
-    const F = agenteFin('explorador')
-    const viejo: Flujo = {
-      nombre: 'impl',
-      paso: 1,
-      ejecuto: false,
-      estado: 'en curso',
-      exploradores: 2,
-      exploro: false,
-      inicio: 0,
-      desde: 1_000,
-      tiempos: { 0: 1_000 },
-      fin: null,
-    }
-
-    // Sin total, los en vuelo son la cota inferior; al primer regreso se fija.
-    expect(nodos(viejo, 2_000)[1].exploradores).toBe(2)
-    expect(avanzar(viejo, F, 3_000)).toMatchObject({ exploradores: 1, totalExploradores: 2 })
-    expect(avanzar(viejo, A, 3_000)).toMatchObject({ exploradores: 3, totalExploradores: 3 })
-    expect(() => nodos(viejo, 3_000)).not.toThrow()
-    expect(() => resumenFlujo(viejo, 3_000)).not.toThrow()
-
-    // Un flujo congelado no se muta.
-    const congelado: Flujo = Object.freeze({ ...viejo, tiempos: Object.freeze({ 0: 1_000 }) })
-    expect(() => avanzar(congelado, A, 3_000)).not.toThrow()
-    expect(() => avanzar(congelado, F, 3_000)).not.toThrow()
-    expect(congelado.exploradores).toBe(2)
-    expect(congelado.totalExploradores).toBeUndefined()
-  })
-
-  test('Plan, Ejecución y revisores cuentan cada lanzamiento: re-plan, correcciones y revisión integral en paralelo', async () => {
-    const R = agente('revisor')
-    const senales = [
-      agente('planificador'),
-      agente('planificador'),
-      pregunta(true),
-      estado('base'),
-      agente('ejecutor'),
-      agente('ejecutor'),
-      agente('ejecutor'),
-      R,
-      R,
-      R,
-      verificar,
-      R,
-      R,
-    ]
-    let f = iniciarFlujo('impl', '', 0)
-    for (const s of senales) f = avanzar(f, s, 1_000)
-
-    expect(f).toMatchObject({ paso: 6, planes: 2, ejecuciones: 3, revisiones: { 5: 3, 6: 2 } })
-
-    const lista = nodos(f as Flujo)
-
-    expect(lista[2]).toEqual({ etiqueta: 'Plan', estado: 'pasado', veces: 2 })
-    expect(lista[5]).toEqual({ etiqueta: 'Ejecución', estado: 'pasado', veces: 3, revisiones: 3 })
-    expect(lista[6]).toEqual({ etiqueta: 'Verificación final', estado: 'actual', revisiones: 2 })
-    expect(lista.filter((_, i) => ![2, 5, 6].includes(i)).some(n => n.veces !== undefined || n.revisiones !== undefined)).toBe(false)
-
-    // Se conservan tras terminar.
-    const fin = terminarFlujo(f, 'answer', 'CIERRE · ok', 2_000) as Flujo
-    expect(fin).toMatchObject({ planes: 2, ejecuciones: 3, revisiones: { 5: 3, 6: 2 } })
-    expect(nodos(fin)[2].veces).toBe(2)
-    expect(nodos(fin)[5]).toMatchObject({ veces: 3, revisiones: 3 })
-    expect(nodos(fin)[6].revisiones).toBe(2)
-    expect(nodos(fin).at(-1)).toEqual({ etiqueta: 'Terminado', estado: 'actual' })
-
-    // Con el paso pendiente faltan.
-    const atras = avanzar(f, estado('preflight'), 3_000) as Flujo
-    expect(atras.paso).toBe(0)
-    expect(nodos(atras).some(n => n.veces !== undefined || n.revisiones !== undefined)).toBe(false)
-
-    // Que vuelva el ejecutor no cuenta.
-    expect(avanzar(f, agenteFin('ejecutor'))).toEqual(f)
-
-    // Un flujo congelado, con `revisiones` congelado, no se muta.
-    const congelado: Flujo = Object.freeze({ ...(f as Flujo), revisiones: Object.freeze({ 5: 3, 6: 2 }) })
-    expect(() => avanzar(congelado, R, 4_000)).not.toThrow()
-    expect(avanzar(congelado, R, 4_000)?.revisiones).toEqual({ 5: 3, 6: 3 })
-    expect(congelado.revisiones).toEqual({ 5: 3, 6: 2 })
-  })
-
-  test('una sola subtarea: la revisión final cuenta en Verificación final', async () => {
-    // Una sola subtarea: su ejecutor y su revisor, verificar.mjs y luego la revisión final.
-    const senales = [estado('base'), agente('ejecutor'), estado('cambios'), agente('revisor'), verificar, agente('revisor')]
-    let f = iniciarFlujo('impl', '', 0)
-    expect(pasos('impl', senales)).toEqual([5, 5, 5, 5, 6, 6])
-    for (const s of senales) f = avanzar(f, s, 1_000)
-
-    expect(f).toMatchObject({ paso: 6, ejecuciones: 1, revisiones: { 5: 1, 6: 1 } })
-
-    const lista = nodos(f as Flujo)
-
-    expect(lista[5]).toEqual({ etiqueta: 'Ejecución', estado: 'pasado', veces: 1, revisiones: 1 })
-    expect(lista[6]).toEqual({ etiqueta: 'Verificación final', estado: 'actual', revisiones: 1 })
-    expect(lista.filter((_, i) => ![5, 6].includes(i)).some(n => n.veces !== undefined || n.revisiones !== undefined)).toBe(false)
-  })
-
-  test('un flujo con la forma 0.9.7 (sin planes, ejecuciones ni revisiones) no lanza: Ejecución toma `ejecuto` como cota y cuenta desde ahí', async () => {
-    const viejo: Flujo = {
-      nombre: 'impl',
-      paso: 5,
-      ejecuto: true,
-      totalExploradores: 2,
-      estado: 'en curso',
-      inicio: 0,
-      desde: 1_000,
-      tiempos: { 0: 1_000 },
-      fin: null,
-    }
-
-    expect(nodos(viejo, 2_000)[5]).toMatchObject({ etiqueta: 'Ejecución', veces: 1 })
-    expect(nodos(viejo, 2_000)[2].veces).toBeUndefined()
-    expect(avanzar(viejo, agente('ejecutor'), 2_000)?.ejecuciones).toBe(2)
-    expect(avanzar(viejo, agente('revisor'), 2_000)?.revisiones).toEqual({ 5: 1 })
-    expect(avanzar(viejo, agente('planificador'), 2_000)?.planes).toBe(1)
-
-    // La forma 0.9.3 tampoco lanza.
-    const muyViejo = { nombre: 'impl', variante: null, paso: 5, ejecuto: true, estado: 'en curso' } as unknown as Flujo
-    expect(() => nodos(muyViejo, 3_000)).not.toThrow()
-    expect(() => resumenFlujo(muyViejo, 3_000)).not.toThrow()
-    expect(nodos(muyViejo, 3_000)[5].veces).toBe(1)
-  })
-
-  test('la espera del usuario no suma al paso ni al trabajo: va aparte en su paso y en Terminado', async () => {
-    let f = iniciarFlujo('impl', '', 0)
-    f = avanzar(f, agente('explorador'), 5_000)
-    f = avanzar(f, agenteFin('explorador'), 25_000)
-    f = abrirEspera(avanzar(f, pregunta(true), 30_000), 30_000)
-    expect(f).toMatchObject({ paso: 4, desde: 30_000, preguntaDesde: 30_000, tiempos: { 0: 5_000, 1: 20_000, 2: 5_000, 4: 0 } })
-
-    // Con la pregunta abierta, Aprobación no cuenta trabajo: todo el tiempo es espera.
-    expect(nodos(f, 90_000)[4]).toEqual({ etiqueta: 'Aprobación', estado: 'actual', ms: 0, esperaUsuario: 60_000 })
-    expect(resumenFlujo(f, 90_000)).toBe('/impl · Aprobación · 30 s')
-    // Sin hora, ningún nodo lleva espera.
-    expect(nodos(f).some(n => n.esperaUsuario !== undefined)).toBe(false)
-
-    // Al responder, la espera queda en Aprobación y el trabajo sigue desde ahí.
-    f = cerrarEspera(f, 330_000)
-    expect(f).toMatchObject({ paso: 4, desde: 330_000, preguntaDesde: null, esperaUsuario: { 4: 300_000 } })
-    f = avanzar(f, estado('base'), 340_000)
-    expect(f?.tiempos[4]).toBe(10_000)
-
-    // Otra pregunta en Ejecución: la espera se anota en su paso.
-    f = abrirEspera(f, 400_000)
-    f = cerrarEspera(f, 460_000)
-    expect(f?.esperaUsuario).toEqual({ 4: 300_000, 5: 60_000 })
-
-    f = terminarFlujo(f, 'answer', 'CIERRE · ok — COMPLETO', 500_000)
-    expect(f?.estado).toBe('completo')
-    expect(Object.values(f?.tiempos ?? {}).reduce((suma, ms) => suma + ms, 0)).toBe(140_000)
-
-    const lista = f ? nodos(f, 600_000) : []
-    expect(lista[4]).toMatchObject({ etiqueta: 'Aprobación', ms: 10_000, esperaUsuario: 300_000 })
-    expect(lista[5]).toMatchObject({ etiqueta: 'Ejecución', ms: 100_000, esperaUsuario: 60_000 })
-    expect(lista[2].esperaUsuario).toBeUndefined()
-    expect(lista.at(-1)).toEqual({ etiqueta: 'Terminado', estado: 'actual', ms: 140_000, esperaUsuario: 360_000 })
-    expect(resumenFlujo(f, 600_000)).toBe('/impl · Terminado · 2 min 20 s')
-    expect(nodos(f as Flujo).some(n => n.esperaUsuario !== undefined)).toBe(false)
-  })
-
-  test('abrirEspera y cerrarEspera: idempotentes, sin efecto sin flujo o ya terminado, y un cambio de paso con la pregunta abierta no cuenta como trabajo', async () => {
-    const f = iniciarFlujo('impl', '', 0) as Flujo
-
-    // Sin flujo, nada.
-    expect(abrirEspera(null, 1_000)).toBeNull()
-    expect(cerrarEspera(null, 1_000)).toBeNull()
-
-    // Cerrar sin espera abierta devuelve lo mismo; abrir dos veces, también.
-    expect(cerrarEspera(f, 1_000)).toBe(f)
-    const abierta = abrirEspera(f, 10_000) as Flujo
-    expect(abierta).not.toBe(f)
-    expect(abierta.preguntaDesde).toBe(10_000)
-    expect(abrirEspera(abierta, 20_000)).toBe(abierta)
-
-    // Terminado no se toca.
-    const terminado = terminarFlujo(f, 'answer', 'CIERRE · x — COMPLETO', 50_000)
-    expect(abrirEspera(terminado, 60_000)).toBe(terminado)
-    expect(cerrarEspera(terminado, 60_000)).toBe(terminado)
-
-    // No muta un flujo congelado.
-    const congelado: Flujo = Object.freeze({ ...abierta, tiempos: Object.freeze({ ...abierta.tiempos }), esperaUsuario: Object.freeze({ 0: 1_000 }) })
-    const copia: Flujo = JSON.parse(JSON.stringify(congelado))
-    expect(abrirEspera(congelado, 30_000)).toBe(congelado)
-    expect(cerrarEspera(congelado, 30_000)).toMatchObject({ preguntaDesde: null, esperaUsuario: { 0: 21_000 }, desde: 30_000 })
-    expect(abrirEspera(f, 5_000)).toMatchObject({ preguntaDesde: 5_000 })
-    expect(congelado).toEqual(copia)
-
-    // Cambio de paso con la pregunta abierta: el paso que se deja no suma trabajo y la espera va al paso en que cierra.
-    let g = avanzar(f, agente('planificador'), 0) as Flujo
-    g = abrirEspera(g, 30_000) as Flujo
-    g = avanzar(g, estado('base'), 40_000) as Flujo
-    expect(g).toMatchObject({ paso: 5, desde: 40_000, preguntaDesde: 30_000 })
-    // Plan trabajó hasta abrir la pregunta (30 s); el cambio de paso no le suma nada más.
-    expect(g.tiempos[2]).toBe(30_000)
-    const enCurso = nodos(g, 50_000)
-    expect(enCurso[2]).toEqual({ etiqueta: 'Plan', estado: 'pasado', ms: 30_000, veces: 1 })
-    expect(enCurso[5]).toEqual({ etiqueta: 'Ejecución', estado: 'actual', ms: 0, esperaUsuario: 20_000 })
-    g = cerrarEspera(g, 70_000) as Flujo
-    expect(g.esperaUsuario).toEqual({ 5: 40_000 })
-    expect(nodos(g, 80_000)[2].esperaUsuario).toBeUndefined()
-    expect(nodos(g, 80_000)[5]).toEqual({ etiqueta: 'Ejecución', estado: 'actual', ms: 10_000, esperaUsuario: 40_000 })
-  })
-
-  test('interrumpir con una pregunta abierta: terminarFlujo cierra la espera a su hora y el orden con la vuelta de la pregunta no cambia el resultado', async () => {
-    const abierta = abrirEspera(avanzar(iniciarFlujo('impl', '', 0), pregunta(true), 5_000), 5_000) as Flujo
-
-    // Escape: el turno termina antes que la vuelta de la pregunta.
-    const interrumpido = terminarFlujo(abierta, 'aborted', undefined, 65_000) as Flujo
-    expect(interrumpido).toMatchObject({ estado: 'interrumpido', fin: 65_000, preguntaDesde: null, esperaUsuario: { 4: 60_000 } })
-    expect(nodos(interrumpido, 90_000).at(-1)).toEqual({ etiqueta: 'Terminado · interrumpido', estado: 'actual', ms: 5_000, esperaUsuario: 60_000 })
-    expect(resumenFlujo(interrumpido, 90_000)).toBe('/impl · Terminado · interrumpido · 5 s')
-
-    // La vuelta tardía no cambia nada.
-    expect(cerrarEspera(interrumpido, 95_000)).toBe(interrumpido)
-
-    // Al revés: primero la vuelta y luego el fin, a la misma hora, da los mismos nodos.
-    const alReves = terminarFlujo(cerrarEspera(abierta, 65_000), 'aborted', undefined, 65_000) as Flujo
-    expect(nodos(alReves, 90_000)).toEqual(nodos(interrumpido, 90_000))
-    expect(resumenFlujo(alReves, 90_000)).toBe(resumenFlujo(interrumpido, 90_000))
-
-    // Sin espera abierta, terminarFlujo no agrega campos de espera.
-    const sinEspera = terminarFlujo(iniciarFlujo('impl', '', 0), 'aborted', undefined, 1_000) as Flujo
-    expect(sinEspera).not.toHaveProperty('esperaUsuario')
-    expect(sinEspera).not.toHaveProperty('preguntaDesde')
-  })
-
-  test('formas 0.9.3 a 0.9.7 (sin espera) no lanzan con abrirEspera, cerrarEspera, nodos y resumenFlujo', async () => {
-    const muyViejo = { nombre: 'impl', variante: null, paso: 4, ejecuto: false, estado: 'en curso' } as unknown as Flujo
-    const viejo: Flujo = {
-      nombre: 'impl',
-      paso: 5,
-      ejecuto: true,
-      totalExploradores: 2,
-      estado: 'en curso',
-      inicio: 0,
-      desde: 1_000,
-      tiempos: { 0: 1_000 },
-      fin: null,
-    }
-
-    for (const forma of [muyViejo, viejo]) {
-      expect(() => nodos(forma, 5_000)).not.toThrow()
-      expect(() => resumenFlujo(forma, 5_000)).not.toThrow()
-      expect(cerrarEspera(forma, 5_000)).toBe(forma)
-      expect(nodos(forma, 5_000).some(n => n.esperaUsuario !== undefined)).toBe(false)
-
-      const abierta = abrirEspera(forma, 5_000)
-      expect(abierta).toMatchObject({ paso: forma.paso, desde: 5_000, preguntaDesde: 5_000 })
-      expect(nodos(abierta as Flujo, 8_000)[forma.paso]).toMatchObject({ estado: 'actual', esperaUsuario: 3_000 })
-      expect(() => resumenFlujo(abierta, 8_000)).not.toThrow()
-
-      const cerrada = cerrarEspera(abierta, 8_000)
-      expect(cerrada).toMatchObject({ preguntaDesde: null, esperaUsuario: { [forma.paso]: 3_000 } })
-      expect(resumenFlujo(cerrada, 8_000)).toMatch(/^\/impl · (Aprobación|Ejecución) · /)
-    }
-  })
-
-  test('revisores en vuelo: suben al lanzar, bajan al volver sin mover el paso y no bajan de 0', async () => {
-    const base = { ...(iniciarFlujo('impl', '', 0) as Flujo), paso: 6 }
-
-    let f: Flujo = base
-
-    for (let i = 0; i < 3; i++) f = avanzar(f, agente('revisor'), 0) as Flujo
-
-    expect(f.revisores).toBe(3)
-    expect(f.revisiones).toEqual({ 6: 3 })
-    expect(f.paso).toBe(6)
-
-    for (let i = 0; i < 3; i++) f = avanzar(f, agenteFin('revisor'), 0) as Flujo
-
-    expect(f.revisores).toBe(0)
-    expect(f.paso).toBe(6)
-
-    // Un cuarto fin no baja de 0: el flujo queda igual.
-    expect(avanzar(f, agenteFin('revisor'), 0)).toEqual(f)
-
-    // Un flujo sin el campo: el fin lo deja igual y no lo escribe.
-    const sin = avanzar(base, agenteFin('revisor'), 0) as Flujo
-    expect(sin).toEqual(base)
-    expect('revisores' in sin).toBe(false)
-
-    // El ejecutor limpia el contador; sin él, no escribe el campo.
-    expect((avanzar({ ...base, revisores: 2 }, agente('ejecutor'), 0) as Flujo).revisores).toBe(0)
-    expect('revisores' in (avanzar(base, agente('ejecutor'), 0) as Flujo)).toBe(false)
-
-    // Una entrada congelada no se muta.
-    const congelado = Object.freeze({ ...base, revisores: 1 })
-    expect(() => avanzar(congelado, agenteFin('revisor'), 0)).not.toThrow()
-    expect((avanzar(congelado, agenteFin('revisor'), 0) as Flujo).revisores).toBe(0)
-    expect(congelado.revisores).toBe(1)
-  })
-
-  /** Una sesión con esas filas, ya ordenadas como las deja `resumir` (de mayor a menor total). */
-  const sesionCon = (filas: FilaSemana[]): Semana =>
-    Object.freeze({
-      desde: 0,
-      filas: Object.freeze(filas.map(f => Object.freeze(f))) as unknown as FilaSemana[],
-      total: filas.reduce((s, f) => s + f.total, 0),
-      salida: filas.reduce((s, f) => s + f.salida, 0),
-      registroDesde: null,
-      dias: [],
-    }) as Semana
-  const fila = (modelo: string, esfuerzo: string, origen: 'principal' | 'subagente', total: number, salida: number): FilaSemana => ({ modelo, esfuerzo, origen, total, salida })
-
-  test('baseDeUso y consumoDeFlujo: el flujo gasta lo que la sesión sumó desde que empezó, fila por fila', async () => {
-    const antes = sesionCon([fila('Opus 5.5', 'high', 'principal', 1_000, 100), fila('Haiku 5.5', 'xhigh', 'subagente', 700, 70)])
-    const base = baseDeUso(antes)
-    expect(base).toEqual({ 'Opus 5.5|high|principal': [1_000, 100], 'Haiku 5.5|xhigh|subagente': [700, 70] })
-
-    // Sin filas o sin sesión no hay base, y el flujo no lleva el campo.
-    expect(baseDeUso(null)).toBeUndefined()
-    expect(baseDeUso(sesionCon([]))).toBeUndefined()
-    expect(iniciarFlujo('impl', '', 5)).not.toHaveProperty('usoBase')
-    expect(iniciarFlujo('impl', '', 5, {})).not.toHaveProperty('usoBase')
-    const f = iniciarFlujo('impl', '', 5, base) as Flujo
-    expect(f.usoBase).toEqual(base)
-
-    const despues = sesionCon([
-      fila('Opus 5.5', 'high', 'principal', 3_000, 400),
-      fila('Sonnet 5.5', 'high', 'subagente', 5_000, 500),
-      fila('Haiku 5.5', 'xhigh', 'subagente', 700, 70),
-    ])
-    // Solo lo que subió, de mayor a menor; la fila que no se movió no sale.
-    expect(consumoDeFlujo(f, despues)).toEqual([
-      fila('Sonnet 5.5', 'high', 'subagente', 5_000, 500),
-      fila('Opus 5.5', 'high', 'principal', 2_000, 300),
-    ])
-    // Una fila que bajó (no debería pasar) no sale ni da negativos.
-    expect(consumoDeFlujo(f, sesionCon([fila('Opus 5.5', 'high', 'principal', 500, 50)]))).toEqual([])
-    expect(consumoDeFlujo(f, null)).toEqual([])
-    // Un flujo sin base (anterior a este campo) cuenta toda la sesión.
-    const sinBase = iniciarFlujo('impl', '', 5) as Flujo
-    expect(consumoDeFlujo(sinBase, despues).map(x => x.total)).toEqual([5_000, 3_000, 700])
-  })
-
-  test('consumoDeFlujo: las filas del consumo no llevan flujo', async () => {
-    const f = iniciarFlujo('impl', '', 5) as Flujo
-    const conFlujo: FilaSemana = { ...fila('Opus 5.5', 'high', 'principal', 3_000, 400), flujo: 1_200 }
-
-    expect(consumoDeFlujo(f, sesionCon([conFlujo]))).toEqual([fila('Opus 5.5', 'high', 'principal', 3_000, 400)])
-    expect(consumoDeFlujo(f, sesionCon([conFlujo]))[0]).not.toHaveProperty('flujo')
-  })
-
-  test('congelarConsumo: fija el consumo al terminar una sola vez y no escribe un valor vacío', async () => {
-    const base = baseDeUso(sesionCon([fila('Opus 5.5', 'high', 'principal', 1_000, 100)]))
-    const en = iniciarFlujo('impl', '', 0, base) as Flujo
-    const ses = sesionCon([fila('Opus 5.5', 'high', 'principal', 4_000, 300)])
-
-    // Sin flujo o en curso: la misma referencia.
-    expect(congelarConsumo(null, ses)).toBeNull()
-    expect(congelarConsumo(en, ses)).toBe(en)
-
-    const fin = terminarFlujo(en, 'answer', 'CIERRE · x — COMPLETO', 1_000) as Flujo
-    const fijo = congelarConsumo(fin, ses) as Flujo
-    expect(fijo.consumo).toEqual([fila('Opus 5.5', 'high', 'principal', 3_000, 200)])
-
-    // Lo que la sesión gaste después ya no lo mueve; tampoco con otra sesión distinta.
-    const mas = sesionCon([fila('Opus 5.5', 'high', 'principal', 9_000, 900)])
-    expect(congelarConsumo(fijo, mas)).toBe(fijo)
-
-    // Sin gasto nuevo no se escribe un consumo vacío, y un flujo sin sesión queda como estaba.
-    const quieto = sesionCon([fila('Opus 5.5', 'high', 'principal', 1_000, 100)])
-    expect(congelarConsumo(fin, quieto)).toBe(fin)
-    expect(congelarConsumo(fin, null)).toBe(fin)
-    expect(fin).not.toHaveProperty('consumo')
-  })
-
-  test('nombreOrquestador y marcarOrquestador: el modelo real del hilo principal, solo mientras el flujo está en curso', async () => {
-    expect(nombreOrquestador('claude-opus-5-5', 'high')).toBe('Opus 5.5 high')
-    expect(nombreOrquestador('claude-sonnet-5-5', 'xhigh')).toBe('Sonnet 5.5 xhigh')
-    expect(nombreOrquestador('claude-haiku-5-5', undefined)).toBe('Haiku 5.5 —')
-
-    const f = iniciarFlujo('impl', '', 0) as Flujo
-    expect(marcarOrquestador(null, 'Opus 5.5 high')).toBeNull()
-
-    const opus = marcarOrquestador(f, 'Opus 5.5 high') as Flujo
-    expect(opus.orquestador).toBe('Opus 5.5 high')
-    expect(f).not.toHaveProperty('orquestador')
-    // El mismo nombre: la misma referencia; otro modelo: el último gana.
-    expect(marcarOrquestador(opus, 'Opus 5.5 high')).toBe(opus)
-    expect((marcarOrquestador(opus, 'Sonnet 5.5 high') as Flujo).orquestador).toBe('Sonnet 5.5 high')
-
-    // Terminado: no cambia.
-    const fin = terminarFlujo(opus, 'answer', 'CIERRE · x — COMPLETO', 1_000) as Flujo
-    expect(marcarOrquestador(fin, 'Sonnet 5.5 high')).toBe(fin)
-  })
-
-  const flujoEn = (paso: number, resto: Partial<Flujo> = {}): Flujo => ({ nombre: 'impl', paso, ejecuto: false, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null, ...resto })
-  const nodoPasado = (etiqueta: string, resto: Partial<Nodo> = {}): Nodo => ({ etiqueta, estado: 'pasado', ...resto })
-
-  test('anotarConfig atribuye por agente en vuelo', async () => {
-    // Revisores en vuelo: van a configs[paso].revisor, sin repetir y en orden de aparición.
-    const f = flujoEn(5, { revisores: 1 })
-    const uno = anotarConfig(f, 'r1', 'Sonnet 5.5 high') as Flujo
-    expect(uno.configs).toEqual({ 5: { revisor: ['Sonnet 5.5 high'] } })
-    expect(f).not.toHaveProperty('configs')
-    expect(anotarConfig(uno, 'r1', 'Sonnet 5.5 high')).toBe(uno)
-    expect(anotarConfig(uno, 'r2', '  Sonnet 5.5 high  ')).toBe(uno)
-    const dos = anotarConfig(uno, 'r2', 'Sonnet 5.5 medium') as Flujo
-    expect(dos.configs).toEqual({ 5: { revisor: ['Sonnet 5.5 high', 'Sonnet 5.5 medium'] } })
-    expect(uno.configs).toEqual({ 5: { revisor: ['Sonnet 5.5 high'] } })
-    expect(anotarConfig(f, 'r1', '')).toBe(f)
-    expect(anotarConfig(f, 'r1', '   ')).toBe(f)
-
-    // Otro paso conserva lo del anterior (Verificación final).
-    const final = anotarConfig({ ...dos, paso: 6 }, 'r3', 'Opus 5.5 high') as Flujo
-    expect(final.configs).toEqual({ 5: { revisor: ['Sonnet 5.5 high', 'Sonnet 5.5 medium'] }, 6: { revisor: ['Opus 5.5 high'] } })
-
-    // Sin revisores en vuelo, un `revisor` marcado no cuenta.
-    const sinVuelo = flujoEn(5, { revisores: 0, ultimoAgente: 'revisor' })
-    expect(anotarConfig(sinVuelo, 'r1', 'Sonnet 5.5 high')).toBe(sinVuelo)
-
-    // El último agente lanzado: ejecutor y planificador; un revisor-plan de flujos anteriores no se anota.
-    expect((anotarConfig(flujoEn(5, { ultimoAgente: 'ejecutor' }), 'e1', 'Sonnet 5.5 high') as Flujo).configs).toEqual({ 5: { ejecutor: ['Sonnet 5.5 high'] } })
-    expect((anotarConfig(flujoEn(2, { ultimoAgente: 'planificador' }), 'p1', 'Opus 5.5 high') as Flujo).configs).toEqual({ 2: { planificador: ['Opus 5.5 high'] } })
-    const conRevisorPlan = flujoEn(3, { ultimoAgente: 'revisor-plan' })
-    expect(anotarConfig(conRevisorPlan, 'v1', 'Sonnet 5.5 medium')).toBe(conRevisorPlan)
-
-    const ejecutor = anotarConfig(flujoEn(5, { ultimoAgente: 'ejecutor' }), 'e1', 'Sonnet 5.5 high') as Flujo
-    expect(anotarConfig(ejecutor, 'e1', 'Sonnet 5.5 high')).toBe(ejecutor)
-    expect((anotarConfig(ejecutor, 'e1', 'Sonnet 5.5 max') as Flujo).configs).toEqual({ 5: { ejecutor: ['Sonnet 5.5 high', 'Sonnet 5.5 max'] } })
-
-    // Sin nada en vuelo o con un agente que no se anota: misma referencia.
-    const nada = flujoEn(5)
-    expect(anotarConfig(nada, 'x1', 'Sonnet 5.5 high')).toBe(nada)
-
-    for (const ultimoAgente of ['explorador', 'otro', '']) {
-      const g = flujoEn(5, { ultimoAgente })
-      expect(anotarConfig(g, 'x1', 'Sonnet 5.5 high')).toBe(g)
-    }
-  })
-
-  test('anotarConfig de explorador', async () => {
-    const f = flujoEn(1, { exploradores: 1, totalExploradores: 1 })
-    const a = anotarConfig(f, 'a1', 'Haiku 5.5 high') as Flujo
-
-    expect(a.detalleExploradores).toEqual([{ id: 'a1', config: ['Haiku 5.5 high'] }])
-    expect(a.configs).toEqual({ 1: { explorador: ['Haiku 5.5 high'] } })
-    expect(f).not.toHaveProperty('detalleExploradores')
-    expect(anotarConfig(a, 'a1', 'Haiku 5.5 high')).toBe(a)
-
-    // Con el registro ya creado y sin exploradores en vuelo, sigue anotando en el registro y en el paso.
-    const vuelto = { ...a, exploradores: 0 }
-    const max = anotarConfig(vuelto, 'a1', 'Haiku 5.5 max') as Flujo
-    expect(max.detalleExploradores).toEqual([{ id: 'a1', config: ['Haiku 5.5 high', 'Haiku 5.5 max'] }])
-    expect(max.configs).toEqual({ 1: { explorador: ['Haiku 5.5 high', 'Haiku 5.5 max'] } })
-    expect(anotarConfig(max, 'a1', 'Haiku 5.5 max')).toBe(max)
-
-    // Otro explorador con el mismo nombre: registro propio, el paso no repite.
-    const b = anotarConfig({ ...max, exploradores: 1 }, 'a2', 'Haiku 5.5 high') as Flujo
-    expect(b.detalleExploradores).toEqual([{ id: 'a1', config: ['Haiku 5.5 high', 'Haiku 5.5 max'] }, { id: 'a2', config: ['Haiku 5.5 high'] }])
-    expect(b.configs).toEqual({ 1: { explorador: ['Haiku 5.5 high', 'Haiku 5.5 max'] } })
-
-    // Conserva lo que el registro ya traía.
-    const descrito = flujoEn(1, { exploradores: 1, detalleExploradores: [{ id: 'a1', descripcion: 'Explorar x', ms: 5, gasto: 7 }] })
-    expect((anotarConfig(descrito, 'a1', 'Haiku 5.5 high') as Flujo).detalleExploradores).toEqual([{ id: 'a1', descripcion: 'Explorar x', ms: 5, gasto: 7, config: ['Haiku 5.5 high'] }])
-
-    // Sin flujo, terminado o sin agentId: la misma referencia.
-    expect(anotarConfig(null, 'a1', 'Haiku 5.5 high')).toBeNull()
-
-    for (const estado of ['completo', 'detenido', 'interrumpido'] as const) {
-      const fin = flujoEn(1, { estado, fin: 9, exploradores: 1 })
-      expect(anotarConfig(fin, 'a1', 'Haiku 5.5 high')).toBe(fin)
-    }
-
-    for (const id of ['', undefined, null]) expect(anotarConfig(f, id, 'Haiku 5.5 high')).toBe(f)
-
-    // Atom 0.16.0 (sin detalleExploradores) y 0.9.3 (sin inicio, desde, tiempos ni fin): no lanza y se dibuja.
-    const f016 = flujoEn(2, { exploradores: 2, totalExploradores: 2, tiempos: { 1: 2_000 } })
-    expect('detalleExploradores' in f016).toBe(false)
-    const nuevo016 = anotarConfig(f016, 'a1', 'Haiku 5.5 max') as Flujo
-    expect(nuevo016.configs).toEqual({ 2: { explorador: ['Haiku 5.5 max'] } })
-    expect(() => nodos(nuevo016, 5_000)).not.toThrow()
-
-    const v093 = { nombre: 'impl', variante: null, paso: 1, ejecuto: false, estado: 'en curso', exploradores: 2 } as unknown as Flujo
-    expect(() => anotarConfig(v093, 'a1', 'Haiku 5.5 high')).not.toThrow()
-    const nuevo093 = anotarConfig(v093, 'a1', 'Haiku 5.5 high') as Flujo
-    expect(nuevo093.configs).toEqual({ 1: { explorador: ['Haiku 5.5 high'] } })
-    expect(() => nodos(nuevo093, 3_000)).not.toThrow()
-    expect(nodos(nuevo093, 3_000)[1]?.configs).toEqual({ explorador: ['Haiku 5.5 high'] })
-
-    // Configs mal formadas (atom roto): no lanza, se reemplazan por una válida y nodos las ignora.
-    for (const malo of ['basura', 5, true, [], [1, 2], { 1: 'x' }, { 1: 5 }, { 1: { explorador: 'x' } }, { 1: { explorador: [1, null] } }, { 2: [] }]) {
-      const roto = { ...flujoEn(1, { exploradores: 1 }), configs: malo } as unknown as Flujo
-
-      expect(() => nodos(roto, 5_000)).not.toThrow()
-      expect(nodos(roto, 5_000)[1]).not.toHaveProperty('configs')
-      expect((anotarConfig(roto, 'a1', 'Haiku 5.5 high') as Flujo).configs?.[1]).toEqual({ explorador: ['Haiku 5.5 high'] })
-    }
-
-    // Lista del registro mal formada: cuenta como vacía.
-    const registroRoto = { ...flujoEn(1, { exploradores: 1 }), detalleExploradores: [{ id: 'a1', config: 'x' }] } as unknown as Flujo
-    expect((anotarConfig(registroRoto, 'a1', 'Haiku 5.5 high') as Flujo).detalleExploradores).toEqual([{ id: 'a1', config: ['Haiku 5.5 high'] }])
-
-    // No muta un flujo congelado.
-    const congelado: Flujo = Object.freeze(flujoEn(1, { exploradores: 1, configs: Object.freeze({ 1: Object.freeze({ explorador: Object.freeze(['Haiku 5.5 high']) as unknown as string[] }) }) }))
-    expect(() => anotarConfig(congelado, 'a1', 'Haiku 5.5 max')).not.toThrow()
-    expect(congelado.configs).toEqual({ 1: { explorador: ['Haiku 5.5 high'] } })
-  })
-
-  test('marcarAgente', async () => {
-    const f = flujoEn(2)
-    const planificador = marcarAgente(f, 'planificador') as Flujo
-
-    expect(planificador.ultimoAgente).toBe('planificador')
-    expect(f).not.toHaveProperty('ultimoAgente')
-    expect(marcarAgente(planificador, 'planificador')).toBe(planificador)
-    expect(marcarAgente(planificador, '  planificador ')).toBe(planificador)
-    expect((marcarAgente(planificador, ' ejecutor ') as Flujo).ultimoAgente).toBe('ejecutor')
-
-    // Sin flujo, terminado o con el nombre vacío: la misma referencia.
-    expect(marcarAgente(null, 'ejecutor')).toBeNull()
-    expect(marcarAgente(f, '')).toBe(f)
-    expect(marcarAgente(f, '   ')).toBe(f)
-
-    for (const estado of ['completo', 'detenido', 'interrumpido'] as const) {
-      const fin = flujoEn(2, { estado, fin: 9 })
-      expect(marcarAgente(fin, 'ejecutor')).toBe(fin)
-    }
-
-    // No cambia el paso ni lo que avanzar y cambioDeImplementacion calculan.
-    expect(avanzar(planificador, agente('ejecutor'))).toEqual({ ...avanzar(f, agente('ejecutor')), ultimoAgente: 'planificador' })
-    expect(planificador.paso).toBe(2)
-    expect(avanzar(f, agente('ejecutor'))).not.toHaveProperty('ultimoAgente')
-  })
-
-  test('nodos copia configs solo con dato', async () => {
-    const f = flujoEn(5, {
-      totalExploradores: 2,
-      planes: 1,
-      ejecuciones: 1,
-      revisiones: { 3: 0, 5: 2 },
-      detalleExploradores: [{ id: 'a', descripcion: 'Explorar uno', config: ['Haiku 5.5 high', 'Haiku 5.5 max'] }, { id: 'b', descripcion: 'Explorar dos', config: [] }],
-      configs: {
-        1: { explorador: ['Haiku 5.5 high', 'Haiku 5.5 max'] },
-        2: { planificador: ['Opus 5.5 high'] },
-        3: { 'revisor-plan': [] },
-        5: { ejecutor: ['Sonnet 5.5 high'], revisor: ['Sonnet 5.5 high', 'Sonnet 5.5 medium'] },
-        6: { revisor: ['Opus 5.5 high'] },
-      },
-    })
-    const lista = nodos(f, 9_000)
-
-    expect(lista[1]?.configs).toEqual({ explorador: ['Haiku 5.5 high', 'Haiku 5.5 max'] })
-    expect(lista[1]?.porExplorador).toEqual([{ descripcion: 'Explorar uno', config: ['Haiku 5.5 high', 'Haiku 5.5 max'] }, { descripcion: 'Explorar dos' }])
-    expect(lista[1]?.porExplorador?.[1]).not.toHaveProperty('config')
-    expect(lista[2]?.configs).toEqual({ planificador: ['Opus 5.5 high'] })
-    expect(lista[5]?.configs).toEqual({ ejecutor: ['Sonnet 5.5 high'], revisor: ['Sonnet 5.5 high', 'Sonnet 5.5 medium'] })
-
-    // Lista vacía: sin la clave. Un paso pendiente no lleva las configs de su índice.
-    expect(lista[3]).not.toHaveProperty('configs')
-    expect(lista[6]).toMatchObject({ etiqueta: 'Verificación final', estado: 'pendiente' })
-    expect(lista[6]).not.toHaveProperty('configs')
-
-    // Sin configs, el nodo es el de siempre: sin la clave.
-    const sin = nodos(flujoEn(5, { planes: 1 }))
-    expect(sin[2]).toEqual({ etiqueta: 'Plan', estado: 'pasado', veces: 1 })
-    expect(sin[5]).toEqual({ etiqueta: 'Ejecución', estado: 'actual' })
-
-    for (const nodo of sin) expect(nodo).not.toHaveProperty('configs')
-  })
-})
-
-describe('gasto por paso (puro)', () => {
-  const enCurso = (paso: number, resto: Partial<Flujo> = {}): Flujo => ({ nombre: 'impl', paso, ejecuto: false, estado: 'en curso', inicio: 0, desde: 0, tiempos: {}, fin: null, ...resto })
-  const pasado = (etiqueta: string, resto: Partial<Nodo> = {}): Nodo => ({ etiqueta, estado: 'pasado', ...resto })
-
-  test('sumarGasto: sin flujo, terminado o sin uso devuelve lo mismo y no anota gasto', async () => {
-    expect(sumarGasto(null, USO)).toBeNull()
-
-    const f = enCurso(0)
-    expect(sumarGasto(f, null)).toBe(f)
-    expect(sumarGasto(f, undefined)).toBe(f)
-    expect(sumarGasto(f, { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })).toBe(f)
-    expect('gasto' in (sumarGasto(f, null) as Flujo)).toBe(false)
-
-    for (const estado of ['completo', 'detenido', 'interrumpido'] as const) {
-      const fin = enCurso(3, { estado, fin: 9 })
-      expect(sumarGasto(fin, USO)).toBe(fin)
-      expect('gasto' in (sumarGasto(fin, USO) as Flujo)).toBe(false)
-    }
-  })
-
-  test('sumarGasto: acumula por paso, conserva los anteriores y cuenta 0 el campo que no es número', async () => {
-    const una = sumarGasto(enCurso(0), USO) as Flujo
-    expect(una.gasto).toEqual({ 0: [100_000, 2_000] })
-
-    const dos = sumarGasto(una, USO) as Flujo
-    expect(dos.gasto).toEqual({ 0: [200_000, 4_000] })
-
-    const otro = sumarGasto({ ...dos, paso: 2 }, USO) as Flujo
-    expect(otro.gasto).toEqual({ 0: [200_000, 4_000], 2: [100_000, 2_000] })
-
-    const roto = { input_tokens: Number.NaN, output_tokens: 500, cache_read_input_tokens: undefined, cache_creation_input_tokens: 10 } as unknown as Parameters<typeof sumarGasto>[1]
-    expect((sumarGasto(enCurso(1), roto) as Flujo).gasto).toEqual({ 1: [510, 500] })
-
-    const nada = { input_tokens: Number.NaN, output_tokens: undefined } as unknown as Parameters<typeof sumarGasto>[1]
-    const f = enCurso(1)
-    expect(sumarGasto(f, nada)).toBe(f)
-  })
-
-  test('sumarGasto: no muta un flujo congelado ni su gasto', async () => {
-    const f: Flujo = Object.freeze(enCurso(1, { gasto: Object.freeze({ 1: Object.freeze([10, 2]) as unknown as [number, number] }) }))
-    let r: Flujo | null = null
-
-    expect(() => { r = sumarGasto(f, USO) }).not.toThrow()
-    expect(r).not.toBe(f)
-    expect((r as unknown as Flujo).gasto).toEqual({ 1: [100_010, 2_002] })
-    expect(f.gasto).toEqual({ 1: [10, 2] })
-  })
-
-  test('forma anterior: flujo 0.9.3 y flujo 0.15.0 sin gasto', async () => {
-    const viejo = { nombre: 'impl', variante: null, paso: 5, ejecuto: true, estado: 'en curso' } as unknown as Flujo
-    let r: Flujo | null = null
-
-    expect(() => { r = sumarGasto(viejo, USO) }).not.toThrow()
-    expect((r as unknown as Flujo).gasto).toEqual({ 5: [100_000, 2_000] })
-    expect(() => nodos(r as unknown as Flujo, 9_000)).not.toThrow()
-    expect(nodos(r as unknown as Flujo, 9_000)[5]?.gasto).toEqual([100_000, 2_000])
-
-    // Sin gasto, los nodos son los de siempre y ninguno trae gasto.
-    const f = enCurso(2, { tiempos: { 0: 1_000, 1: 2_000 }, desde: 3_000 })
-    expect(nodos(f, 5_000)).toEqual([
-      { etiqueta: 'Preflight', estado: 'pasado', ms: 1_000 },
-      { etiqueta: 'Exploración', estado: 'pasado', ms: 2_000 },
-      { etiqueta: 'Plan', estado: 'actual', ms: 2_000 },
-      { etiqueta: 'Revisión del plan', estado: 'pendiente' },
-      { etiqueta: 'Aprobación', estado: 'pendiente' },
-      { etiqueta: 'Ejecución', estado: 'pendiente' },
-      { etiqueta: 'Verificación final', estado: 'pendiente' },
-      { etiqueta: 'Cierre', estado: 'pendiente' },
-      { etiqueta: 'Terminado', estado: 'pendiente' },
-    ])
-  })
-
-  test('nodos: el gasto va en los pasos con valor, con o sin hora, y no en pendientes ni en Terminado', async () => {
-    const f = enCurso(2, { gasto: { 0: [5_000, 100], 1: [0, 0], 2: [100_000, 2_000], 4: [7, 1] } })
-
-    for (const t of [undefined, 5_000]) {
-      const lista = nodos(f, t)
-
-      expect(lista[0]?.gasto).toEqual([5_000, 100])
-      expect(lista[1]).not.toHaveProperty('gasto')
-      expect(lista[2]?.gasto).toEqual([100_000, 2_000])
-      expect(lista[4]).toMatchObject({ etiqueta: 'Aprobación', estado: 'pendiente' })
-      expect(lista[4]).not.toHaveProperty('gasto')
-      expect(lista.at(-1)).not.toHaveProperty('gasto')
-    }
-
-    const terminado = { ...f, estado: 'completo', fin: 9_000, paso: 7, gasto: { 7: [10, 1] } } as Flujo
-    expect(nodos(terminado, 9_000).at(-1)).not.toHaveProperty('gasto')
-    expect(nodos(terminado, 9_000)[7]?.gasto).toEqual([10, 1])
-  })
-
-  test('anotarExplorador y sumarGastoDeExplorador dan lo mismo en cualquier orden', async () => {
-    const f = enCurso(1, { exploradores: 2, totalExploradores: 2 })
-
-    const nombrePrimero = sumarGastoDeExplorador(anotarExplorador(anotarExplorador(f, 'a1', { descripcion: 'Explorar x', desde: 1_000 }), 'a1', { ms: 4_000 }), 'a1', USO)
-    const gastoPrimero = anotarExplorador(anotarExplorador(sumarGastoDeExplorador(f, 'a1', USO), 'a1', { ms: 4_000 }), 'a1', { descripcion: 'Explorar x', desde: 1_000 })
-
-    expect(nombrePrimero).toEqual(gastoPrimero)
-    expect((nombrePrimero as Flujo).detalleExploradores).toEqual([{ id: 'a1', descripcion: 'Explorar x', desde: 1_000, ms: 4_000, gasto: 100_000 }])
-
-    // El gasto se acumula y el orden de los registros es el de primera aparición.
-    let g = anotarExplorador(f, 'b2', { descripcion: 'Explorar y' })
-    g = sumarGastoDeExplorador(g, 'a1', USO)
-    g = sumarGastoDeExplorador(g, 'b2', USO)
-    g = sumarGastoDeExplorador(g, 'a1', USO)
-    expect((g as Flujo).detalleExploradores).toEqual([
-      { id: 'b2', descripcion: 'Explorar y', gasto: 100_000 },
-      { id: 'a1', gasto: 200_000 },
-    ])
-  })
-
-  test('sumarGastoDeExplorador ignora el hilo principal (agentId undefined) y los subagentes sin exploradores en vuelo', async () => {
-    const f = enCurso(1, { exploradores: 1 })
-
-    expect(sumarGastoDeExplorador(null, 'a1', USO)).toBeNull()
-    expect(sumarGastoDeExplorador(f, undefined, USO)).toBe(f)
-    expect(sumarGastoDeExplorador(f, null, USO)).toBe(f)
-    expect(sumarGastoDeExplorador(f, '', USO)).toBe(f)
-    expect(sumarGastoDeExplorador(f, 'a1', null)).toBe(f)
-    expect(sumarGastoDeExplorador(f, 'a1', undefined)).toBe(f)
-    expect(sumarGastoDeExplorador(f, 'a1', { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })).toBe(f)
-
-    // Sin exploradores en vuelo (o con el campo ausente) y sin registro previo: un subagente cualquiera no cuenta.
-    for (const sin of [enCurso(1, { exploradores: 0 }), enCurso(1), enCurso(1, { revisores: 2 })]) {
-      expect(sumarGastoDeExplorador(sin, 'a1', USO)).toBe(sin)
-      expect('detalleExploradores' in (sumarGastoDeExplorador(sin, 'a1', USO) as Flujo)).toBe(false)
-    }
-
-    // Con registro previo, suma aunque ya no haya exploradores en vuelo.
-    const conRegistro = enCurso(2, { exploradores: 0, detalleExploradores: [{ id: 'a1', gasto: 5 }] })
-    expect((sumarGastoDeExplorador(conRegistro, 'a1', USO) as Flujo).detalleExploradores).toEqual([{ id: 'a1', gasto: 100_005 }])
-    expect(sumarGastoDeExplorador(conRegistro, 'otro', USO)).toBe(conRegistro)
-
-    for (const estado of ['completo', 'detenido', 'interrumpido'] as const) {
-      const fin = enCurso(3, { estado, fin: 9, exploradores: 1 })
-      expect(sumarGastoDeExplorador(fin, 'a1', USO)).toBe(fin)
-    }
-
-    // El campo que no es número cuenta 0.
-    const roto = { input_tokens: Number.NaN, output_tokens: 500, cache_read_input_tokens: undefined, cache_creation_input_tokens: 10 } as unknown as Parameters<typeof sumarGastoDeExplorador>[2]
-    expect((sumarGastoDeExplorador(f, 'a1', roto) as Flujo).detalleExploradores).toEqual([{ id: 'a1', gasto: 510 }])
-  })
-
-  test('anotarExplorador: misma referencia sin flujo, terminado o con id vacío; ms por hasta − desde', async () => {
-    const f = enCurso(1, { exploradores: 1 })
-
-    expect(anotarExplorador(null, 'a1', { descripcion: 'x' })).toBeNull()
-    expect(anotarExplorador(f, '', { descripcion: 'x', desde: 1 })).toBe(f)
-
-    for (const estado of ['completo', 'detenido', 'interrumpido'] as const) {
-      const fin = enCurso(3, { estado, fin: 9 })
-      expect(anotarExplorador(fin, 'a1', { descripcion: 'x', desde: 1 })).toBe(fin)
-    }
-
-    // Sin nada nuevo que anotar, no se crea un registro vacío.
-    expect(anotarExplorador(f, 'a1', {})).toBe(f)
-    expect(anotarExplorador(f, 'a1', { descripcion: '   ', ms: -1, desde: Number.NaN })).toBe(f)
-    expect(anotarExplorador(f, 'a1', { hasta: 5_000 })).toBe(f)
-    expect('detalleExploradores' in (anotarExplorador(f, 'a1', {}) as Flujo)).toBe(false)
-
-    // Lo mismo dos veces no cambia la referencia; la descripción va sin espacios en los bordes.
-    const una = anotarExplorador(f, 'a1', { descripcion: '  Explorar x  ', desde: 1_000 }) as Flujo
-    expect(una.detalleExploradores).toEqual([{ id: 'a1', descripcion: 'Explorar x', desde: 1_000 }])
-    expect(anotarExplorador(una, 'a1', { descripcion: 'Explorar x', desde: 1_000 })).toBe(una)
-
-    // `desde` no pisa; la descripción nueva sí; los vacíos no borran nada.
-    const otra = anotarExplorador(una, 'a1', { descripcion: 'Explorar z', desde: 9_000 }) as Flujo
-    expect(otra.detalleExploradores).toEqual([{ id: 'a1', descripcion: 'Explorar z', desde: 1_000 }])
-    expect(anotarExplorador(otra, 'a1', { descripcion: '  ' })).toBe(otra)
-
-    // ms = hasta − desde, nunca negativo; un `ms` válido manda sobre `hasta`; uno inválido se ignora.
-    expect((anotarExplorador(una, 'a1', { hasta: 3_500 }) as Flujo).detalleExploradores?.[0]?.ms).toBe(2_500)
-    expect((anotarExplorador(una, 'a1', { hasta: 500 }) as Flujo).detalleExploradores?.[0]?.ms).toBe(0)
-    expect((anotarExplorador(una, 'a1', { ms: 700, hasta: 3_500 }) as Flujo).detalleExploradores?.[0]?.ms).toBe(700)
-    expect((anotarExplorador(una, 'a1', { ms: 0 }) as Flujo).detalleExploradores?.[0]?.ms).toBe(0)
-    expect((anotarExplorador(una, 'a1', { ms: -5, hasta: 3_500 }) as Flujo).detalleExploradores?.[0]?.ms).toBe(2_500)
-    expect(anotarExplorador(una, 'a1', { ms: Number.NaN })).toBe(una)
-    expect(anotarExplorador(una, 'a1', { ms: Number.POSITIVE_INFINITY })).toBe(una)
-
-    // Con `desde` y `hasta` en la misma anotación.
-    expect((anotarExplorador(f, 'b', { desde: 1_000, hasta: 4_000 }) as Flujo).detalleExploradores).toEqual([{ id: 'b', desde: 1_000, ms: 3_000 }])
-
-    // No muta un flujo congelado.
-    const congelado: Flujo = Object.freeze(enCurso(1, { detalleExploradores: Object.freeze([Object.freeze({ id: 'a1', gasto: 5 })]) as unknown as { id: string }[] }))
-    let r: Flujo | null = null
-    expect(() => { r = anotarExplorador(congelado, 'a1', { descripcion: 'x' }) }).not.toThrow()
-    expect((r as unknown as Flujo).detalleExploradores).toEqual([{ id: 'a1', gasto: 5, descripcion: 'x' }])
-    expect(congelado.detalleExploradores).toEqual([{ id: 'a1', gasto: 5 }])
-  })
-
-  test('cerrarExploradorSinId: fija ms = hasta − desde del registro abierto con esa description; si no hay, la misma referencia', async () => {
-    const detalle = [
-      { id: 'a', descripcion: 'Explorar uno', desde: 1_000, ms: 3_000 },
-      { id: 'b', descripcion: 'Explorar dos', desde: 2_000 },
-      { id: 'c', descripcion: 'Explorar dos', desde: 5_000 },
-      { id: 'd', descripcion: 'Explorar tres' },
-    ]
-    const f = enCurso(2, { totalExploradores: 4, detalleExploradores: detalle })
-    const args = { description: '  Explorar dos ', subagent_type: 'explorador' }
-
-    // El primer registro abierto con esa description recibe el tiempo; el resto queda igual. Nunca negativo.
-    const cerrado = cerrarExploradorSinId(f, args, 9_000) as Flujo
-    expect(cerrado.detalleExploradores).toEqual([detalle[0], { id: 'b', descripcion: 'Explorar dos', desde: 2_000, ms: 7_000 }, detalle[2], detalle[3]])
-    expect((cerrarExploradorSinId(f, args, 500) as Flujo).detalleExploradores?.[1]?.ms).toBe(0)
-
-    // Con el tiempo fijo, la cifra no crece más: ni con el reloj en Plan o Ejecución ni al final del flujo.
-    expect(nodos(cerrado, 9_000)[1]?.porExplorador?.[1]).toEqual({ descripcion: 'Explorar dos', ms: 7_000 })
-    expect(nodos(cerrado, 99_000)[1]?.porExplorador?.[1]).toEqual({ descripcion: 'Explorar dos', ms: 7_000 })
-
-    // Un segundo cierre toma el siguiente registro abierto con la misma description.
-    expect((cerrarExploradorSinId(cerrado, args, 9_000) as Flujo).detalleExploradores?.[2]).toEqual({ id: 'c', descripcion: 'Explorar dos', desde: 5_000, ms: 4_000 })
-
-    // Sin registro abierto (ya cerrado, sin `desde`, otra description, sin description o sin lista) o sin flujo vivo: nada cambia.
-    expect(cerrarExploradorSinId(f, { description: 'Explorar uno' }, 9_000)).toBe(f)
-    expect(cerrarExploradorSinId(f, { description: 'Explorar tres' }, 9_000)).toBe(f)
-    expect(cerrarExploradorSinId(f, { description: 'Otra' }, 9_000)).toBe(f)
-    expect(cerrarExploradorSinId(f, { description: '  ' }, 9_000)).toBe(f)
-    expect(cerrarExploradorSinId(f, { description: 7 }, 9_000)).toBe(f)
-    expect(cerrarExploradorSinId(f, undefined, 9_000)).toBe(f)
-    expect(cerrarExploradorSinId(f, args, Number.NaN)).toBe(f)
-
-    const sinLista = enCurso(2, { totalExploradores: 1 })
-    expect(cerrarExploradorSinId(sinLista, args, 9_000)).toBe(sinLista)
-    expect(cerrarExploradorSinId(null, args, 9_000)).toBeNull()
-
-    for (const estado of ['completo', 'detenido', 'interrumpido'] as const) {
-      const fin = enCurso(3, { estado, fin: 9, detalleExploradores: detalle })
-      expect(cerrarExploradorSinId(fin, args, 9_000)).toBe(fin)
-    }
-
-    // No muta un flujo congelado.
-    const congelado: Flujo = Object.freeze(enCurso(2, { totalExploradores: 4, detalleExploradores: Object.freeze(detalle.map(e => Object.freeze({ ...e }))) as unknown as { id: string }[] }))
-    expect(() => cerrarExploradorSinId(congelado, args, 9_000)).not.toThrow()
-    expect(congelado.detalleExploradores?.[1]).toEqual(detalle[1])
-  })
-
-  test('cerrarExploradorSinId con llamada: cierra el registro de esa llamada, nunca otro con la misma description', async () => {
-    const detalle = [
-      { id: 'a', descripcion: 'Explorar dos', desde: 1_000, llamada: 'tu-a' },
-      { id: 'b', descripcion: 'Explorar dos', desde: 2_000, llamada: 'tu-b' },
-      { id: 'c', descripcion: 'Explorar dos', desde: 3_000 },
-    ]
-    const f = enCurso(2, { totalExploradores: 3, detalleExploradores: detalle })
-    const args = { description: 'Explorar dos', subagent_type: 'explorador' }
-
-    // El que falla primero es el segundo lanzado: se cierra el suyo, no el primero abierto con esa description.
-    const cerrado = cerrarExploradorSinId(f, args, 9_000, 'tu-b') as Flujo
-    expect(cerrado.detalleExploradores).toEqual([detalle[0], { ...detalle[1], ms: 7_000 }, detalle[2]])
-
-    // Su registro ya cerrado no deja pasar el cierre a otro.
-    expect(cerrarExploradorSinId(cerrado, args, 9_500, 'tu-b')).toBe(cerrado)
-
-    // Una llamada sin registro (su spawn no se vio) o sin llamada: solo un registro sin `llamada` (forma 0.17.0) con esa description.
-    expect((cerrarExploradorSinId(f, args, 9_000, 'tu-x') as Flujo).detalleExploradores).toEqual([detalle[0], detalle[1], { ...detalle[2], ms: 6_000 }])
-    expect((cerrarExploradorSinId(f, args, 9_000) as Flujo).detalleExploradores).toEqual([detalle[0], detalle[1], { ...detalle[2], ms: 6_000 }])
-    const sinViejos = enCurso(2, { totalExploradores: 2, detalleExploradores: detalle.slice(0, 2) })
-    expect(cerrarExploradorSinId(sinViejos, args, 9_000, 'tu-x')).toBe(sinViejos)
-
-    // Con la llamada, la description no hace falta.
-    expect((cerrarExploradorSinId(f, undefined, 9_000, 'tu-a') as Flujo).detalleExploradores?.[0]).toEqual({ ...detalle[0], ms: 8_000 })
-  })
-
-  test('anotarExplorador guarda la llamada una vez y no la pisa', async () => {
-    const f = enCurso(1, { totalExploradores: 1 })
-    const una = anotarExplorador(f, 'a1', { descripcion: 'Explorar x', desde: 1_000, llamada: 'tu-1' }) as Flujo
-    expect(una.detalleExploradores).toEqual([{ id: 'a1', descripcion: 'Explorar x', desde: 1_000, llamada: 'tu-1' }])
-    expect(anotarExplorador(una, 'a1', { llamada: 'tu-2' })).toBe(una)
-    expect((anotarExplorador(f, 'a1', { descripcion: 'Explorar x', llamada: '' }) as Flujo).detalleExploradores).toEqual([{ id: 'a1', descripcion: 'Explorar x' }])
-  })
-
-  test('datosDeExplorador tolera resultados sin agentId o sin duración', async () => {
-    const args = { description: '  Explorar hooks  ', subagent_type: 'explorador' }
-
-    expect(datosDeExplorador(args, { agentId: 'a1', totalDurationMs: 4_200 })).toEqual({ id: 'a1', descripcion: 'Explorar hooks', ms: 4_200 })
-    expect(datosDeExplorador(args, { agentId: 'a1' })).toEqual({ id: 'a1', descripcion: 'Explorar hooks' })
-    expect(datosDeExplorador(args, { agentId: 'a1', totalDurationMs: 0 })).toEqual({ id: 'a1', descripcion: 'Explorar hooks', ms: 0 })
-    expect(datosDeExplorador(args, { agentId: 'a1', totalDurationMs: -1 })).toEqual({ id: 'a1', descripcion: 'Explorar hooks' })
-    expect(datosDeExplorador(args, { agentId: 'a1', totalDurationMs: '4200' })).toEqual({ id: 'a1', descripcion: 'Explorar hooks' })
-    expect(datosDeExplorador(args, { agentId: 'a1', totalDurationMs: Number.NaN })).toEqual({ id: 'a1', descripcion: 'Explorar hooks' })
-    expect(datosDeExplorador(undefined, { agentId: 'a1' })).toEqual({ id: 'a1' })
-    expect(datosDeExplorador({ description: 7 }, { agentId: 'a1' })).toEqual({ id: 'a1' })
-    expect(datosDeExplorador({ description: '  ' }, { agentId: 'a1' })).toEqual({ id: 'a1' })
-
-    for (const resultado of [null, undefined, 'agentId: a1', 42, [], {}, { agentId: '' }, { agentId: '  ' }, { agentId: 7 }, { totalDurationMs: 5 }]) {
-      expect(() => datosDeExplorador(args, resultado)).not.toThrow()
-      expect(datosDeExplorador(args, resultado)).toBeNull()
-    }
-  })
-
-  test('nodos: porExplorador solo con todos los lanzados descritos; si falta uno, línea total', async () => {
-    const detalle = [
-      { id: 'a', descripcion: 'Explorar uno', ms: 3_000, gasto: 5_000 },
-      { id: 'b', descripcion: 'Explorar dos', desde: 1_000 },
-    ]
-    const f = enCurso(2, { totalExploradores: 2, exploradores: 0, detalleExploradores: detalle })
-
-    // Con hora: el que no terminó lleva su tiempo hasta `t`; sin hora, sin tiempo propio.
-    expect(nodos(f, 9_000)[1]?.porExplorador).toEqual([
-      { descripcion: 'Explorar uno', ms: 3_000, gasto: 5_000 },
-      { descripcion: 'Explorar dos', ms: 8_000 },
-    ])
-    expect(nodos(f)[1]?.porExplorador).toEqual([{ descripcion: 'Explorar uno', ms: 3_000, gasto: 5_000 }, { descripcion: 'Explorar dos' }])
-
-    // Terminado: el tiempo corre hasta `fin`, no hasta `t`.
-    const fin = { ...f, estado: 'completo', fin: 6_000, paso: 7 } as Flujo
-    expect(nodos(fin, 99_000)[1]?.porExplorador?.[1]).toEqual({ descripcion: 'Explorar dos', ms: 5_000 })
-
-    // Gasto 0 o ausente: el campo no se escribe.
-    const sinGasto = enCurso(2, { totalExploradores: 1, detalleExploradores: [{ id: 'a', descripcion: 'Explorar uno', gasto: 0 }] })
-    expect(nodos(sinGasto, 5_000)[1]?.porExplorador).toEqual([{ descripcion: 'Explorar uno' }])
-
-    // Falta uno de los lanzados (no se lanzó con descripción, o su registro no la trae): sin el campo.
-    for (const sin of [
-      enCurso(2, { totalExploradores: 3, detalleExploradores: detalle }),
-      enCurso(2, { totalExploradores: 2, detalleExploradores: [detalle[0] as { id: string }, { id: 'b', gasto: 7 }] }),
-      enCurso(2, { totalExploradores: 2, detalleExploradores: [detalle[0] as { id: string }, { id: 'b', descripcion: '' }] }),
-      enCurso(2, { totalExploradores: 2, detalleExploradores: [] }),
-    ]) {
-      const nodo = nodos(sin, 9_000)[1] as Nodo
-
-      expect(nodo).not.toHaveProperty('porExplorador')
-    }
-
-    // Exploración pendiente (paso 0): ni total ni detalle.
-    const pendiente = nodos(enCurso(0, { totalExploradores: 2, detalleExploradores: detalle }), 9_000)[1] as Nodo
-    expect(pendiente).not.toHaveProperty('porExplorador')
-    expect(pendiente).not.toHaveProperty('exploradores')
-  })
-
-  test('nodos con atom 0.16.0 y 0.9.5 sin detalleExploradores (y con el campo malformado, no array)', async () => {
-    const f016 = enCurso(2, { totalExploradores: 2, exploradores: 0, tiempos: { 1: 2_000 }, gasto: { 1: [100_000, 2_000] } })
-    expect('detalleExploradores' in f016).toBe(false)
-    expect(nodos(f016, 5_000)[1]).toEqual({ etiqueta: 'Exploración', estado: 'pasado', exploradores: 2, ms: 2_000, gasto: [100_000, 2_000] })
-
-    const v095 = { nombre: 'impl', variante: null, paso: 2, ejecuto: false, estado: 'en curso', exploradores: 2 } as unknown as Flujo
-    expect(() => nodos(v095, 3_000)).not.toThrow()
-    expect(nodos(v095, 3_000)[1]).toMatchObject({ etiqueta: 'Exploración', estado: 'pasado', exploradores: 2 })
-    expect(nodos(v095, 3_000)[1]).not.toHaveProperty('porExplorador')
-
-    for (const malo of ['a1', 5, true, {}, { id: 'a', descripcion: 'x' }, [null, 3, 'x', {}, { descripcion: 'sin id' }]]) {
-      for (const base of [f016, v095]) {
-        const roto = { ...base, detalleExploradores: malo } as unknown as Flujo
-
-        expect(() => nodos(roto, 5_000)).not.toThrow()
-        expect(nodos(roto, 5_000)[1]).not.toHaveProperty('porExplorador')
-        expect(() => anotarExplorador(roto, 'a1', { descripcion: 'x' })).not.toThrow()
-        expect(() => sumarGastoDeExplorador(roto, 'a1', USO)).not.toThrow()
-      }
-    }
-
-    // Anotar sobre un campo malformado lo reemplaza por una lista válida.
-    const roto = { ...f016, detalleExploradores: 'basura' } as unknown as Flujo
-    expect((anotarExplorador(roto, 'a1', { descripcion: 'Explorar x' }) as Flujo).detalleExploradores).toEqual([{ id: 'a1', descripcion: 'Explorar x' }])
-  })
-})
-
 type Ui = Awaited<ReturnType<Engine['ui']['mount']>>
 
 /** Deja correr las promesas pendientes del motor de prueba (la petición en curso avanza hasta su compuerta). */
@@ -4006,7 +2120,7 @@ describe('leyenda de colores en el panel', () => {
     return textos.slice(desde + 1)
   }
 
-  test('la leyenda explica los 3 colores de las barras, tras las filas de SESIÓN', async ($, on) => {
+  test('la leyenda explica los 2 colores de las barras, tras las filas de SESIÓN', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -4015,14 +2129,14 @@ describe('leyenda de colores en el panel', () => {
     const trozo = await desdeSesion(ui)
     const indices = trozo.flatMap((t, i) => (t.text === '■' ? [i] : []))
 
-    expect(indices).toHaveLength(3)
-    expect(indices.map(i => trozo[i]?.props.color)).toEqual(['claude', 'cyan_FOR_SUBAGENTS_ONLY', 'purple_FOR_SUBAGENTS_ONLY'])
-    expect(indices.map(i => (trozo[i + 1]?.text ?? '').trim())).toEqual(['directo', 'orquestador', 'subagentes'])
-    expect(indices.map(i => trozo[i + 1]?.props.dimColor)).toEqual([true, true, true])
+    expect(indices).toHaveLength(2)
+    expect(indices.map(i => trozo[i]?.props.color)).toEqual(['claude', 'purple_FOR_SUBAGENTS_ONLY'])
+    expect(indices.map(i => (trozo[i + 1]?.text ?? '').trim())).toEqual(['directo', 'subagentes'])
+    expect(indices.map(i => trozo[i + 1]?.props.dimColor)).toEqual([true, true])
     await ui.unmount()
   })
 
-  test('leyenda: directo, orquestador y subagentes, en una fila desde 40 columnas y ninguna de más de 40', async ($, on) => {
+  test('leyenda: directo y subagentes, en una sola fila desde 32 columnas y ninguna de más de 40', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -4040,9 +2154,9 @@ describe('leyenda de colores en el panel', () => {
       }
 
       expect(leyenda).toBeGreaterThanOrEqual(0)
-      expect(filas.flat().filter(t => t !== '■' && t.trim() !== '').map(t => t.trim())).toEqual(['directo', 'orquestador', 'subagentes'])
-      // 32 columnas no admiten las tres entradas juntas; 40 sí (miden 38), y el tope de 40 por fila rige también con 49.
-      expect(filas.length).toBe(pane.props.bodyColumns < 40 ? 2 : 1)
+      expect(filas.flat().filter(t => t !== '■' && t.trim() !== '').map(t => t.trim())).toEqual(['directo', 'subagentes'])
+      // Las dos entradas miden 23: caben en una fila a 32, y el tope de 40 por fila rige también con 49.
+      expect(filas.length).toBe(1)
       for (const fila of filas) expect(fila.join('').length).toBeLessThanOrEqual(Math.min(40, pane.props.bodyColumns))
       await ui.unmount()
     }
@@ -4063,7 +2177,7 @@ describe('leyenda de colores en el panel', () => {
 
     await ui.press({ key: 'pestana-semana' })
 
-    expect((await ui.findAll({ type: 'Text' })).filter(t => t.text === '■')).toHaveLength(3)
+    expect((await ui.findAll({ type: 'Text' })).filter(t => t.text === '■')).toHaveLength(2)
     await ui.unmount()
   })
 
@@ -4292,13 +2406,9 @@ function motorStore(on: On, inicial: Record<string, unknown> = {}) {
   return guardados
 }
 
-describe('flujo en el panel', () => {
-  /**
-   * El motor bajo los plugins: la skill y el turno responden tal cual; `Agent` espera su compuerta y puede fallar.
-   * `AskUserQuestion` también: `detener('AskUserQuestion')` la retiene (el usuario aún no responde) y
-   * `fallan.add('AskUserQuestion')` la hace rechazar.
-   */
-  function motorFlujo(on: On) {
+describe('pestañas y agentes en el panel', () => {
+  /** El motor bajo los plugins: el turno responde tal cual; `Agent` espera su compuerta y puede fallar. */
+  function motorHerramientas(on: On) {
     const llamadas: string[] = []
     const compuertas = new Map<string, Promise<void>>()
     const fallan = new Set<string>()
@@ -4306,14 +2416,8 @@ describe('flujo en el panel', () => {
     const resultados = new Map<string, { agentId: string; totalDurationMs: number }>()
     /** Por `description` de un `Agent`: el `tool_use_id` de su última llamada, para lanzar el spawn con el mismo id, como hace el motor. */
     const idsDeLlamada = new Map<string, string>()
-    on('skill.prompt', (_$, e) => ({ text: e.text }))
     on('tool.call', async (_$, e) => {
       llamadas.push(e.tool)
-      if (e.tool === 'AskUserQuestion') {
-        await compuertas.get('AskUserQuestion')
-        if (fallan.has('AskUserQuestion')) throw new Error('pregunta cancelada')
-      }
-
       if (e.tool === 'Agent') {
         // La compuerta y el fallo se piden por tipo de agente o por `description` (para distinguir exploradores en paralelo).
         const tipo = e.subagent_type ?? ''
@@ -4366,29 +2470,11 @@ describe('flujo en el panel', () => {
     on('session.id', () => ({ value: 's1' }))
     const guardados = motorStore(on, inicial)
 
-    return { ...motorFlujo(on), guardados, reloj }
+    return { ...motorHerramientas(on), guardados, reloj }
   }
 
   const textosDe = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
 
-  /**
-   * Los `n` textos que empiezan en el resumen del flujo. `findAll` no expone `key` en los `Text`, así que el resumen se
-   * localiza por el `Box` con key `flujo-resumen` que lo envuelve.
-   */
-  const desdeResumen = async (ui: Ui, n: number) => {
-    const arbol = await ui.findAll({})
-    const i = arbol.findIndex(nodo => nodo.type === 'Box' && nodo.key === 'flujo-resumen')
-
-    expect(i).toBeGreaterThan(-1)
-
-    return arbol
-      .slice(i)
-      .filter(nodo => nodo.type === 'Text')
-      .slice(0, n)
-      .map(nodo => nodo.text ?? '')
-  }
-
-  const bash = ($: Engine, command: string) => $.tool.call({ tool: 'Bash', command })
   const agente = ($: Engine, subagent_type: string, description = 'prueba') =>
     $.tool.call({ tool: 'Agent', subagent_type, description, prompt: 'prueba' })
   const respuesta = (answer: string, extra: { reason?: 'answer' | 'aborted'; agentId?: string } = {}) => ({
@@ -4400,167 +2486,11 @@ describe('flujo en el panel', () => {
     ...(extra.agentId === undefined ? {} : { agentId: extra.agentId }),
   })
 
-  test('el hilo principal anota flujo|… solo con el flujo en curso; los subagentes, antes y después, sin marca', async ($, on) => {
-    const { guardados } = preparar(on)
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
-    const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
-    await $.session.measure(MEDIDA)
-
-    await paso($, 'claude-opus-5-5', 'high')
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await paso($, 'claude-opus-5-5', 'high')
-    await paso($, 'claude-opus-5-5', 'high', 'agente-1')
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-    await paso($, 'claude-opus-5-5', 'high')
-
-    const hora = comoRegistro(guardados.get('uso:s1'))[String(inicioDeHora(AHORA))] ?? {}
-    expect(Object.keys(hora).sort()).toEqual(['claude-opus-5-5|high', 'claude-opus-5-5|high|sub', 'flujo|claude-opus-5-5|high'])
-    const una = [USO.input_tokens, USO.output_tokens, USO.cache_read_input_tokens, USO.cache_creation_input_tokens]
-    const dos = una.map(x => x * 2)
-    // Dentro del flujo, solo la respuesta del hilo principal; fuera, la de antes y la de después.
-    expect(hora['flujo|claude-opus-5-5|high']).toEqual(una)
-    expect(hora['claude-opus-5-5|high']).toEqual(dos)
-    expect(hora['claude-opus-5-5|high|sub']).toEqual(una)
-  })
-
-
-  /** Un `turn.step` final que anota con qué modelo y esfuerzo llegó cada petición y responde con ese modelo. */
-  function motorVisto(on: On) {
-    const vistos: { model: string; effort: unknown }[] = []
-    on('turn.step', async function* (_$, e) {
-      vistos.push({ model: e.model, effort: e.effort })
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: [],
-        stopReason: 'end_turn' as const,
-        usage: { ...USO, model: e.model },
-      }
-    })
-
-    return vistos
-  }
-
-  test('turn.step no reescribe el modelo del hilo principal con un flujo en curso', async ($, on) => {
-    preparar(on)
-    const vistos = motorVisto(on)
-    await $.session.measure(MEDIDA)
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-
-    await $.skill.prompt({ skill: 'impl', text: '**Pedido:** x' })
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Preflight · 0 s')
-
-    // El hilo principal llega a `next` con el modelo y el esfuerzo originales; los de un subagente, igual.
-    await paso($, 'claude-opus-5-5', 'high')
-    expect(vistos.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
-    await paso($, 'claude-opus-5-5', 'medium')
-    expect(vistos.at(-1)).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
-    await paso($, 'claude-haiku-5-5', 'xhigh', 'agente-A')
-    expect(vistos.at(-1)).toEqual({ model: 'claude-haiku-5-5', effort: 'xhigh' })
-    await ui.unmount()
-  })
-
-  test('Esta sesión y Esta semana pintan en cyan_FOR_SUBAGENTS_ONLY el tramo del orquestador; lo de fuera del flujo sigue en claude', async ($, on) => {
-    const h = String(inicioDeHora(AHORA))
-    preparar(on, [], { 'uso:otra': { [h]: { [clave('claude-sonnet-5-5', 'low')]: [400_000, 0, 0, 0] } } })
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
-    const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
-    await $.session.measure(MEDIDA)
-
-    // Antes del flujo, dentro (hilo principal y un subagente).
-    await paso($, 'claude-opus-5-5', 'high')
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await paso($, 'claude-opus-5-5', 'high')
-    await paso($, 'claude-opus-5-5', 'high', 'agente-1')
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const esBarra = (n: { type: string; text?: string | undefined }) => n.type === 'Text' && /^[█░]+$/.test(n.text ?? '')
-    /** Los tramos `[color, texto]` de la barra de cada fila con esa etiqueta, de la pestaña abierta, a partir de un título. */
-    const tramosDe = async (desde: string, etiqueta: (t: string) => boolean) => {
-      const arbol = await ui.findAll({})
-      const textos = arbol.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
-      const ini = textos.indexOf(desde)
-
-      return textos.flatMap((t, i) => {
-        if (i <= ini || !etiqueta(t)) return []
-        // La barra termina en el «%» de su fila; después vienen las de «por día».
-        const final = textos.findIndex((x, j) => j > i && x.endsWith('%'))
-
-        return [arbol.slice(i, final).filter(esBarra).map(n => [n.props.color, n.text])]
-      })
-    }
-    const opus = (t: string) => t === 'Opus 5.5 high'
-
-    // Esta sesión (25 celdas): una sola fila unida, Opus 300k (100k normal, 100k dentro del flujo y 100k de subagente).
-    const sesion = await tramosDe('SESIÓN  ', opus)
-    expect(sesion).toEqual([
-      [
-        ['claude', '█'.repeat(9)],
-        ['cyan_FOR_SUBAGENTS_ONLY', '█'.repeat(8)],
-        ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(8)],
-      ],
-    ])
-
-    // Esta semana: Opus 300k de 700k (100k de flujo, 100k de subagente) y Sonnet 400k sin flujo.
-    await ui.press({ key: 'pestana-semana' })
-    const semana = await tramosDe('Esta semana', t => t === 'Opus   5.5 high')
-    expect(semana).toEqual([
-      [
-        ['claude', '█'.repeat(3)],
-        ['cyan_FOR_SUBAGENTS_ONLY', '█'.repeat(4)],
-        ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(4)],
-        ['claude', '░'.repeat(14)],
-      ],
-    ])
-    const sonnet = await tramosDe('Esta semana', t => t.trimEnd() === 'Sonnet 5.5 low')
-    expect(sonnet).toEqual([[['claude', '█'.repeat(14) + '░'.repeat(11)]]])
-
-    // Tras el cierre, lo nuevo del hilo principal va en claude: el tramo del orquestador no crece.
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-    await paso($, 'claude-opus-5-5', 'high')
-    await ui.press({ key: 'pestana-inicio' })
-    const tras = await tramosDe('SESIÓN  ', opus)
-    expect(tras).toEqual([
-      [
-        ['claude', '█'.repeat(13)],
-        ['cyan_FOR_SUBAGENTS_ONLY', '█'.repeat(6)],
-        ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(6)],
-      ],
-    ])
-    await ui.unmount()
-  })
-
   /**
-   * Una sesión con Opus 5.5 high: 100k antes del flujo, 100k del hilo principal dentro del flujo y 100k de un subagente,
-   * con el panel montado con el ancho dado, en Inicio.
+   * Una sesión con Opus 5.5 high: 200k del hilo principal y 100k de un subagente, con el panel montado con el ancho
+   * dado, en Inicio.
    */
-  async function conFlujoYSubagente($: Engine, on: On, pane: typeof PANE | typeof PANE_ANCHO) {
+  async function conSubagente($: Engine, on: On, pane: typeof PANE | typeof PANE_ANCHO) {
     preparar(on)
     // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
@@ -4578,7 +2508,6 @@ describe('flujo en el panel', () => {
     })
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
-    await $.skill.prompt({ skill: 'impl', text: '' })
     await paso($, 'claude-opus-5-5', 'high')
     await paso($, 'claude-opus-5-5', 'high', 'agente-1')
 
@@ -4589,91 +2518,84 @@ describe('flujo en el panel', () => {
   const textosAtenuados = async (ui: Ui) =>
     (await ui.findAll({ type: 'Text' })).filter(n => n.props.dimColor === true).map(n => n.text ?? '')
 
-  test('la fila unida de Esta sesión pinta 3 tramos y su desglose', async ($, on) => {
-    const ui = await conFlujoYSubagente($, on, PANE_ANCHO)
+  test('la fila unida de Esta sesión pinta 2 tramos y su desglose', async ($, on) => {
+    const ui = await conSubagente($, on, PANE_ANCHO)
     const arbol = await ui.findAll({})
     const textos = arbol.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
     const ses = textos.indexOf('SESIÓN  ')
 
-    // Opus 300k de 300k (ancho 49 → barra de 33): 11 celdas de cada tramo.
+    // Opus 300k de 300k (ancho 49 → barra de 33): 22 celdas del hilo principal y 11 del subagente.
     expect(
       arbol
         .slice(ses)
         .filter(esBarraDeFila)
         .map(n => [n.props.color, n.text]),
     ).toEqual([
-      ['claude', '█'.repeat(11)],
-      ['cyan_FOR_SUBAGENTS_ONLY', '█'.repeat(11)],
+      ['claude', '█'.repeat(22)],
       ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(11)],
     ])
     // El desglose va en su propia línea atenuada, bajo la barra y su %.
-    const desglose = arbol.slice(ses).find(n => n.type === 'Text' && n.text === 'directo 100k·orquestador 100k·sub 100k')
+    const desglose = arbol.slice(ses).find(n => n.type === 'Text' && n.text === 'directo 200k · sub 100k')
     expect(desglose?.props.dimColor).toBe(true)
     expect(textos.slice(ses).filter(t => t.endsWith('%'))).toHaveLength(1)
-    expect(textos.indexOf('directo 100k·orquestador 100k·sub 100k')).toBeGreaterThan(textos.findIndex((t, i) => i > ses && t.endsWith('%')))
+    expect(textos.indexOf('directo 200k · sub 100k')).toBeGreaterThan(textos.findIndex((t, i) => i > ses && t.endsWith('%')))
     await ui.unmount()
   })
 
-  test('a 32 columnas el desglose usa la forma compacta y no pasa del ancho', async ($, on) => {
-    const ui = await conFlujoYSubagente($, on, PANE)
+  test('a 32 columnas el desglose cabe entero; más estrecho se recorta sin pasar del ancho', async ($, on) => {
+    const ui = await conSubagente($, on, PANE)
     const textos = await textosDe(ui)
     const desgloses = textos.filter(t => /^directo /.test(t))
 
-    // 'directo 100k·orquestador 100k·sub 100k' mide 36 y el ancho es 32: se recorta con «…».
-    expect(desgloses).toEqual(['directo 100k·orquestador 100k·s…'])
-    expect(desgloses[0]?.length).toBeLessThanOrEqual(32)
-    expect(await textosAtenuados(ui)).toContain('directo 100k·orquestador 100k·s…')
+    expect(desgloses).toEqual(['directo 200k · sub 100k'])
+    expect(await textosAtenuados(ui)).toContain('directo 200k · sub 100k')
     await ui.unmount()
 
-    // Más estrecho aún (20 columnas): recortado con «…», sin pasar del ancho.
+    // 20 columnas: la forma compacta mide 21, así que se recorta con «…».
     const estrecho = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 20 + MARCO }, surface: 'terminal' })
     const recortados = (await textosDe(estrecho)).filter(t => /^directo /.test(t))
-    expect(recortados).toEqual(['directo 100k·orques…'])
+    expect(recortados).toEqual(['directo 200k·sub 10…'])
     expect(recortados[0]?.length).toBe(20)
     await estrecho.unmount()
   })
 
   test('Esta semana no lleva desglose', async ($, on) => {
-    const ui = await conFlujoYSubagente($, on, PANE_ANCHO)
+    const ui = await conSubagente($, on, PANE_ANCHO)
     // La sesión sí lo lleva, así que la prueba no pasa por no tener datos.
     const textosSesion = (await ui.findAll({ type: 'Text' })).map(n => n.text ?? '')
-    expect(textosSesion.filter(t => /^(directo|orquestador|sub) /.test(t))).toEqual(['directo 100k·orquestador 100k·sub 100k'])
+    expect(textosSesion.filter(t => /^(directo|sub) /.test(t))).toEqual(['directo 200k · sub 100k'])
 
     await ui.press({ key: 'pestana-semana' })
     const arbol = await ui.findAll({})
     const textos = arbol.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
     const sem = textos.indexOf('Esta semana')
 
-    // La semana sí tiene flujo y subagente en su barra (4 tramos); lo que falta es la línea de desglose.
+    // La semana sí tiene el subagente en su barra; lo que falta es la línea de desglose.
     const deSemana = arbol.slice(sem)
-    expect(deSemana.filter(esBarraDeFila).some(n => n.props.color === 'cyan_FOR_SUBAGENTS_ONLY')).toBe(true)
     expect(deSemana.filter(esBarraDeFila).some(n => n.props.color === 'purple_FOR_SUBAGENTS_ONLY')).toBe(true)
-    expect(textos.filter(t => /^(directo|orquestador|sub) /.test(t))).toEqual([])
+    expect(textos.filter(t => /^(directo|sub) /.test(t))).toEqual([])
     await ui.unmount()
   })
 
-  test('pestañas Inicio/Semana/Hist./Carpeta: teclas i/s/h/c y prefs:pestana; ya no hay pestaña Flujo (tecla f)', async ($, on) => {
+  test('pestañas Inicio/Semana/Carpeta: teclas i/s/c y prefs:pestana; sin pestañas Flujo ni Historial', async ($, on) => {
     const { guardados } = preparar(on)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     for (const [key, hotkey, label] of [
       ['pestana-inicio', 'i', 'Inicio'],
       ['pestana-semana', 's', 'Semana'],
-      ['pestana-historial', 'h', 'Hist.'],
       ['carpeta', 'c', 'Carpeta'],
     ] as const) {
       const boton = await ui.find({ type: 'Button', key })
       expect(boton?.props.hotkey).toBe(hotkey)
       expect(boton?.props.label).toBe(label)
     }
-    // Sin pestaña «Flujo»: ni botón ni tecla `f`. Sin flujo en curso la cabecera tampoco dibuja el resumen.
+    // Ni botón ni tecla de «Flujo» (`f`) o «Historial» (`h`).
     expect(await ui.find({ type: 'Button', key: 'pestana-flujo' })).toBeUndefined()
-    expect((await ui.findAll({ type: 'Button' })).some(b => b.props.hotkey === 'f')).toBe(false)
+    expect(await ui.find({ type: 'Button', key: 'pestana-historial' })).toBeUndefined()
+    expect((await ui.findAll({ type: 'Button' })).some(b => b.props.hotkey === 'f' || b.props.hotkey === 'h')).toBe(false)
     expect(await textosDe(ui)).not.toContain('Flujo')
-    expect(await ui.find({ type: 'Box', key: 'flujo-resumen' })).toBeUndefined()
-    // Los botones viejos de plegar ya no existen.
     expect(await ui.find({ type: 'Button', key: 's-plegar' })).toBeUndefined()
-    expect(await ui.find({ type: 'Button', key: 'historial-plegar' })).toBeUndefined()
 
     await ui.press({ key: 'pestana-inicio' })
     expect(guardados.get('prefs:pestana')).toBe('inicio')
@@ -4684,12 +2606,10 @@ describe('flujo en el panel', () => {
 
     await ui.press({ key: 'pestana-semana' })
     expect(guardados.get('prefs:pestana')).toBe('semana')
-    await ui.press({ key: 'pestana-historial' })
-    expect(guardados.get('prefs:pestana')).toBe('historial')
     await ui.unmount()
   })
 
-  test('pestañas: los tres botones se reparten según el ancho y «Carpeta» va aparte, al pie', async ($, on) => {
+  test('pestañas: los botones se reparten según el ancho y «Carpeta» va aparte, al pie', async ($, on) => {
     preparar(on)
     const filas = async (columnas: number) => {
       const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columnas }, surface: 'terminal' })
@@ -4701,10 +2621,9 @@ describe('flujo en el panel', () => {
       return { claves, botones }
     }
 
-    // [ Inicio ] 10 + [ Semana ] 10 + [ Hist. ] 9 = 29.
-    expect(await filas(29)).toEqual({ claves: ['pestanas-0'], botones: ['pestana-inicio', 'pestana-semana', 'pestana-historial', 'carpeta'] })
-    expect((await filas(28)).claves).toEqual(['pestanas-0', 'pestanas-2'])
-    expect((await filas(12)).claves).toEqual(['pestanas-0', 'pestanas-1', 'pestanas-2'])
+    // [ Inicio ] 10 + [ Semana ] 10 = 20.
+    expect(await filas(20)).toEqual({ claves: ['pestanas-0'], botones: ['pestana-inicio', 'pestana-semana', 'carpeta'] })
+    expect((await filas(19)).claves).toEqual(['pestanas-0', 'pestanas-1'])
   })
 
   test('rediseño C: cabecera, botones en una fila y límites, contexto y sesión en tarjetas con borde', async ($, on) => {
@@ -4729,15 +2648,14 @@ describe('flujo en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
     const arbol = await ui.findAll({})
     const botones = arbol.filter(n => n.type === 'Button')
-    // Etiquetas cortas para caber en una fila; «Carpeta» ya no va con las pestañas.
+    // Etiquetas cortas para caber en una fila; «Carpeta» no va con las pestañas.
     expect(botones.filter(b => (b.key ?? '').startsWith('pestana-')).map(b => [b.props.label, b.props.hotkey])).toEqual([
       ['Inicio', 'i'],
       ['Semana', 's'],
-      ['Hist.', 'h'],
     ])
     expect(arbol.filter(n => n.type === 'Box' && (n.key ?? '').startsWith('pestanas-')).map(n => n.key)).toEqual(['pestanas-0'])
 
-    // Orden: cabecera, botones, tarjeta de límites, tarjeta de contexto, tarjeta de sesión, y «Carpeta» al pie. Ya no hay reglas.
+    // Orden: cabecera, botones, tarjeta de límites, tarjeta de contexto, tarjeta de sesión, y «Carpeta» al pie. Sin reglas.
     const en = (f: (n: (typeof arbol)[number]) => boolean) => arbol.findIndex(f)
     const tarjeta = (clave: string) => en(n => n.type === 'Box' && n.key === clave)
     const iCabecera = en(n => n.type === 'Box' && n.key === 'cabecera-panel')
@@ -4762,13 +2680,12 @@ describe('flujo en el panel', () => {
     expect(botones.filter(b => (b.key ?? '').startsWith('pestana-')).map(b => [b.props.variant, b.props.dimColor])).toEqual([
       ['primary', undefined],
       [undefined, true],
-      [undefined, true],
     ])
 
-    // La cabecera de la sesión reúne modelo, esfuerzo y flujo en una fila.
+    // La cabecera de la sesión reúne modelo y esfuerzo en una fila.
     expect((await ui.find({ type: 'Box', key: 'sesion-cabecera' }))?.text).toBe('SESIÓN  Opus 5.5 · high')
     expect(await ui.find({ type: 'Box', key: 'esfuerzo-fila' })).toBeUndefined()
-    // El total de la sesión ya no va en la fila de la cabecera (a 40 columnas no cabría con el flujo): va en la nota.
+    // El total de la sesión no va en la fila de la cabecera: va en la nota.
     expect((await ui.find({ type: 'Box', key: 'sesion-cabecera' }))?.text).not.toContain(' · sal ')
     expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('100k · sal 2k · total incluye caché')
 
@@ -4779,7 +2696,7 @@ describe('flujo en el panel', () => {
     expect(pos(n => n.type === 'Button' && n.key === 'pestana-inicio')).toBeLessThan(pos(n => n.type === 'Text' && /^5h/.test(n.text ?? '')))
     expect(pos(n => n.type === 'Button' && n.key === 'carpeta')).toBeGreaterThan(pos(n => n.type === 'Text' && n.text === 'Esta semana'))
 
-    // A 32 columnas los tres caben en una fila (29).
+    // A 32 columnas los dos caben en una fila (20).
     await ui.unmount()
     const estrecho = await $.ui.mount({ ...PANE, surface: 'terminal' })
     expect(
@@ -4806,42 +2723,34 @@ describe('flujo en el panel', () => {
     })
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
-    await $.skill.prompt({ skill: 'impl', text: '' })
 
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
     /** Qué secciones aparecen en la pestaña abierta. */
     const secciones = async () => {
       const textos = await textosDe(ui)
-      const arbol = await ui.findAll({})
 
       return {
         contexto: textos.includes('ctx   '),
         sesion: textos.includes('SESIÓN  '),
         semana: textos.includes('Esta semana'),
-        historial: textos.includes('Historial'),
         leyenda: textos.includes('■'),
-        resumen: arbol.some(n => n.type === 'Box' && n.key === 'flujo-resumen'),
       }
     }
     const fila = async () => {
-      for (const key of ['pestana-inicio', 'pestana-semana', 'carpeta', 'pestana-historial']) {
+      for (const key of ['pestana-inicio', 'pestana-semana', 'carpeta']) {
         expect(await ui.find({ type: 'Button', key })).toBeDefined()
       }
     }
 
     await fila()
-    expect(await secciones()).toEqual({ contexto: true, sesion: true, semana: false, historial: false, leyenda: true, resumen: true })
+    expect(await secciones()).toEqual({ contexto: true, sesion: true, semana: false, leyenda: true })
 
     await ui.press({ key: 'pestana-semana' })
     await fila()
-    expect(await secciones()).toEqual({ contexto: false, sesion: false, semana: true, historial: false, leyenda: true, resumen: false })
-
-    await ui.press({ key: 'pestana-historial' })
-    await fila()
-    expect(await secciones()).toEqual({ contexto: false, sesion: false, semana: false, historial: true, leyenda: false, resumen: false })
+    expect(await secciones()).toEqual({ contexto: false, sesion: false, semana: true, leyenda: true })
 
     await ui.press({ key: 'pestana-inicio' })
-    expect(await secciones()).toEqual({ contexto: true, sesion: true, semana: false, historial: false, leyenda: true, resumen: true })
+    expect(await secciones()).toEqual({ contexto: true, sesion: true, semana: false, leyenda: true })
     await ui.unmount()
   })
 
@@ -4867,7 +2776,7 @@ describe('flujo en el panel', () => {
       expect(primera[3]?.props.dimColor).toBe(true)
     }
 
-    for (const key of ['pestana-inicio', 'pestana-semana', 'pestana-historial']) {
+    for (const key of ['pestana-inicio', 'pestana-semana']) {
       await ui.press({ key })
       await revisar()
     }
@@ -4900,7 +2809,7 @@ describe('flujo en el panel', () => {
     expect(semana).not.toContain('ctx   ')
 
     // Inválido, de otro tipo, las claves viejas o nada: abre Inicio.
-    for (const invalido of ['otra', 'flujo', 7, true, null, { pestana: 'flujo' }, undefined]) {
+    for (const invalido of ['otra', 'flujo', 'historial', 7, true, null, { pestana: 'flujo' }, undefined]) {
       const textos = await sesion(invalido)
       expect(textos).toContain('ctx   ')
       expect(textos).not.toContain('Esta semana')
@@ -4918,39 +2827,6 @@ describe('flujo en el panel', () => {
 
     expect(pestanas).toBeGreaterThan(-1)
     expect(contexto).toBeGreaterThan(pestanas)
-    await ui.unmount()
-  })
-
-  test('el flujo va en la cabecera de SESIÓN, tras el modelo y el esfuerzo, y sin flujo no se dibuja', async ($, on) => {
-    preparar(on)
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const resumen = async () => {
-      const arbol = await ui.findAll({})
-      const i = arbol.findIndex(n => n.type === 'Box' && n.key === 'flujo-resumen')
-      const etiqueta = arbol.findIndex(n => n.type === 'Text' && n.text === ' · flujo ')
-      const sesion = arbol.findIndex(n => n.type === 'Text' && n.text === 'SESIÓN  ')
-
-      return { i, etiqueta, sesion, texto: arbol.slice(i).find(n => n.type === 'Text')?.text }
-    }
-
-    const sin = await resumen()
-    expect(sin.sesion).toBeGreaterThan(-1)
-    expect(sin.etiqueta).toBe(-1)
-    expect(sin.i).toBe(-1)
-
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    const con = await resumen()
-    expect(con.texto).toBe('/impl · Preflight · 0 s')
-    expect(con.etiqueta).toBeGreaterThan(con.sesion)
-    expect(con.i).toBeGreaterThan(con.etiqueta)
-
-    // El modelo y el esfuerzo caen entre el título y la etiqueta de flujo, sin nada más en medio.
-    const arbol = await ui.findAll({})
-    const entre = arbol.slice(con.sesion + 1, con.etiqueta).filter(n => n.type === 'Text')
-    expect(entre.length).toBeGreaterThan(0)
-    expect(entre.map(n => n.text).join('')).toMatch(/^(—|.+ · .+)$/)
     await ui.unmount()
   })
 
@@ -4973,45 +2849,14 @@ describe('flujo en el panel', () => {
     await ui.unmount()
   })
 
-  test('con prefs:pestana guardado en el viejo «flujo» el panel abre Inicio, con el flujo en la cabecera, y no borra la preferencia', async ($, on) => {
-    const { guardados } = preparar(on, [], { 'prefs:pestana': 'flujo' })
-    on('session.model', () => ({ value: 'claude-opus-5-5' }))
-    on('settings.read', () => ({ value: {} }))
-    on('command.register', () => ({ value: undefined }))
-    on('session.start', (_$, e) => ({ cwd: e.cwd }))
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-
-    // Un /reload-plugins a mitad de flujo repite session.start: el flujo sigue ahí.
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await textosDe(ui)).toContain('ctx   ')
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Preflight · 0 s'])
-    expect(guardados.get('prefs:pestana')).toBe('flujo')
-    await ui.unmount()
-  })
-
-  /** Del primer explorador al visto bueno del plan: el flujo queda a punto de ejecutar. */
-  async function hastaEjecucion($: Engine) {
-    await agente($, 'explorador', 'A')
-    await agente($, 'planificador')
-    await agente($, 'revisor-plan')
-    await preguntarPlan($)
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')
-  }
-
   test('un turn.step de subagente que falla no se traga el error', async ($, on) => {
     const motor = preparar(on)
     const bajo = motorControlado(on, 'claude-sonnet-5-5')
     bajo.fallan.add('ag-R1')
     await $.session.measure(MEDIDA)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
     // El hilo principal responde antes (sin agentId) para que la fila de Esta sesión exista.
     await paso($, 'claude-sonnet-5-5', 'high')
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await hastaEjecucion($)
 
     const abrir = motor.detener('R1')
     const vuelo = agente($, 'revisor', 'R1')
@@ -5035,168 +2880,20 @@ describe('flujo en el panel', () => {
     await ui.unmount()
   })
 
-  test('sin uso en la respuesta el flujo sigue en la cabecera', async ($, on) => {
-    preparar(on)
-    on('turn.step', async function* (_$, e) {
-      return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], stopReason: 'end_turn' as const, usage: null }
-    })
-    await $.session.measure(MEDIDA)
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await paso($, 'claude-opus-5-5', 'high')
-    await paso($, 'claude-haiku-5-5', 'high', 'sub-1')
-    expect((await desdeResumen(ui, 1))[0]).toContain('/impl')
-    await ui.unmount()
-  })
-
-  test('si turn.step lanza un Error, paso() rechaza con el error del kit y el flujo se dibuja en la cabecera', async ($, on) => {
-    preparar(on)
-    const fallo = new Error('petición caída')
-    on('turn.step', async function* () {
-      throw fallo
-    })
-    await $.session.measure(MEDIDA)
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    const visto = await paso($, 'claude-opus-5-5', 'high').then(
-      () => null,
-      (e: unknown) => e,
-    )
-    // El kit de pruebas convierte el fallo del motor de abajo en su propio error («no implementation
-    // for turn.step»), así que el objeto lanzado no llega: el hook lo deja pasar sin envolverlo ni tragarlo.
-    expect(visto).toBeInstanceOf(Error)
-    expect((visto as Error).message).toMatch(/turn\.step/)
-    expect((visto as Error).message).not.toMatch(/panel/i)
-    expect((await desdeResumen(ui, 1))[0]).toContain('/impl')
-    await ui.unmount()
-  })
-
-  test('/impl de punta a punta: la cabecera marca el paso con su tiempo, termina en Terminado y no llama al modelo', async ($, on) => {
-    const pedidos: string[] = []
-    const { detener, reloj } = preparar(on, pedidos)
-    await $.session.measure(MEDIDA)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const antes = pedidos.length
-
-    await $.skill.prompt({ skill: 'impl', text: '**Pedido:** algo' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-    reloj.t += 5_000
-    const abrir = detener('explorador')
-    const corriendo = agente($, 'explorador')
-    await esperar()
-    reloj.t += 20_000
-    abrir()
-    await corriendo
-    reloj.t += 3_000
-    await $.tool.call({
-      tool: 'AskUserQuestion',
-      questions: [
-        {
-          question: '¿Apruebas el plan?',
-          header: 'Plan',
-          options: [
-            { label: 'Sí', description: 'Ejecutar' },
-            { label: 'No', description: 'Detener' },
-          ],
-          multiSelect: false,
-        },
-      ],
-    })
-    reloj.t += 60_000
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')
-    reloj.t += 90_000
-    // El paso en curso se refresca con el próximo evento (otro `--base` en Ejecución no cambia el paso).
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')
-
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Ejecución · 2 min 58 s')
-
-    reloj.t += 30_000
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Terminado · 3 min 28 s')
-    // Nada del flujo llama al modelo ni a $.session.usage.
-    expect(pedidos).toHaveLength(antes)
-    await ui.unmount()
-  })
-
-  test('el paso en curso se refresca con el evento siguiente, no antes', async ($, on) => {
-    const { reloj } = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Preflight · 0 s'])
-
-    // Sin eventos el dibujo no cambia (hasta el tick de 30 s); con uno, se pone al día.
-    reloj.t += 45_000
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Preflight · 0 s')
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Preflight · 45 s')
-
-    // En Inicio no hay nodos: ningún tiempo suelto fuera de la línea resumen.
-    expect(await textosDe(ui)).not.toContain(' 45 s')
-    reloj.t += 15_000
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Preflight · 1 min')
-    await ui.unmount()
-  })
-
-  test('mientras corre el explorador el paso es Exploración; al volver, Plan', async ($, on) => {
+  test('tool.call pasa intacto: mismo resultado', async ($, on) => {
     const motor = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Preflight · 0 s'])
-
-    const abrir = motor.detener('explorador')
-    const corriendo = agente($, 'explorador')
-    await esperar()
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-
-    abrir()
-    await corriendo
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Plan · 0 s'])
-    await ui.unmount()
-  })
-
-  test('skill.prompt y tool.call pasan intactos: mismo texto y mismo resultado', async ($, on) => {
-    const motor = preparar(on)
-
-    const texto = '**Pedido:** arreglar el panel\n\nsegunda línea'
-    expect(await $.skill.prompt({ skill: 'impl', text: texto })).toEqual({ text: texto })
-    expect(await $.skill.prompt({ skill: 'simplify', text: 'otra' })).toEqual({ text: 'otra' })
 
     const resultados = [
-      await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs'),
-      await bash($, 'ls'),
+      await $.tool.call({ tool: 'Bash', command: 'ls' }),
       await agente($, 'explorador'),
       await agente($, 'planificador'),
     ]
-    expect(resultados.map(r => r.result)).toEqual(['listo', 'listo', 'listo', 'listo'])
-    expect(motor.llamadas).toEqual(['Bash', 'Bash', 'Agent', 'Agent'])
+    expect(resultados.map(r => r.result)).toEqual(['listo', 'listo', 'listo'])
+    expect(motor.llamadas).toEqual(['Bash', 'Agent', 'Agent'])
   })
 
-  test('si el explorador falla, el error llega intacto y el paso queda en Exploración', async ($, on) => {
-    const motor = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    motor.fallan.add('explorador')
-    const error = await agente($, 'explorador').then(
-      () => null,
-      (err: unknown) => err,
-    )
-
-    // El kit convierte el fallo del motor de abajo en su propio error: el hook del panel no lo envuelve ni lo traga.
-    expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).not.toMatch(/panel/i)
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-    await ui.unmount()
-  })
-
-  /** Un flujo en Exploración con el ancho dado y cada `turn.step` gastando USO. */
-  async function enExploracion($: Engine, on: On, pane: typeof PANE | typeof PANE_ANCHO) {
+  /** Una sesión con el panel montado con el ancho dado y cada `turn.step` gastando USO. */
+  async function conPanel($: Engine, on: On, pane: typeof PANE | typeof PANE_ANCHO) {
     const motor = preparar(on)
     // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
@@ -5213,8 +2910,6 @@ describe('flujo en el panel', () => {
       }
     })
     await $.session.measure(MEDIDA)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
 
     const ui = await $.ui.mount({ ...pane, surface: 'terminal' })
 
@@ -5222,7 +2917,7 @@ describe('flujo en el panel', () => {
   }
 
   test('el resultado de Agent vuelve tal cual y su error sigue rechazando con el hook nuevo', async ($, on) => {
-    const { motor, ui } = await enExploracion($, on, PANE_ANCHO)
+    const { motor, ui } = await conPanel($, on, PANE_ANCHO)
 
     motor.resultados.set('Explorar A', { agentId: 'agente-A', totalDurationMs: 1_000 })
     expect(await agente($, 'explorador', 'Explorar A')).toEqual({ result: 'listo', agentId: 'agente-A', totalDurationMs: 1_000 })
@@ -5246,7 +2941,7 @@ describe('flujo en el panel', () => {
     $.agent.spawn({ tool_use_id: llamada, prompt: 'prueba', description, subagentType })
 
   test('agent.spawn deja pasar deny y el error de next', async ($, on) => {
-    const { motor, ui } = await enExploracion($, on, PANE_ANCHO)
+    const { motor, ui } = await conPanel($, on, PANE_ANCHO)
     motor.agentIds.set('Explorar N', 'agente-N')
     motor.negados.add('Explorar N')
     motor.spawnFallan.add('Explorar F')
@@ -5260,215 +2955,6 @@ describe('flujo en el panel', () => {
     )
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message).not.toMatch(/panel/i)
-    await ui.unmount()
-  })
-
-  /** Una `AskUserQuestion` con el header «Plan», como la que abre la Aprobación. */
-  const preguntarPlan = ($: Engine) =>
-    $.tool.call({
-      tool: 'AskUserQuestion',
-      questions: [
-        {
-          question: '¿Apruebas el plan?',
-          header: 'Plan',
-          options: [
-            { label: 'Sí', description: 'Ejecutar' },
-            { label: 'No', description: 'Detener' },
-          ],
-          multiSelect: false,
-        },
-      ],
-    })
-
-  test('la espera de AskUserQuestion no cuenta como trabajo: la cabecera lleva solo el trabajo y el resultado llega intacto', async ($, on) => {
-    const { detener, reloj } = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-    reloj.t += 5_000
-    const responder = detener('AskUserQuestion')
-    const pregunta = preguntarPlan($)
-    await esperar()
-    reloj.t += 120_000
-    responder()
-    expect((await pregunta).result).toBe('listo')
-
-    reloj.t += 10_000
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')
-    reloj.t += 30_000
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-
-    // Solo queda la línea con el trabajo: 5 s + 10 s + 30 s, sin los 2 min de espera.
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Terminado · 45 s'])
-    expect((await textosDe(ui)).some(t => t.includes('espera'))).toBe(false)
-    await ui.unmount()
-  })
-
-  test('una pregunta que responde al instante no dibuja espera', async ($, on) => {
-    const { reloj } = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    reloj.t += 5_000
-    await preguntarPlan($)
-    reloj.t += 10_000
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')
-
-    expect((await textosDe(ui)).some(t => t.includes('espera'))).toBe(false)
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Ejecución · 15 s')
-    await ui.unmount()
-  })
-
-  test('Escape con la pregunta abierta: Terminado · interrumpido; la vuelta tardía con error llega intacta y no cambia nada', async ($, on) => {
-    const { detener, fallan, reloj } = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-    reloj.t += 5_000
-    const responder = detener('AskUserQuestion')
-    fallan.add('AskUserQuestion')
-    const pregunta = preguntarPlan($).then(
-      () => null,
-      (err: unknown) => err,
-    )
-    await esperar()
-    reloj.t += 60_000
-    await $.turn.complete(respuesta('', { reason: 'aborted' }))
-
-    const linea = '/impl · Terminado · interrumpido · 5 s'
-    expect((await desdeResumen(ui, 1))[0]).toBe(linea)
-
-    // La pregunta vuelve tarde, con error: el error llega intacto y el flujo no cambia.
-    reloj.t += 30_000
-    responder()
-    const error = await pregunta
-    expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).not.toMatch(/panel/i)
-    expect((await desdeResumen(ui, 1))[0]).toBe(linea)
-    await ui.unmount()
-  })
-
-  test('tres exploradores en paralelo: el paso sigue en Exploración hasta que vuelve el último, en cualquier orden', async ($, on) => {
-    const motor = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const abrirA = motor.detener('A')
-    const abrirB = motor.detener('B')
-    const abrirC = motor.detener('C')
-    const a = agente($, 'explorador', 'A')
-    const b = agente($, 'explorador', 'B')
-    const c = agente($, 'explorador', 'C')
-    await esperar()
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-
-    abrirB()
-    await b
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-
-    abrirA()
-    await a
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-
-    abrirC()
-    await c
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Plan · 0 s'])
-    await ui.unmount()
-  })
-
-  test('si uno de varios exploradores falla, su error llega intacto y al volver el último el paso pasa a Plan', async ($, on) => {
-    const motor = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const abrirA = motor.detener('A')
-    const abrirB = motor.detener('B')
-    motor.fallan.add('B')
-    const a = agente($, 'explorador', 'A')
-    const b = agente($, 'explorador', 'B').then(
-      () => null,
-      (err: unknown) => err,
-    )
-    await esperar()
-
-    abrirA()
-    await a
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-
-    // B es el último en volver y vuelve con error: cuenta como vuelto y el paso avanza.
-    abrirB()
-    const error = await b
-    expect(error).toBeInstanceOf(Error)
-    expect((error as Error).message).not.toMatch(/panel/i)
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Plan · 0 s'])
-    await ui.unmount()
-  })
-
-  test('si fallan todos los exploradores en paralelo, el paso queda en Exploración', async ($, on) => {
-    const motor = preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const abrirA = motor.detener('A')
-    const abrirB = motor.detener('B')
-    motor.fallan.add('A')
-    motor.fallan.add('B')
-    const falla = (p: Promise<unknown>) =>
-      p.then(
-        () => null,
-        (err: unknown) => err,
-      )
-    const a = falla(agente($, 'explorador', 'A'))
-    const b = falla(agente($, 'explorador', 'B'))
-    await esperar()
-
-    abrirA()
-    abrirB()
-    expect(await a).toBeInstanceOf(Error)
-    expect(await b).toBeInstanceOf(Error)
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-    await ui.unmount()
-  })
-
-  test('turn.complete de un subagente no termina el flujo; uno abortado muestra Terminado · interrumpido', async ($, on) => {
-    preparar(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO', { agentId: 'agente-1' }))
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Preflight · 0 s')
-
-    await $.turn.complete(respuesta('', { reason: 'aborted' }))
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Terminado · interrumpido · 0 s')
-    await ui.unmount()
-  })
-
-  test('fuera de un flujo, estado.mjs y los agentes no crean ninguno; otra skill tampoco', async ($, on) => {
-    preparar(on)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-    await agente($, 'explorador')
-    await $.skill.prompt({ skill: 'simplify', text: '' })
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-
-    expect(await ui.find({ type: 'Box', key: 'flujo-resumen' })).toBeUndefined()
-    await ui.unmount()
-  })
-
-  test('session.end borra el flujo', async ($, on) => {
-    preparar(on)
-    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    expect((await desdeResumen(ui, 1))[0]).toBe('/impl · Preflight · 0 s')
-
-    await $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
-    expect(await ui.find({ type: 'Box', key: 'flujo-resumen' })).toBeUndefined()
     await ui.unmount()
   })
 
@@ -5495,7 +2981,7 @@ describe('flujo en el panel', () => {
    * Anota como subagentes (agent.spawn con el mismo `tool_use_id` de su llamada retenida y un `agentId`
    * `agente-<descripción>`) los agentes lanzados antes con `agente($, tipo, descripción)`.
    */
-  async function anotarLanzados($: Engine, motor: Pick<ReturnType<typeof motorFlujo>, 'agentIds' | 'idsDeLlamada'>, descripciones: string[], tipo: string) {
+  async function anotarLanzados($: Engine, motor: Pick<ReturnType<typeof motorHerramientas>, 'agentIds' | 'idsDeLlamada'>, descripciones: string[], tipo: string) {
     for (const d of descripciones) {
       motor.agentIds.set(d, `agente-${d}`)
       await $.agent.spawn({ tool_use_id: motor.idsDeLlamada.get(d) ?? `tu-${d}`, prompt: 'prueba', description: d, subagentType: tipo })
@@ -5511,8 +2997,8 @@ describe('flujo en el panel', () => {
   }
 
   /**
-   * Un flujo en Exploración con tres exploradores en vuelo (A, B y C retenidos) y una petición completa
-   * del modelo de un subagente, que crea la fila de «Esta sesión».
+   * Tres exploradores en vuelo (A, B y C retenidos) y una petición completa del modelo de un subagente,
+   * que crea la fila de «Esta sesión».
    */
   async function explorando($: Engine, on: On) {
     // Con `mock.clock` (hora fija): el `clock.every` de `preparar` deja el panel sin responder tras un session.start con llamadas retenidas.
@@ -5521,7 +3007,7 @@ describe('flujo en el panel', () => {
     motorUsa(on)
     on('session.id', () => ({ value: 's1' }))
     motorStore(on)
-    const motor = motorFlujo(on)
+    const motor = motorHerramientas(on)
     const modelo = motorControlado(on, HAIKU)
     on('session.model', () => ({ value: 'claude-opus-5-5' }))
     on('settings.read', () => ({ value: {} }))
@@ -5530,8 +3016,6 @@ describe('flujo en el panel', () => {
     on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.measure(MEDIDA)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
 
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
     const abrir = { A: motor.detener('A'), B: motor.detener('B'), C: motor.detener('C') }
@@ -5637,8 +3121,8 @@ describe('flujo en el panel', () => {
   const SONNET = 'claude-sonnet-5-5'
 
   /**
-   * Un flujo en Preflight con el panel montado y el modelo respondiendo con el modelo que se le pide
-   * (la fila de un subagente sale del modelo de su petición).
+   * El panel montado y el modelo respondiendo con el modelo que se le pide (la fila de un subagente sale del
+   * modelo de su petición).
    */
   async function preparandoRevision($: Engine, on: On) {
     const motor = preparar(on)
@@ -5663,19 +3147,12 @@ describe('flujo en el panel', () => {
     on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.measure(MEDIDA)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
 
     return { motor, terminan, ui: await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' }) }
   }
 
-  /** Lleva el flujo a Verificación final (`estado --base` → ejecutor → revisor de la subtarea → `verificar`) y lanza tres revisores retenidos (R1, R2 y R3). */
+  /** Lanza tres revisores retenidos (R1, R2 y R3). */
   async function lanzandoRevisores($: Engine, motor: ReturnType<typeof preparar>) {
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base')
-    await agente($, 'ejecutor', 'E1')
-    await agente($, 'revisor', 'R0')
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/verificar.mjs')
-
     const abrir = { R1: motor.detener('R1'), R2: motor.detener('R2'), R3: motor.detener('R3') }
     const vuelos = { R1: agente($, 'revisor', 'R1'), R2: agente($, 'revisor', 'R2'), R3: agente($, 'revisor', 'R3') }
     await esperar()
@@ -5691,7 +3168,7 @@ describe('flujo en el panel', () => {
     await paso($, modelo, 'high', 'agente-R3')
   }
 
-  test('la fila de los revisores lleva « xN» por revisor en curso en la revisión integral y vuelve a x0', async ($, on) => {
+  test('la fila de los revisores lleva « xN» por revisor en curso y vuelve a x0', async ($, on) => {
     const { motor, ui, terminan } = await preparandoRevision($, on)
     const { abrir, vuelos } = await lanzandoRevisores($, motor)
 
@@ -5740,7 +3217,7 @@ describe('flujo en el panel', () => {
     await ui.unmount()
   })
 
-  test('en la revisión integral cada fila cuenta solo los agentes de su modelo·esfuerzo', async ($, on) => {
+  test('con revisores en curso cada fila cuenta solo los agentes de su modelo·esfuerzo', async ($, on) => {
     const { motor, ui, terminan } = await preparandoRevision($, on)
 
     // La exploración con Haiku anota su fila.
@@ -5821,77 +3298,11 @@ describe('flujo en el panel', () => {
     await ui.unmount()
   })
 
-  test('un flujo nuevo no cambia la cuenta: los lanzados sin modelo no suman hasta su primera respuesta', async ($, on) => {
-    const { ui, motor, modelo, abrir, vuelos } = await explorando($, on)
-    modelo.pidenHerramienta.add('agente-D')
-    expect((await cuadradosDe(ui, FILA_EXPLORADOR)).x).toBe(' x3')
-
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-    const abrirD = motor.detener('D')
-    const abrirE = motor.detener('E')
-    const d = agente($, 'explorador', 'D')
-    const e = agente($, 'explorador', 'E')
-    await esperar()
-    await anotarLanzados($, motor, ['D', 'E'], 'explorador')
-    expect((await cuadradosDe(ui, FILA_EXPLORADOR)).x).toBe(' x3')
-
-    await paso($, HAIKU, 'high', 'agente-D')
-    expect((await cuadradosDe(ui, FILA_EXPLORADOR)).x).toBe(' x4')
-
-    abrirD()
-    abrirE()
-    abrir.A()
-    abrir.B()
-    abrir.C()
-    await Promise.all([d, e, ...Object.values(vuelos)])
-    await ui.unmount()
-  })
-
-  test('skill.prompt de /impl con RELEVO abre flujo nuevo y no toca los agentes en curso', async ($, on) => {
-    const { ui, abrir, vuelos } = await explorando($, on)
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Exploración · 0 s'])
-    expect((await cuadradosDe(ui, FILA_EXPLORADOR)).x).toBe(' x3')
-
-    // Ya no hay relevo: una marca RELEVO es un pedido más y el flujo empieza de nuevo; los agentes siguen en curso.
-    await $.skill.prompt({ skill: 'impl', text: '**Pedido:** RELEVO · inicio\nPEDIDO: x' })
-
-    const [resumen] = await desdeResumen(ui, 1)
-    expect(resumen).toBe('/impl · Preflight · 0 s')
-    expect((await cuadradosDe(ui, FILA_EXPLORADOR)).x).toBe(' x3')
-
-    abrir.A()
-    abrir.B()
-    abrir.C()
-    await Promise.all(Object.values(vuelos))
-    await ui.unmount()
-  })
-
-  test('un /impl normal con RELEVO solo en las instrucciones reinicia el flujo y no muestra el modo', async ($, on) => {
-    const { reloj } = preparar(on)
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-    await $.skill.prompt({ skill: 'impl', text: '**Pedido:** algo' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
-    reloj.t += 5_000
-    await agente($, 'planificador')
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Plan · 5 s'])
-
-    reloj.t += 10_000
-    await $.skill.prompt({
-      skill: 'impl',
-      text: '**Pedido:** arreglar el panel\n\n- Si el pedido empieza con `RELEVO · vuelta`, sigue en el paso 3',
-    })
-
-    expect(await desdeResumen(ui, 1)).toEqual(['/impl · Preflight · 0 s'])
-    await ui.unmount()
-  })
-
-  test('si el flujo termina con exploradores en vuelo, la fila sigue contándolos', async ($, on) => {
+  test('si el turno del hilo principal termina con exploradores en vuelo, la fila sigue contándolos', async ($, on) => {
     const { ui, abrir, vuelos } = await explorando($, on)
     expect((await cuadradosDe(ui, FILA_EXPLORADOR)).x).toBe(' x3')
 
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
+    await $.turn.complete(respuesta('listo'))
     expect((await cuadradosDe(ui, FILA_EXPLORADOR)).x).toBe(' x3')
 
     abrir.A()
@@ -5928,8 +3339,6 @@ describe('flujo en el panel', () => {
     on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.measure(MEDIDA)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await bash($, 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs')
 
     const ui = await $.ui.mount({ ...pane, surface: 'terminal' })
     const abrir = { A: motor.detener('A'), B: motor.detener('B'), C: motor.detener('C') }
@@ -6015,10 +3424,10 @@ describe('flujo en el panel', () => {
     expect(haiku).toHaveLength(1)
     expect(haiku[0]?.cuadrados).toBe(1)
     expect(haiku[0]?.x).toBe(' x3')
-    // El hilo principal responde con el flujo en curso: su tramo es `cyan_FOR_SUBAGENTS_ONLY` (el del orquestador), antes que el de subagentes.
-    expect(haiku[0]?.barra).toBe('cyan_FOR_SUBAGENTS_ONLY')
+    // El tramo del hilo principal (`claude`) va antes que el de subagentes.
+    expect(haiku[0]?.barra).toBe('claude')
     expect(filas.some(f => f.etiqueta.includes('sub'))).toBe(false)
-    expect(filas.find(f => f.etiqueta.startsWith('Sonnet'))?.barra).toBe('cyan_FOR_SUBAGENTS_ONLY')
+    expect(filas.find(f => f.etiqueta.startsWith('Sonnet'))?.barra).toBe('claude')
 
     abrir.A()
     abrir.B()
@@ -6046,490 +3455,26 @@ describe('flujo en el panel', () => {
   })
 })
 
-describe('historial', () => {
-  const T = new Date(2026, 9, 18, 9, 30).toISOString()
-  const v2 = (extra: Record<string, unknown> = {}) => ({
-    v: 2,
-    t: T,
-    raiz: 'D:\\GitHub-Personal\\claude-config',
-    resultado: 'COMPLETO',
-    clasificacion: 'CRÍTICO (#1, #5) porque toca rutas',
-    costo: { usd: 0.98, veredictos: { final: ['APROBADO'] } },
-    tiempos: { activo: 720 },
-    subtareas: [{ n: 1, estado: 'HECHO' }, { n: 2, estado: 'HECHO' }],
-    ...extra,
-  })
-
-  test('lee v1 y v2, salta líneas rotas y filas defecto, y deja las 5 últimas con la más reciente primero', () => {
-    const v1 = { v: 1, t: T, raiz: '/home/x/proyecto', clasificacion: 'sin criterios', costo: { usd: 1.5, minutos: 20 }, subtareas: 3 }
-    const texto = [
-      JSON.stringify(v1),
-      '{ roto',
-      '',
-      JSON.stringify({ v: 2, tipo: 'defecto', flujo: T, texto: 'x', t: T }),
-      ...[1, 2, 3, 4, 5].map(n => JSON.stringify(v2({ raiz: `/r/repo${n}` }))),
-    ].join('\n')
-    const filas = leerHistorial(texto)
-
-    expect(filas.map(f => f.repo)).toEqual(['repo5', 'repo4', 'repo3', 'repo2', 'repo1'])
-    expect(leerHistorial(texto, 6).map(f => f.repo).at(-1)).toBe('proyecto')
-    // Las filas viejas traen `costo.usd`: se leen igual y el dinero no pasa a la fila.
-    expect(filaDeRegistro(v1)).toEqual({ t: T, repo: 'proyecto', minutos: 20, revision: '·', clasificacion: 'sin criterios', subtareas: 3, aviso: false })
-    expect(filaDeRegistro(v2())).toEqual({ t: T, repo: 'claude-config', minutos: 12, revision: '✓', clasificacion: 'CRÍTICO (#1, #5)', subtareas: 2, aviso: false })
-    // `sesiones` es opcional: con una sola (o sin el campo, las filas viejas) no se anota; con más, sí.
-    expect(filaDeRegistro({ ...v2(), sesiones: 1 })).toEqual(filaDeRegistro(v2()))
-    expect(filaDeRegistro({ ...v2(), sesiones: 2, tiempos: { activo: 720, espera: 0, corte: 3600 } })?.sesiones).toBe(2)
-    expect(filaDeRegistro(null)).toBeNull()
-    expect(filaDeRegistro({ t: 5 })).toBeNull()
-    expect(filaDeRegistro({ v: 2, tipo: 'defecto', t: T })).toBeNull()
-    expect(filaDeRegistro({ t: T })?.repo).toBe('?')
-    expect(leerHistorial('')).toEqual([])
-  })
-
-  test('glifos de revisión, ⚠ por BLOQUEADO y por CANCELADO, y minutos v2 en segundos', () => {
-    const rev = (r: Record<string, unknown>) => filaDeRegistro(v2(r))
-    expect(rev({})?.revision).toBe('✓')
-    expect(rev({ costo: { veredictos: { final: ['RECHAZADO', 'APROBADO'] } } })?.revision).toBe('↻')
-    expect(rev({ costo: { usd: 1 } })?.revision).toBe('·')
-    expect(rev({ resultado: 'DETENIDO:3' })?.revision).toBe('✗')
-    expect(rev({ resultado: 'CANCELADO', subtareas: undefined })).toMatchObject({ revision: '✗', aviso: true })
-    expect(rev({})?.aviso).toBe(false)
-    expect(rev({ subtareas: [{ n: 1, estado: 'HECHO' }, { n: 2, estado: 'BLOQUEADO' }] })?.aviso).toBe(true)
-    expect(rev({ tiempos: { activo: 90 } })?.minutos).toBe(1.5)
-    expect(filaDeRegistro({ v: 1, t: T, costo: { minutos: 7 } })?.minutos).toBe(7)
-    expect(rev({ tiempos: undefined })?.minutos).toBeUndefined()
-    expect(clasificacionCorta('sin criterios: nada')).toBe('sin criterios')
-    expect(clasificacionCorta('otra cosa que es bastante larga de verdad')).toBe('otra cosa que es bastante larg')
-  })
-
-  test('promedio y cifras', () => {
-    const base = { t: T, repo: 'r', revision: '✓' as const, clasificacion: 'x', aviso: false }
-    expect(promedioHistorial([{ ...base, minutos: 10 }, { ...base, minutos: 20 }, base])).toEqual({ minutos: 15 })
-    expect(promedioHistorial([base])).toEqual({})
-    expect(cifraMinutos(11.6)).toBe('12m')
-    expect(cifraMinutos()).toBe('—m')
-  })
-
-  test('lineaIdentidad: fecha, repo, marca del flujo, revisión y clasificación, y los recortes por ancho', () => {
-    const fila = { t: T, repo: 'QCC', minutos: 11, revision: '✓' as const, clasificacion: 'CRÍTICO (#1, #5)', subtareas: 3, aviso: true, tokens: 2_500_000, salida: 91_000 }
-    const larga = { ...fila, repo: 'mi-repositorio-largo' }
-    const largo = (s: string) => Array.from(s).length
-
-    // Ancho de sobra: fecha, repo, marca, revisión y la clasificación entera.
-    expect(lineaIdentidad(fila, 80)).toBe('18/10 09:30 QCC n ✓ CRÍTICO (#1, #5)')
-    expect(lineaIdentidad({ ...fila, t: 'nada' }, 80).startsWith('??/?? ??:?? ')).toBe(true)
-    expect(lineaIdentidad({ ...fila, clasificacion: '' }, 80)).toBe('18/10 09:30 QCC n ✓')
-    // La clasificación entra entera o no entra.
-    expect(lineaIdentidad(fila, 30)).toBe('18/10 09:30 QCC n ✓')
-    // El repo largo se acorta con «…» antes de perder la fecha; sin sitio para 2 caracteres más «…», se quita el repo.
-    expect(lineaIdentidad(larga, 49)).toBe('18/10 09:30 mi-repositorio-largo n ✓')
-    expect(lineaIdentidad(larga, 30)).toBe('18/10 09:30 mi-repositori… n ✓')
-    expect(lineaIdentidad(larga, 18)).toBe('18/10 09:30 n ✓')
-    // Sin sitio para la fecha, queda el repo (entero o acortado).
-    expect(lineaIdentidad(fila, 14)).toBe('QCC n ✓')
-    expect(lineaIdentidad(larga, 14)).toBe('mi-reposi… n ✓')
-    // Ni la marca con el glifo cabe: se pierde el repo y, si ni así cabe, la marca se corta.
-    expect(lineaIdentidad(fila, 4)).toBe('n ✓')
-    expect(lineaIdentidad(fila, 2)).toBe('n')
-    expect(lineaIdentidad(fila, 0)).toBe('')
-
-    for (const ancho of [80, 60, 49, 40, 32, 28, 20, 10, 1, 0]) for (const f of [fila, larga]) expect(largo(lineaIdentidad(f, ancho))).toBeLessThanOrEqual(ancho)
-  })
-
-  test('lineaCifras: minutos, tokens y salida, y 5h, +mas −menos y ×subtareas mientras quepan', () => {
-    const fila = { t: T, repo: 'QCC', minutos: 11, revision: '✓' as const, clasificacion: 'x', aviso: false, tokens: 2_500_000, salida: 91_000 }
-    const largo = (s: string) => Array.from(s).length
-
-    expect(lineaCifras(fila, 80)).toBe('11m · 2,5M tok · sal 91k')
-    expect(lineaCifras({ ...fila, mas: 123, menos: 63, subtareas: 3 }, 80)).toBe('11m · 2,5M tok · sal 91k · +123 −63 · ×3')
-    expect(lineaCifras({ ...fila, mas: 123 }, 80)).toBe('11m · 2,5M tok · sal 91k · +123 −0')
-    // El % de la ventana de 5 h que gastó va primero en la cola.
-    expect(lineaCifras({ ...fila, cincoHoras: 7, subtareas: 3 }, 80)).toBe('11m · 2,5M tok · sal 91k · 5h +7% · ×3')
-    expect(lineaCifras({ ...fila, cincoHoras: 7.5 }, 80)).toBe('11m · 2,5M tok · sal 91k · 5h +7,5%')
-    // Un flujo reanudado dice cuántas sesiones sumó.
-    expect(lineaCifras({ ...fila, subtareas: 3, sesiones: 2 }, 80)).toBe('11m · 2,5M tok · sal 91k · ×3 · 2 sesiones')
-    // Cada parte entra solo si cabe: a 34 `×3` entra aunque `+123 −63` ya no.
-    expect(lineaCifras({ ...fila, mas: 123, menos: 63, subtareas: 3 }, 34)).toBe('11m · 2,5M tok · sal 91k · ×3')
-    // Un dato sin valor se muestra `—`; el 0 es un dato.
-    expect(lineaCifras({ ...fila, minutos: undefined, tokens: undefined, salida: undefined }, 80)).toBe('—m · — tok · sal —')
-    expect(lineaCifras({ ...fila, tokens: 0, salida: 0 }, 80)).toBe('11m · 0 tok · sal 0')
-    // Justo a 24 caben las cifras con « · »; a 23 van con un espacio y entonces cabe también `×3`; a 15 se cortan.
-    expect(lineaCifras(fila, 24)).toBe('11m · 2,5M tok · sal 91k')
-    expect(lineaCifras({ ...fila, subtareas: 3 }, 23)).toBe('11m 2,5M tok sal 91k ×3')
-    expect(lineaCifras(fila, 15)).toBe('11m 2,5M tok sa')
-    expect(lineaCifras(fila, 0)).toBe('')
-    // Cifras grandes.
-    expect(lineaCifras({ ...fila, minutos: 125, tokens: 12_000_000, salida: 480_000 }, 40)).toBe('125m · 12M tok · sal 480k')
-
-    for (const ancho of [80, 60, 49, 40, 32, 28, 20, 10, 1, 0]) expect(largo(lineaCifras({ ...fila, cincoHoras: 12.5, mas: 123, menos: 63, subtareas: 3 }, ancho))).toBeLessThanOrEqual(ancho)
-  })
-
-  test('filaDeRegistro: titulo y espera de una fila v2, y sus dos líneas sin espera', () => {
-    const f = filaDeRegistro(
-      v2({
-        titulo: '  Historial detallado ',
-        pedido: 'otro texto',
-        costo: { usd: 0.9, roles: { orquestador: { usd: 0.3 } }, veredictos: { final: ['APROBADO'] } },
-        tiempos: { activo: 720, espera: 150 },
-        subtareas: [{ n: 1, estado: 'HECHO', mas: 10, menos: 2 }, { n: 2, estado: 'HECHO', mas: 5 }, { n: 3, estado: 'HECHO' }],
-      }),
-    )
-
-    expect(f).toMatchObject({ titulo: 'Historial detallado', espera: 2.5, mas: 15, menos: 2, subtareas: 3 })
-    // Ni dólares ni roles: las filas viejas los traen y se ignoran.
-    expect(f).not.toHaveProperty('usd')
-    expect(f).not.toHaveProperty('roles')
-    // La espera se lee y se guarda, pero no se dibuja: el título va en su línea y los cambios, en la de cifras.
-    expect(lineasHistorial(f!, 80)[1]).toBe('Historial detallado')
-    expect(lineasHistorial(f!, 80)[2]).toContain('+15 −2 · ×3')
-    expect(lineasHistorial(f!, 80).join('\n')).not.toMatch(/ejec|orq|plan|espera|\$/)
-
-    const sinTitulo = filaDeRegistro(v2({ pedido: '\n  Primera línea del pedido  \nsegunda' }))
-    expect(sinTitulo?.titulo).toBe('Primera línea del pedido')
-    expect(filaDeRegistro(v2({ titulo: '', pedido: 'x'.repeat(200) }))?.titulo).toBe(`${'x'.repeat(119)}…`)
-    expect(filaDeRegistro(v2({ titulo: '', pedido: '  \n ' }))?.titulo).toBeUndefined()
-    expect(filaDeRegistro(v2({ tiempos: { activo: 720, espera: 0 } }))?.espera).toBeUndefined()
-    expect(lineasHistorial({ ...f!, espera: undefined, mas: undefined, menos: 4 }, 80)[2]).toContain('+0 −4 · ×3')
-  })
-
-  test('filaDeRegistro: el % de 5 h sale de limites.five_hour.gasto solo si está completo', () => {
-    expect(filaDeRegistro({ v: 1, t: T })).toEqual({ t: T, repo: '?', revision: '·', clasificacion: '', aviso: false })
-    expect(filaDeRegistro(v2({ limites: { five_hour: { gasto: 7 }, seven_day: { gasto: 1 } } }))?.cincoHoras).toBe(7)
-    // Sin dato, con reinicio, incompleto o roto: no se muestra (nunca un 0 inventado).
-    for (const limites of [undefined, 'x', {}, { five_hour: { gasto: null, motivo: 'sin dato' } }, { five_hour: { gasto: null, motivo: 'reinicio' } }, { five_hour: { gasto: 7, incompleto: true } }, { five_hour: { gasto: '7' } }]) {
-      expect(filaDeRegistro(v2({ limites }))).not.toHaveProperty('cincoHoras')
-    }
-  })
-
-  test('snapshotLimites y rutaLimites: el archivo que lee /impl-d, en la carpeta de la cuenta', () => {
-    const t = Date.parse('2026-11-10T12:00:00.000Z')
-    expect(snapshotLimites(MEDIDA.rateLimits, t)).toEqual({
-      t: '2026-11-10T12:00:00.000Z',
-      seven_day: { pct: 61, resetsAt: '2026-10-11T12:00:00Z' },
-      five_hour: { pct: 23, resetsAt: '2026-10-09T17:10:00Z' },
-    })
-    // Cada ventana por separado; el límite de gasto no va; sin ninguna, null (nunca ceros).
-    expect(snapshotLimites([{ kind: 'five_hour', percentUsed: 7.5 }, { kind: 'spend_limit', percentUsed: 120 }], t)).toEqual({ t: '2026-11-10T12:00:00.000Z', five_hour: { pct: 7.5, resetsAt: undefined } })
-    expect(snapshotLimites([], t)).toBeNull()
-    expect(snapshotLimites([{ kind: 'spend_limit', percentUsed: 3 }], t)).toBeNull()
-    expect(rutaLimites('C:\\Users\\x', 'C:\\Users\\x\\.claude-cuenta1\\')).toBe('C:\\Users\\x\\.claude-cuenta1\\qcc-limites.json')
-    expect(rutaLimites('C:\\Users\\x')).toBe('C:\\Users\\x\\.claude\\qcc-limites.json')
-    expect(rutaLimites('/home/x/', '')).toBe('/home/x/.claude/qcc-limites.json')
-    expect(rutaLimites('', '/cfg/b')).toBe('/cfg/b/qcc-limites.json')
-    expect(rutaLimites('  ')).toBeNull()
-  })
-
-  test('lineasHistorial: la marca va en la línea de identidad, y el título y las cifras en líneas propias', () => {
-    const f = filaDeRegistro(
-      v2({
-        raiz: 'D:\\GitHub-Personal\\QCC',
-        titulo: 'Mejoras del panel',
-        clasificacion: 'grande',
-        costo: { usd: 4.98, veredictos: { final: ['APROBADO'] } },
-        tiempos: { activo: 2172 },
-        uso: { tokens: { entrada: 64, leidos: 2_400_000, escritos: 0, salida: 91_000 } },
-        subtareas: [{ n: 1, estado: 'HECHO', mas: 846, menos: 56 }],
-      }),
-    )!
-
-    expect(lineasHistorial(f, 100)).toEqual([
-      '18/10 09:30 QCC n ✓ grande',
-      'Mejoras del panel',
-      '36m · 2,5M tok · sal 91k · +846 −56 · ×1',
-    ])
-    // Sin título, `sin título`.
-    expect(lineasHistorial({ ...f, mas: undefined, menos: undefined, subtareas: undefined, titulo: undefined, clasificacion: '' }, 80)).toEqual([
-      '18/10 09:30 QCC n ✓',
-      'sin título',
-      '36m · 2,5M tok · sal 91k',
-    ])
-  })
-
-  test('unirHistorial: mezcla las listas por fecha, la más reciente primero, y corta a `cuantos`', () => {
-    const base = { repo: 'r', revision: '✓' as const, clasificacion: 'x', aviso: false }
-    const a = [{ ...base, t: '2026-10-20T10:00:00.000Z' }, { ...base, t: '2026-10-18T10:00:00.000Z' }]
-    const b = [{ ...base, t: '2026-10-19T10:00:00.000Z' }, { ...base, t: 'rota' }]
-
-    expect(unirHistorial([a, b], 10).map(f => f.t)).toEqual(['2026-10-20T10:00:00.000Z', '2026-10-19T10:00:00.000Z', '2026-10-18T10:00:00.000Z', 'rota'])
-    expect(unirHistorial([a, b], 2).map(f => f.t)).toEqual(['2026-10-20T10:00:00.000Z', '2026-10-19T10:00:00.000Z'])
-    expect(unirHistorial([], 3)).toEqual([])
-    expect(unirHistorial([a], 0)).toEqual([])
-  })
-
-  test('leerHistorial salta las líneas rotas y vacías', () => {
-    const texto = [JSON.stringify(v2()), '{ roto', '', JSON.stringify(v2({ raiz: 'D:\\x\\otro' }))].join('\n')
-
-    expect(leerHistorial(texto, 5).map(f => f.repo)).toEqual(['otro', 'claude-config'])
-  })
-
-  test('tokens por fila: el flujo los anota en uso.tokens', () => {
-    const tok = (salida: number) => ({ entrada: 1, leidos: 100, escritos: 10, salida })
-    expect(filaDeRegistro(v2({ uso: { tokens: tok(5) } }))).toMatchObject({ tokens: 116, salida: 5 })
-    expect(filaDeRegistro(v2())).not.toHaveProperty('tokens')
-    expect(filaDeRegistro(v2())).not.toHaveProperty('salida')
-    expect(filaDeRegistro(v2({ uso: { tokens: 'x' } }))).not.toHaveProperty('tokens')
-    // Un solo campo de tokens que sea número basta para el total; la salida falta si ese campo no está.
-    expect(filaDeRegistro(v2({ uso: { tokens: { entrada: 7 } } }))).toMatchObject({ tokens: 7 })
-    expect(filaDeRegistro(v2({ uso: { tokens: { entrada: 7 } } }))).not.toHaveProperty('salida')
-  })
-
-  test('filaDeRegistro: una fila v1 no trae campos nuevos', () => {
-    const v1 = { v: 1, t: T, raiz: '/home/x/proyecto', clasificacion: 'sin criterios', costo: { usd: 1.5, minutos: 20, roles: { ejecutor: { usd: 1 } } }, tiempos: { espera: 600 }, subtareas: 3 }
-
-    expect(filaDeRegistro({ ...v1, costo: { usd: 1.5, minutos: 20 }, tiempos: undefined })).toEqual({ t: T, repo: 'proyecto', minutos: 20, revision: '·', clasificacion: 'sin criterios', subtareas: 3, aviso: false })
-    expect(filaDeRegistro(v1)).not.toHaveProperty('espera')
-    expect(filaDeRegistro(v2())).not.toHaveProperty('titulo')
-    expect(filaDeRegistro(v2())).not.toHaveProperty('roles')
-    expect(filaDeRegistro(v2())).not.toHaveProperty('mas')
-    expect(filaDeRegistro(v2())).not.toHaveProperty('menos')
-  })
-
-  test('lineasHistorial: el título en hasta 2 líneas, ninguna más larga que el ancho, a 49, 40 y 32', () => {
-    const base = { t: T, repo: 'mi-repo', minutos: 12, revision: '✓' as const, clasificacion: 'sin criterios', aviso: false }
-    const rica = {
-      ...base,
-      titulo: 'Un título bastante largo con ñandú y 🙂 emojis para forzar recorte',
-      espera: 4,
-      mas: 120,
-      menos: 30,
-    }
-    const largo = (s: string) => Array.from(s).length
-
-    // Sin título, `sin título`; con título corto, una sola línea de título entre la identidad y las cifras.
-    expect(lineasHistorial(base, 49)).toEqual(['18/10 09:30 mi-repo n ✓ sin criterios', 'sin título', '12m · — tok · sal —'])
-    expect(lineasHistorial({ ...base, titulo: 'solo título' }, 49)[1]).toBe('solo título')
-    expect(lineasHistorial({ ...base, titulo: 'solo título', mas: 3, subtareas: 2 }, 80)[2]).toBe('12m · — tok · sal — · +3 −0 · ×2')
-    // Cada parte de las cifras entra solo si cabe: a 26 columnas `×2` entra aunque `+3 −0` ya no.
-    expect(lineasHistorial({ ...base, titulo: 'solo título', mas: 3, subtareas: 2 }, 31)[2]).toBe('12m · — tok · sal — · +3 −0')
-    expect(lineasHistorial({ ...base, titulo: 'solo título', mas: 3, subtareas: 2 }, 26)[2]).toBe('12m · — tok · sal — · ×2')
-    // El aviso abre la línea del título.
-    expect(lineasHistorial({ ...base, titulo: 'solo título', aviso: true }, 49)[1]).toBe('⚠ solo título')
-    // La espera no se dibuja.
-    expect(lineasHistorial({ ...base, espera: 2 }, 49)).toEqual(lineasHistorial(base, 49))
-    expect(lineasHistorial(rica, 80)).toEqual([
-      '18/10 09:30 mi-repo n ✓ sin criterios',
-      'Un título bastante largo con ñandú y 🙂 emojis para forzar recorte',
-      '12m · — tok · sal — · +120 −30',
-    ])
-    // Un título que no cabe pasa a una segunda línea, cortando entre palabras, y solo la segunda se corta con «…».
-    expect(lineasHistorial(rica, 49)[1]).toBe('Un título bastante largo con ñandú y 🙂 emojis')
-    expect(lineasHistorial(rica, 49)[2]).toBe('para forzar recorte')
-    expect(lineasHistorial(rica, 32)[1]).toBe('Un título bastante largo con')
-    expect(lineasHistorial(rica, 32)[2]).toBe('ñandú y 🙂 emojis para forzar re…')
-    // Una palabra más larga que el ancho se parte en el ancho; los saltos de línea del título cuentan como espacios.
-    expect(lineasHistorial({ ...base, titulo: 'x'.repeat(50) }, 20).slice(1, 3)).toEqual(['x'.repeat(20), `${'x'.repeat(19)}…`])
-    expect(lineasHistorial({ ...base, titulo: 'uno\ndos' }, 49)[1]).toBe('uno dos')
-
-    for (const ancho of [49, 40, 32]) {
-      const ls = lineasHistorial(rica, ancho)
-      expect(ls.length).toBeGreaterThanOrEqual(3)
-      expect(ls.length).toBeLessThanOrEqual(4)
-    }
-
-    for (const ancho of [80, 60, 49, 40, 32, 20, 10, 1, 0]) for (const l of lineasHistorial(rica, ancho)) expect(largo(l)).toBeLessThanOrEqual(Math.max(ancho, 0))
-  })
-
-  test('rutaHistorial con Windows y con POSIX', () => {
-    expect(rutaHistorial('C:\\Users\\x')).toBe('C:\\Users\\x\\.claude\\flujos\\registros\\flujos.jsonl')
-    expect(rutaHistorial('/home/x/')).toBe('/home/x/.claude/flujos/registros/flujos.jsonl')
-    expect(rutaHistorial('  ')).toBeNull()
-    expect(rutaHistorial('')).toBeNull()
-  })
-})
-
-describe('historial en el panel', () => {
-  const T = new Date(2026, 9, 18, 9, 30).toISOString()
-  const fila = (n: number) =>
-    JSON.stringify({
-      v: 2,
-      t: T,
-      raiz: `D:\\GitHub-Personal\\repo${n}`,
-      resultado: 'COMPLETO',
-      clasificacion: 'CRÍTICO (#1, #5) porque toca rutas',
-      costo: { usd: 0.98, veredictos: { final: ['APROBADO'] } },
-      tiempos: { activo: 720 },
-      subtareas: [{ n: 1, estado: 'HECHO' }],
-    })
-  /** Seis flujos en el archivo: el panel los muestra todos (hasta 10), el más reciente primero. */
-  const SEIS = [1, 2, 3, 4, 5, 6].map(fila).join('\n')
-  /** Un flujo con título, roles, espera y líneas: tres líneas en el panel. */
-  const FLUJO_COMPLETO = JSON.stringify({
-    v: 2,
-    t: T,
-    raiz: 'D:\\GitHub-Personal\\repoA',
-    resultado: 'COMPLETO',
-    titulo: 'Historial como pestaña con un título bastante largo para cualquier ancho',
-    clasificacion: 'CRÍTICO (#6)',
-    costo: { usd: 2, roles: { orquestador: { usd: 1.25 }, ejecutor: { usd: 0.5 } }, veredictos: { final: ['APROBADO'] } },
-    tiempos: { activo: 600, espera: 120 },
-    subtareas: [{ n: 1, estado: 'HECHO', mas: 30, menos: 4 }],
-  })
-  /** La línea de identidad de un flujo: fecha y repo si caben, la marca (`n`) y su revisión; ni el `promedio`, ni el título, ni las cifras la cumplen. */
-  const ES_FILA = /^(\d\d\/\d\d \d\d:\d\d )?(\S+ )?n [✓↻✗·]/
-  const respuesta = (answer: string) => ({ reason: 'answer' as const, answer, durationMs: 10, isAborted: false, turnId: 't' })
-
-  /**
-   * El motor bajo el panel: `node` responde la carpeta personal y `fs.stat` / `fs.read` leen `archivo`, que el test cambia a mano.
-   * `llamadas` cuenta lo que pidió el panel.
-   */
-  function motorHistorial(on: On, inicial: Record<string, unknown> = {}) {
-    on('clock.now', () => ({ value: AHORA }))
-    on('clock.every', () => ({ value: undefined }))
-    on('clock.after', () => ({ value: undefined }))
+describe('límites', () => {
+  /** El motor bajo el panel: `node` responde la carpeta personal; `llamadas.node` cuenta cuántas veces se pidió. */
+  function motorLimites(on: On) {
+    mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
     on('session.id', () => ({ value: 's1' }))
-    on('skill.prompt', (_$, e) => ({ text: e.text }))
-    on('turn.complete', (_$, e) => ({ text: e.answer }))
-    const guardados = motorStore(on, inicial)
-    const archivo = { texto: SEIS, mtimeMs: 1_000, ilegible: false, home: 'C:\\Users\\x', nodeFalla: false, nodeEspera: null as Promise<void> | null }
-    const llamadas = { node: 0, stat: [] as string[], read: [] as string[] }
-    on('process.run', async () => {
+    motorStore(on)
+    const llamadas = { node: 0 }
+    on('process.run', () => {
       llamadas.node++
-      if (archivo.nodeEspera !== null) await archivo.nodeEspera
-      if (archivo.nodeFalla) return { deny: 'sin node' }
 
-      return { value: { exitCode: 0, stdout: `${archivo.home}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-    })
-    on('fs.stat', (_$, e) => {
-      llamadas.stat.push(e.path)
-
-      return { value: { kind: 'file' as const, size: archivo.texto.length, mtimeMs: archivo.mtimeMs, isLink: false } }
-    })
-    on('fs.read', (_$, e) => {
-      llamadas.read.push(e.path)
-
-      return archivo.ilegible ? { deny: 'ilegible' } : { value: archivo.texto }
+      return { value: { exitCode: 0, stdout: 'C:\\Users\\x\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     })
 
-    return { guardados, archivo, llamadas }
+    return { llamadas }
   }
-
-  const textosDe = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-  const filasDe = async (ui: Ui) => (await textosDe(ui)).filter(t => ES_FILA.test(t))
-  /** Abre la pestaña Historial y espera la lectura: sin la carpeta personal conocida, la pulsación no espera a `node -p`. */
-  async function abrirHistorial(ui: Ui) {
-    await ui.press({ key: 'pestana-historial' })
-    await esperar()
-  }
-  const AVISO_VACIO = 'sin flujos anotados todavía'
-
-  test('la primera pulsación no espera a `node -p`: la pestaña cambia y el historial llega después', async ($, on) => {
-    const { archivo, llamadas } = motorHistorial(on)
-    let soltar: () => void = () => undefined
-    archivo.nodeEspera = new Promise<void>(r => {
-      soltar = r
-    })
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await ui.press({ key: 'pestana-historial' })
-    // `node` sigue sin responder y la pulsación ya volvió: la pestaña Historial se ve, todavía sin filas.
-    expect(await textosDe(ui)).toContain('Historial')
-    expect(await textosDe(ui)).toContain(AVISO_VACIO)
-    expect(await filasDe(ui)).toHaveLength(0)
-
-    soltar()
-    await esperar()
-    expect(await filasDe(ui)).toHaveLength(6)
-    expect(await textosDe(ui)).not.toContain(AVISO_VACIO)
-    expect(llamadas.node).toBe(1)
-    await ui.unmount()
-  })
-
-  test('abrir la pestaña Historial dibuja el título, el promedio y las filas; `node` se pide una sola vez', async ($, on) => {
-    const { llamadas } = motorHistorial(on)
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await ui.find({ type: 'Box', key: 'historial' })).toBeUndefined()
-    await abrirHistorial(ui)
-
-    const textos = await textosDe(ui)
-    expect(textos).toContain('Historial')
-    expect(textos).toContain('promedio 12m · 6 flujos')
-    const filas = await filasDe(ui)
-    expect(filas).toHaveLength(6)
-    expect(filas[0]).toContain('repo6')
-    expect(filas[5]).toContain('repo1')
-    expect(llamadas.node).toBe(1)
-    expect(llamadas.stat).toEqual(['C:\\Users\\x\\.claude\\flujos\\registros\\flujos.jsonl'])
-    expect(llamadas.read).toEqual(['C:\\Users\\x\\.claude\\flujos\\registros\\flujos.jsonl'])
-    const boton = await ui.find({ type: 'Button', key: 'pestana-historial' })
-    expect(boton?.props.label).toBe('Hist.')
-    expect(boton?.props.hotkey).toBe('h')
-    // Ya no se pliega.
-    expect(await ui.find({ type: 'Button', key: 'historial-plegar' })).toBeUndefined()
-
-    // En Inicio no se dibuja.
-    await ui.press({ key: 'pestana-inicio' })
-    expect(await ui.find({ type: 'Box', key: 'historial' })).toBeUndefined()
-    expect(await filasDe(ui)).toEqual([])
-    await ui.unmount()
-  })
-
-  test('con el mismo mtimeMs no vuelve a leer; con otro sí; `node` sigue en una sola vez', async ($, on) => {
-    const { archivo, llamadas } = motorHistorial(on)
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    await abrirHistorial(ui)
-    expect(llamadas.stat).toHaveLength(2)
-    expect(llamadas.read).toHaveLength(1)
-
-    archivo.mtimeMs = 2_000
-    archivo.texto = [...[1, 2, 3, 4, 5, 6].map(fila), fila(7)].join('\n')
-    await abrirHistorial(ui)
-    expect(llamadas.read).toHaveLength(2)
-    expect((await filasDe(ui))[0]).toContain('repo7')
-    expect(llamadas.node).toBe(1)
-    await ui.unmount()
-  })
-
-  test('historial: una caché de cualquier versión anterior se vuelve a leer', async ($, on) => {
-    // Una caché de una versión anterior (sin `v`, `v: 3` sin los tokens de cada fila, `v: 4` con `totales`, `v: 5` con filas de otro registro
-    // o `v: 6` con dólares y sin el % de 5 h) no sirve aunque el mtimeMs coincida; sobrevive a /reload-plugins, así que solo vale la forma actual.
-    expect(historialVigente({ mtimeMs: 1_000 }, 1_000)).toBe(false)
-    for (const v of [0, 1, 2, 3, 4, 5, 6, 8, '7']) expect(historialVigente({ mtimeMs: 1_000, v } as never, 1_000)).toBe(false)
-    expect(historialVigente({ mtimeMs: 1_000, v: 7 }, 1_000)).toBe(true)
-    expect(historialVigente({ mtimeMs: 1_000, v: 7 }, 2_000)).toBe(false)
-    expect(historialVigente(null, 1_000)).toBe(false)
-    expect(historialVigente(undefined, 1_000)).toBe(false)
-
-    // En el panel, lo que se lee queda con `v: 7` (la forma vigente): con el mismo mtimeMs no se vuelve a leer.
-    const { llamadas } = motorHistorial(on)
-    await $.session.measure(MEDIDA)
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    await abrirHistorial(ui)
-    expect(llamadas.stat).toHaveLength(2)
-    expect(llamadas.read).toHaveLength(1)
-    await ui.unmount()
-  })
-
-  test('pestanaValida: solo las cuatro pestañas; cualquier otro valor (también el viejo `flujo`) da inicio', async () => {
-    for (const p of ['inicio', 'semana', 'historial', 'agentes'] as const) expect(pestanaValida(p)).toBe(p)
-    for (const x of ['flujo', 'otra', '', 'Flujo', 7, true, null, undefined, {}, ['flujo']]) expect(pestanaValida(x)).toBe('inicio')
-  })
-
-  test('si `fs.read` rechaza, el aviso sin filas se dibuja y el resto de la pestaña sigue', async ($, on) => {
-    const { archivo, llamadas } = motorHistorial(on)
-    archivo.ilegible = true
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    expect(llamadas.read).toHaveLength(1)
-    expect(await textosDe(ui)).toContain('Historial')
-    expect(await textosDe(ui)).toContain(AVISO_VACIO)
-    expect(await filasDe(ui)).toEqual([])
-    expect(await ui.find({ type: 'Button', key: 'pestana-inicio' })).toBeDefined()
-    await ui.unmount()
-  })
 
   test('cada medición escribe el snapshot de límites en la carpeta de la cuenta, sin repetirlo si no cambió', async ($, on) => {
-    const { llamadas } = motorHistorial(on)
+    const { llamadas } = motorLimites(on)
     const config = { valor: 'C:\\Users\\x\\.claude-cuenta2' as string | undefined }
     on('env.get', () => ({ value: config.valor }))
     const escritos: { path: string; text: string }[] = []
@@ -6565,802 +3510,22 @@ describe('historial en el panel', () => {
     expect(escritos).toHaveLength(2)
   })
 
-  test('Historial: identidad, título y cifras en líneas propias por flujo, y aviso sin filas', async ($, on) => {
-    const { archivo } = motorHistorial(on)
-    // Un archivo sin filas de flujo: título y aviso, sin promedio.
-    archivo.texto = '{ roto\n'
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    const vacio = await textosDe(ui)
-    expect(vacio).toContain('Historial')
-    expect(vacio).toContain(AVISO_VACIO)
-    expect(vacio.some(t => t.startsWith('promedio'))).toBe(false)
-
-    // Tres flujos: uno con título, roles y líneas, uno solo con título y uno sin título. Todos con 3 líneas.
-    const completo = JSON.stringify({
-      v: 2,
-      t: T,
-      raiz: 'D:\\GitHub-Personal\\repoA',
-      resultado: 'COMPLETO',
-      titulo: 'Historial como pestaña',
-      clasificacion: 'CRÍTICO (#6)',
-      costo: { usd: 2, roles: { orquestador: { usd: 1.25 }, ejecutor: { usd: 0.5 } }, veredictos: { final: ['APROBADO'] } },
-      tiempos: { activo: 600, espera: 120 },
-      subtareas: [{ n: 1, estado: 'HECHO', mas: 30, menos: 4 }],
+  test('snapshotLimites y rutaLimites: el archivo que lee /impl-d, en la carpeta de la cuenta', () => {
+    const t = Date.parse('2026-11-10T12:00:00.000Z')
+    expect(snapshotLimites(MEDIDA.rateLimits, t)).toEqual({
+      t: '2026-11-10T12:00:00.000Z',
+      seven_day: { pct: 61, resetsAt: '2026-10-11T12:00:00Z' },
+      five_hour: { pct: 23, resetsAt: '2026-10-09T17:10:00Z' },
     })
-    const conTitulo = JSON.stringify({ v: 2, t: T, raiz: 'D:\\GitHub-Personal\\repoB', resultado: 'COMPLETO', titulo: 'Solo título', costo: { usd: 1 } })
-    const simple = fila(3)
-    archivo.mtimeMs = 2_000
-    archivo.texto = [simple, conTitulo, completo].join('\n')
-    await abrirHistorial(ui)
-
-    const arbol = await ui.findAll({ type: 'Text' })
-    const textos = arbol.map(t => t.text ?? '')
-    expect(textos).toContain('promedio 11m · 3 flujos')
-    // El más reciente (la última línea del archivo) primero: su identidad, el título y las cifras (sin tokens: `—`) atenuados, sin roles ni espera.
-    const i = textos.findIndex(t => t.includes('repoA'))
-    expect(textos.slice(i, i + 3)).toEqual(['18/10 09:30 repoA n ✓ CRÍTICO (#6)', 'Historial como pestaña', '10m · — tok · sal — · +30 −4 · ×1'])
-    expect(arbol.slice(i, i + 3).map(t => t.props.dimColor === true)).toEqual([false, true, true])
-    // El segundo: solo el título.
-    const j = textos.findIndex(t => t.includes('repoB'))
-    expect(j).toBeGreaterThan(i + 2)
-    expect(textos.slice(j, j + 3)).toEqual(['18/10 09:30 repoB n ·', 'Solo título', '—m · — tok · sal —'])
-    expect(arbol[j]?.props.dimColor).not.toBe(true)
-    // El tercero: sin título; lo que le sigue ya no es suyo.
-    const k = textos.findIndex(t => t.includes('repo3'))
-    expect(k).toBeGreaterThan(j + 2)
-    expect(textos.slice(k, k + 3)).toEqual(['18/10 09:30 repo3 n ✓ CRÍTICO (#1, #5)', 'sin título', '12m · — tok · sal — · ×1'])
-    expect(textos.slice(k + 3).some(t => t.includes(' tok '))).toBe(false)
-    // Nada de roles, espera ni la etiqueta de flujo como tercera línea.
-    expect(textos.some(t => /\b(orq|ejec|espera)\b/.test(t) || t.startsWith('  normal'))).toBe(false)
-    // Entre flujos hay una línea en blanco (marginTop 1) y el primero no la lleva.
-    const cajas = (await ui.findAll({ type: 'Box' })).filter(b => (b.key ?? '').startsWith('historial-'))
-    expect(cajas.map(b => b.props.marginTop ?? 0)).toEqual([0, 1, 1])
-    await ui.unmount()
-  })
-
-  test('un archivo sin filas de flujo dibuja el aviso', async ($, on) => {
-    const { archivo } = motorHistorial(on)
-    archivo.texto = '{ roto\n'
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    expect(await textosDe(ui)).toContain(AVISO_VACIO)
-    expect(await filasDe(ui)).toEqual([])
-    await ui.unmount()
-  })
-
-  test('el historial muestra hasta 10 flujos', async ($, on) => {
-    const { archivo } = motorHistorial(on)
-    // Repos de nombre corto: con 49 columnas «repo12» se acortaría.
-    archivo.texto = Array.from({ length: 12 }, (_, i) => fila(i + 1).replace('\\\\repo', '\\\\r')).join('\n')
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    const filas = await filasDe(ui)
-    expect(filas).toHaveLength(10)
-    expect(filas[0]).toContain(' r12 ')
-    expect(filas[9]).toContain(' r3 ')
-    expect(await textosDe(ui)).toContain('promedio 12m · 10 flujos')
-    await ui.unmount()
-  })
-
-  test('si `node` falla no se vuelve a pedir y no se lee el archivo', async ($, on) => {
-    const { archivo, llamadas } = motorHistorial(on)
-    archivo.nodeFalla = true
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    await abrirHistorial(ui)
-    expect(llamadas.node).toBe(1)
-    expect(llamadas.stat).toEqual([])
-    expect(llamadas.read).toEqual([])
-    expect(await textosDe(ui)).toContain(AVISO_VACIO)
-    await ui.unmount()
-  })
-
-  test('la pestaña Historial no se pliega ni guarda prefs:historial; guarda prefs:pestana', async ($, on) => {
-    const { guardados } = motorHistorial(on)
-    await $.session.measure(MEDIDA)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    expect(await filasDe(ui)).toHaveLength(6)
-    expect(await ui.find({ type: 'Button', key: 'historial-plegar' })).toBeUndefined()
-    expect(guardados.get('prefs:pestana')).toBe('historial')
-    expect(guardados.has('prefs:historial')).toBe(false)
-    expect(guardados.has('prefs:flujo')).toBe(false)
-    await ui.unmount()
-  })
-
-  /** Lo que el motor responde a `session.start` (ver «si command.register falla…»). */
-  function motorArranque(on: On) {
-    on('session.model', () => ({ value: 'claude-opus-5-5' }))
-    on('settings.read', () => ({ value: {} }))
-    on('command.register', () => ({ value: undefined }))
-    on('session.start', (_$, e) => ({ cwd: e.cwd }))
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-  }
-
-  test('session.start con la pestaña Historial guardada la abre y el historial ya está leído', async ($, on) => {
-    const { llamadas } = motorHistorial(on, { 'prefs:pestana': 'historial', 'prefs:historial': false })
-    motorArranque(on)
-    await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
-    // El motor corre el primer tick al registrarlo: se espera a que su lectura termine antes de seguir.
-    await esperar()
-    expect(llamadas.read).toHaveLength(1)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await textosDe(ui)).toContain('Historial')
-    // La clave vieja `prefs:historial` se ignora: las filas se ven.
-    expect(await filasDe(ui)).toHaveLength(6)
-    await ui.unmount()
-  })
-
-  test('session.start sin prefs:pestana arranca en Inicio y lee el historial en segundo plano', async ($, on) => {
-    const { llamadas } = motorHistorial(on, { 'prefs:flujo': true })
-    motorArranque(on)
-    await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
-    await esperar()
-    expect(llamadas.read).toHaveLength(1)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    // Las claves viejas (`prefs:flujo`) se ignoran: abre Inicio, sin historial.
-    expect(await textosDe(ui)).toContain('ctx   ')
-    expect(await filasDe(ui)).toEqual([])
-
-    await ui.press({ key: 'pestana-historial' })
-    expect(await filasDe(ui)).toHaveLength(6)
-    await ui.unmount()
-  })
-
-  test('el fin del flujo por turn.complete relee el historial; un turno sin flujo en curso no', async ($, on) => {
-    const { archivo, llamadas } = motorHistorial(on)
-    await $.session.measure(MEDIDA)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await abrirHistorial(ui)
-    expect(llamadas.read).toHaveLength(1)
-    expect((await filasDe(ui))[0]).toContain('repo6')
-
-    // El flujo anota su fila antes de dar la respuesta final.
-    archivo.mtimeMs = 2_000
-    archivo.texto = [...[1, 2, 3, 4, 5, 6].map(fila), fila(7)].join('\n')
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-    expect(llamadas.read).toHaveLength(2)
-    expect((await filasDe(ui))[0]).toContain('repo7')
-
-    // Ya terminado: otro turno no vuelve a mirar el archivo.
-    const antes = llamadas.stat.length
-    await $.turn.complete(respuesta('otra cosa'))
-    expect(llamadas.stat).toHaveLength(antes)
-    await ui.unmount()
-  })
-
-  test('a 49, 40 y 32 columnas ninguna línea de un flujo pasa del ancho y las cifras de cada flujo quedan enteras', async ($, on) => {
-    const { archivo } = motorHistorial(on)
-    // Un flujo con cifras grandes (11,98M tokens en total, que se ven como `12M`): a 32 columnas es el que más aprieta.
-    const flujoGrande = JSON.stringify({
-      v: 2,
-      t: new Date(2026, 9, 20, 9, 30).toISOString(),
-      raiz: 'D:\\x\\r9',
-      resultado: 'COMPLETO',
-      titulo: 'Flujo con un título largo para cualquier ancho',
-      clasificacion: 'CRÍTICO (#6)',
-      costo: { usd: 4.98, veredictos: { final: ['APROBADO'] } },
-      tiempos: { activo: 2160 },
-      uso: { tokens: { entrada: 1, leidos: 11_000_000, escritos: 500_000, salida: 480_000 } },
-      subtareas: [{ n: 1, estado: 'HECHO', mas: 846, menos: 56 }],
-    })
-    archivo.texto = [fila(1), FLUJO_COMPLETO, fila(3), flujoGrande].join('\n')
-    await $.session.measure(MEDIDA)
-
-    for (const pane of [PANE_ANCHO, PANE_40, PANE]) {
-      const ui = await $.ui.mount({ ...pane, surface: 'terminal' })
-      await abrirHistorial(ui)
-
-      const textos = await textosDe(ui)
-      // Sin totales sumados. 4 flujos (grande, 1, A y 3): cada uno con su línea de identidad y su línea de cifras, y entre ellas el título.
-      expect(textos.some(t => /^normal ×\d/.test(t))).toBe(false)
-      const identidades = textos.filter(t => ES_FILA.test(t))
-      const cifras = textos.filter(t => /^(\d+m|—m) .* tok .*sal \S+/.test(t))
-      expect(identidades).toHaveLength(4)
-      expect(cifras).toHaveLength(4)
-      for (const l of textos.slice(textos.findIndex(t => t.startsWith('promedio')) + 1)) expect(Array.from(l).length).toBeLessThanOrEqual(pane.props.bodyColumns)
-      // Las tres cifras están en toda línea de cifras, sea cual sea el ancho; sin tokens anotados van con `—`. Ningún dólar.
-      expect(cifras.every(l => /^(\d+m|—m) (· )?\S+ tok (· )?sal \S+/.test(l))).toBe(true)
-      expect(textos.some(t => t.includes('$'))).toBe(false)
-      // El flujo grande va primero (20/10) y mantiene sus cifras enteras hasta a 32 columnas.
-      expect(cifras[0]).toMatch(/^(36m · 12M tok · sal 480k|36m 12M tok sal 480k)/)
-      expect(identidades.every(l => /(^| )n [✓·]/.test(l))).toBe(true)
-      // El título largo pasa a otra línea, sin roles ni espera.
-      expect(textos.some(l => l.includes('Historial como pestaña'))).toBe(true)
-      expect(textos.some(t => /\b(orq|ejec|espera)\b/.test(t))).toBe(false)
-      await ui.unmount()
-    }
-  })
-
-  test('a 49, 40 y 32 columnas ninguna fila pasa del ancho del panel', async ($, on) => {
-    motorHistorial(on)
-    await $.session.measure(MEDIDA)
-
-    for (const pane of [PANE_ANCHO, PANE_40, PANE]) {
-      const ui = await $.ui.mount({ ...pane, surface: 'terminal' })
-      await abrirHistorial(ui)
-
-      const filas = await filasDe(ui)
-      expect(filas).toHaveLength(6)
-      for (const f of filas) expect(Array.from(f).length).toBeLessThanOrEqual(pane.props.bodyColumns)
-      await ui.unmount()
-    }
-  })
-
-  /**
-   * El motor de `motorHistorial` más lo que pide `session.start`: `settings.read` (`'falla'` rechaza), `fs.exists` del `SKILL.md`
-   * (`null` no lo stubea: rechaza con `no implementation`; `'falla'` lo rechaza) y el historial sin filas, para que su evidencia no cuente.
-   */
-  function motorInstalados(
-    on: On,
-    opciones: { ajustes?: Record<string, unknown> | 'falla'; skills?: { normal?: boolean | 'falla' } | null; inicial?: Record<string, unknown> } = {},
-  ) {
-    const motor = motorHistorial(on, opciones.inicial)
-    motor.archivo.texto = ''
-    on('session.model', () => ({ value: 'claude-opus-5-5' }))
-    // Por defecto el panel mismo está instalado como plugin: la clave `enabledPlugins` existe y sin implementadores es un «no está» cierto.
-    on('settings.read', () => (opciones.ajustes === 'falla' ? { deny: 'sin ajustes' } : { value: opciones.ajustes ?? { enabledPlugins: { 'panel@mercado': true } } }))
-    on('command.register', () => ({ value: undefined }))
-    on('session.start', (_$, e) => ({ cwd: e.cwd }))
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-    const consultas: string[] = []
-    const skills = opciones.skills === undefined ? { normal: false } : opciones.skills
-    if (skills !== null) {
-      on('fs.exists', (_$, e) => {
-        consultas.push(e.path)
-        const r = skills.normal
-        if (r === 'falla') return { deny: 'no se pudo mirar' }
-
-        return { value: r === true }
-      })
-    }
-
-    return { ...motor, consultas }
-  }
-
-  /** Arranca la sesión y espera la detección en segundo plano. */
-  async function arrancar($: Engine) {
-    await $.session.measure(MEDIDA)
-    await $.session.start({ cwd: 'D:\\GitHub-Personal\\QCC' })
-    await esperar()
-  }
-
-  /** Las claves de los botones de pestañas, en el orden en que se dibujan. */
-  const pestanasDe = async (ui: Ui) => (await ui.findAll({ type: 'Button' })).map(b => b.key).filter(k => typeof k === 'string' && k.startsWith('pestana-'))
-  const TODAS = ['pestana-inicio', 'pestana-semana', 'pestana-historial']
-  /** Las entradas de la leyenda de «Gasto semanal» (siempre se dibuja ahí). */
-  async function leyendaDe(ui: Ui) {
-    await ui.press({ key: 'pestana-semana' })
-    const arbol = await ui.findAll({})
-    const desde = arbol.findIndex(n => n.type === 'Box' && n.key === 'leyenda')
-    const nombres: string[] = []
-    for (const n of arbol.slice(desde + 1)) {
-      if (n.type === 'Box' && !(typeof n.key === 'string' && n.key.startsWith('leyenda-'))) break
-      if (n.type === 'Text' && n.text !== '■' && (n.text ?? '').trim() !== '') nombres.push((n.text ?? '').trim())
-    }
-
-    return nombres
-  }
-
-  test('S1: sin ningún implementador solo quedan Inicio y Gasto semanal (y Carpeta); se miró el SKILL.md', async ($, on) => {
-    const { consultas } = motorInstalados(on)
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await pestanasDe(ui)).toEqual(['pestana-inicio', 'pestana-semana'])
-    expect(await ui.find({ type: 'Button', key: 'pestana-flujo' })).toBeUndefined()
-    expect(await ui.find({ type: 'Button', key: 'pestana-historial' })).toBeUndefined()
-    expect(await ui.find({ type: 'Button', key: 'carpeta' })).toBeDefined()
-    // El motor de prueba dispara el tick más de una vez: importa qué rutas se miraron, no cuántas veces.
-    expect([...new Set(consultas)].sort()).toEqual(['C:\\Users\\x\\.claude\\skills\\qcc-implementador\\SKILL.md'])
-    await ui.unmount()
-  })
-
-  test('S2: con /impl (por archivo o por ajustes) salen tres pestañas (sin Flujo), en orden y con sus hotkeys', async ($, on) => {
-    motorInstalados(on, { skills: { normal: true } })
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await pestanasDe(ui)).toEqual(TODAS)
-    const hotkeys = (await ui.findAll({ type: 'Button' })).filter(b => TODAS.includes(String(b.key))).map(b => b.props.hotkey)
-    expect(hotkeys).toEqual(['i', 's', 'h'])
-    await ui.unmount()
-  })
-
-  for (const enabledPlugins of [{ 'impl@mercado': true }, { impl: true }]) {
-    test(`S2: ${JSON.stringify(enabledPlugins)} en ajustes da las cuatro pestañas`, async ($, on) => {
-      motorInstalados(on, { ajustes: { enabledPlugins } })
-      await arrancar($)
-
-      const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-      expect(await pestanasDe(ui)).toEqual(TODAS)
-      await ui.unmount()
-    })
-  }
-
-  test('S1: `enabledPlugins` en false (o `commit` habilitado) no cuenta como instalado', async ($, on) => {
-    motorInstalados(on, { ajustes: { enabledPlugins: { 'impl@m': false, 'commit@m': true } } })
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await pestanasDe(ui)).toEqual(['pestana-inicio', 'pestana-semana'])
-    await ui.unmount()
-  })
-
-  test('S4: sin /impl la cabecera de SESIÓN omite el flujo y deja el modelo; la leyenda pierde ■ orquestador sin ningún implementador', async ($, on) => {
-    motorInstalados(on)
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await ui.find({ type: 'Box', key: 'sesion-cabecera' })).toBeDefined()
-    expect(await ui.find({ type: 'Box', key: 'flujo-resumen' })).toBeUndefined()
-    expect(await textosDe(ui)).toContain('SESIÓN  ')
-    expect(await textosDe(ui)).not.toContain(' · flujo ')
-    expect(await leyendaDe(ui)).toEqual(['directo', 'subagentes'])
-    await ui.unmount()
-  })
-
-  test('S4: con /impl sin flujo en curso la cabecera no dibuja el flujo y la leyenda conserva ■ orquestador', async ($, on) => {
-    motorInstalados(on, { skills: { normal: true } })
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await ui.find({ type: 'Box', key: 'flujo-resumen' })).toBeUndefined()
-    expect(await leyendaDe(ui)).toEqual(['directo', 'orquestador', 'subagentes'])
-    await ui.unmount()
-  })
-
-  test('S5: la pestaña guardada oculta dibuja Inicio y no borra la preferencia', async ($, on) => {
-    const { guardados } = motorInstalados(on, { inicial: { 'prefs:pestana': 'historial' } })
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await ui.find({ type: 'Box', key: 'historial' })).toBeUndefined()
-    expect(await ui.find({ type: 'Box', key: 'sesion-cabecera' })).toBeDefined()
-    expect(guardados.get('prefs:pestana')).toBe('historial')
-    await ui.unmount()
-  })
-
-  for (const [nombre, caso] of [
-    ['`settings.read` rechaza', { ajustes: 'falla', skills: { normal: false } }],
-    ['`settings.read` trae {} sin enabledPlugins', { ajustes: {}, skills: { normal: false } }],
-    ['`fs.exists` sin stub rechaza', { skills: null }],
-    ['`fs.exists` rechaza el de /impl', { skills: { normal: 'falla' } }],
-  ] as const) {
-    test(`S6: si ${nombre} se muestra todo`, async ($, on) => {
-      motorInstalados(on, caso)
-      await arrancar($)
-
-      const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-      expect(await pestanasDe(ui)).toEqual(TODAS)
-      expect(await leyendaDe(ui)).toEqual(['directo', 'orquestador', 'subagentes'])
-      await ui.unmount()
-    })
-  }
-
-  test('S6: sin carpeta personal (`node` falla) la detección es dudosa y se muestra todo; node se pidió una vez', async ($, on) => {
-    const { archivo, llamadas, consultas } = motorInstalados(on)
-    archivo.nodeFalla = true
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await pestanasDe(ui)).toEqual(TODAS)
-    expect(consultas).toEqual([])
-    expect(llamadas.node).toBe(1)
-    await ui.unmount()
-  })
-
-  test('S7: un historial con filas muestra Historial aunque no haya implementador; Flujo sigue oculto', async ($, on) => {
-    const { archivo, llamadas } = motorInstalados(on)
-    archivo.texto = SEIS
-    await arrancar($)
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    expect(await pestanasDe(ui)).toEqual(['pestana-inicio', 'pestana-semana', 'pestana-historial'])
-    // La detección y el historial comparten el pedido de la carpeta personal.
-    expect(llamadas.node).toBe(1)
-    await ui.unmount()
-  })
-})
-
-describe('implementadores instalados (puro)', () => {
-  test('rutaSkill: separador de la carpeta personal, separadores finales fuera y null si está vacía', () => {
-    expect(rutaSkill('C:\\Users\\x', 'qcc-implementador')).toBe('C:\\Users\\x\\.claude\\skills\\qcc-implementador\\SKILL.md')
-    expect(rutaSkill('C:\\Users\\x\\\\', 'qcc-implementador')).toBe('C:\\Users\\x\\.claude\\skills\\qcc-implementador\\SKILL.md')
-    expect(rutaSkill('/home/x', 'qcc-implementador')).toBe('/home/x/.claude/skills/qcc-implementador/SKILL.md')
-    expect(rutaSkill('/home/x//', 'qcc-implementador')).toBe('/home/x/.claude/skills/qcc-implementador/SKILL.md')
-    expect(rutaSkill('', 'qcc-implementador')).toBeNull()
-    expect(rutaSkill('   ', 'qcc-implementador')).toBeNull()
-  })
-
-  test('detectar: ajustes y archivo; `false` solo si ambos lo dicen; cualquier fallo sin hallazgo es null', () => {
-    const plugins = (enabledPlugins: unknown) => ({ enabledPlugins })
-    const casos: { ajustes: unknown; normal: boolean | null; espera: { normal: boolean | null } }[] = [
-      // Nada instalado, todo comprobado (`enabledPlugins` presente como objeto).
-      { ajustes: plugins({}), normal: false, espera: { normal: false } },
-      // Solo por archivo (la instalación manual vieja).
-      { ajustes: plugins({}), normal: true, espera: { normal: true } },
-      // Solo por ajustes, con mercado o con el nombre pelado.
-      { ajustes: plugins({ 'impl@m': true }), normal: false, espera: { normal: true } },
-      { ajustes: plugins({ impl: true }), normal: false, espera: { normal: true } },
-      // El paquete `qcc` ya no existe y los nombres viejos tampoco cuentan.
-      { ajustes: plugins({ 'qcc@m': true }), normal: false, espera: { normal: false } },
-      { ajustes: plugins({ qcc: true }), normal: false, espera: { normal: false } },
-      { ajustes: plugins({ 'qcc-implementador@m': true }), normal: false, espera: { normal: false } },
-      // Solo un valor exactamente `true` cuenta; otros plugins y claves parecidas no.
-      { ajustes: plugins({ 'impl@m': false, 'qcc@m': 1 }), normal: false, espera: { normal: false } },
-      { ajustes: plugins({ 'commit@m': true, 'panel@m': true, 'implementadores@m': true, 'impls@m': true }), normal: false, espera: { normal: false } },
-      // Dudoso: ajustes ilegibles, sin `enabledPlugins` (o que no es un objeto) o archivo sin comprobar y nada hallado.
-      { ajustes: {}, normal: false, espera: { normal: null } },
-      { ajustes: {}, normal: true, espera: { normal: true } },
-      { ajustes: plugins([true]), normal: false, espera: { normal: null } },
-      { ajustes: null, normal: false, espera: { normal: null } },
-      { ajustes: [], normal: false, espera: { normal: null } },
-      { ajustes: {}, normal: null, espera: { normal: null } },
-      { ajustes: plugins({}), normal: null, espera: { normal: null } },
-      { ajustes: null, normal: null, espera: { normal: null } },
-      // Lo hallado gana aunque lo otro falle.
-      { ajustes: null, normal: true, espera: { normal: true } },
-      { ajustes: plugins({ 'impl@m': true }), normal: null, espera: { normal: true } },
-    ]
-    for (const c of casos) expect(detectar({ ajustes: c.ajustes, normal: c.normal })).toEqual(c.espera)
-  })
-
-  test('vistaDe: sin detección o dudosa se muestra todo; la evidencia de uso gana sobre «no está»', () => {
-    const nada = { flujo: false, historial: false }
-    const todo = { flujo: true, historial: true, orquestador: true }
-    for (const inst of [null, undefined, { normal: null }]) expect(vistaDe(inst, nada)).toEqual(todo)
-    expect(vistaDe({ normal: true }, nada)).toEqual(todo)
-    expect(vistaDe({ normal: false }, nada)).toEqual({ flujo: false, historial: false, orquestador: false })
-
-    const ninguno = { normal: false }
-    expect(vistaDe(ninguno, { ...nada, flujo: true })).toEqual(todo)
-    expect(vistaDe(ninguno, { ...nada, historial: true })).toEqual({ flujo: false, historial: true, orquestador: false })
-    expect(vistaDe({ normal: null }, { ...nada, historial: true })).toEqual(todo)
-    expect(vistaDe({ normal: true }, { ...nada, historial: true })).toEqual(todo)
-  })
-
-  test('pestanaValida con vista: una pestaña oculta da inicio; sin vista todas valen', () => {
-    const oculta = { historial: false }
-    expect(pestanaValida('historial', oculta)).toBe('inicio')
-    expect(pestanaValida('semana', oculta)).toBe('semana')
-    expect(pestanaValida('inicio', oculta)).toBe('inicio')
-    expect(pestanaValida('historial', { historial: true })).toBe('historial')
-    expect(pestanaValida('otra', { historial: true })).toBe('inicio')
-    expect(pestanaValida('historial')).toBe('historial')
-    // «Agentes» se oculta solo con `agentes: false`; sin el campo la vista no la toca.
-    expect(pestanaValida('agentes', { historial: true, agentes: false })).toBe('inicio')
-    expect(pestanaValida('agentes', { historial: true, agentes: true })).toBe('agentes')
-    expect(pestanaValida('agentes', { historial: false })).toBe('agentes')
-    // La pestaña «Flujo» ya no existe: una preferencia vieja `flujo` abre Inicio, con o sin vista.
-    expect(pestanaValida('flujo', { historial: true, agentes: true })).toBe('inicio')
-    expect(pestanaValida('flujo')).toBe('inicio')
-  })
-})
-
-describe('freno', () => {
-  const texto = { texto: 'sigue con lo otro' }
-  const cerrado = { estado: 'completo', fin: 1000 }
-  const MOTIVO_A = 'Contexto de 96k: haz /clear antes de /impl; el primer pedido reescribe todo en Sonnet. Envíalo de nuevo para seguir igual.'
-  const MOTIVO_B =
-    'Flujo cerrado: seguir aquí reescribe 96k de caché con el modelo de la sesión. Para «Queda para ti» usa `! comando`, o /clear. Envíalo de nuevo para seguir igual.'
-
-  test('/impl con contexto grande frena una sola vez', () => {
-    const a = decidirFreno({ texto: '/impl x', comando: 'impl' }, 96_200, null, null)
-    expect(a).toEqual({ motivo: MOTIVO_A, freno: { frenado: true } })
-
-    const reenvio = decidirFreno({ texto: '/impl x', comando: 'impl' }, 96_200, null, a.freno)
-    expect(reenvio).toEqual({ motivo: null, freno: null })
-  })
-
-  test('con 60.000 pasa, con 60.001 frena, y x:impl frena', () => {
-    expect(UMBRAL_FRENO).toBe(60_000)
-    expect(decidirFreno({ texto: '/impl', comando: 'impl' }, 60_000, null, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno({ texto: '/impl', comando: 'impl' }, 60_001, null, null).motivo).toContain('Contexto de 60k')
-    expect(decidirFreno({ texto: '/x:impl', comando: 'x:impl' }, 96_200, null, null)).toEqual({ motivo: MOTIVO_A, freno: { frenado: true } })
-    expect(decidirFreno({ texto: '/otro', comando: 'otro' }, 96_200, null, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno({ texto: '/implx', comando: 'implx' }, 96_200, null, null).motivo).toBeNull()
-  })
-
-  test('freno con impl: frena con el nombre nuevo y deja pasar el viejo', () => {
-    expect(decidirFreno({ texto: '/impl x', comando: 'impl' }, 96_200, null, null)).toEqual({ motivo: MOTIVO_A, freno: { frenado: true } })
-    expect(decidirFreno({ texto: '/qcc:impl x', comando: 'qcc:impl' }, 96_200, null, null).motivo).toBe(MOTIVO_A)
-    // La forma del plugin `impl` frena; la de otro plugin (`otro:otro`) y el nombre viejo no son este flujo.
-    expect(decidirFreno({ texto: '/impl:impl x', comando: 'impl:impl' }, 96_200, null, null).motivo).toBe(MOTIVO_A)
-    expect(decidirFreno({ texto: '/otro:otro x', comando: 'otro:otro' }, 96_200, null, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno({ texto: '/qcc-implementador x', comando: 'qcc-implementador' }, 96_200, null, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno({ texto: '/implementador x', comando: 'implementador' }, 96_200, null, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno({ texto: '/qcc:implementador x', comando: 'qcc:implementador' }, 96_200, null, null)).toEqual({ motivo: null, freno: null })
-  })
-
-  test('tras un flujo cerrado el primer mensaje frena, su reenvío pasa y un tercero pasa', () => {
-    const primero = decidirFreno(texto, 96_200, cerrado, null)
-    expect(primero).toEqual({ motivo: MOTIVO_B, freno: { frenado: true, cierreVisto: 1000 } })
-
-    const reenvio = decidirFreno(texto, 96_200, cerrado, primero.freno)
-    expect(reenvio).toEqual({ motivo: null, freno: { cierreVisto: 1000 } })
-
-    const tercero = decidirFreno(texto, 96_200, cerrado, reenvio.freno)
-    expect(tercero).toEqual({ motivo: null, freno: { cierreVisto: 1000 } })
-    expect(tercero.freno).toBe(reenvio.freno)
-  })
-
-  test('un flujo cerrado nuevo vuelve a frenar el primer mensaje', () => {
-    const visto: Freno = { cierreVisto: 1000 }
-    expect(decidirFreno(texto, 96_200, { estado: 'detenido', fin: 2000 }, visto)).toEqual({ motivo: MOTIVO_B, freno: { frenado: true, cierreVisto: 2000 } })
-  })
-
-  test('un flujo interrumpido no frena ni consume el cierre: el mensaje siguiente suele retomarlo', () => {
-    const visto: Freno = { cierreVisto: 1000 }
-    expect(decidirFreno(texto, 96_200, { estado: 'interrumpido', fin: 2000 }, visto)).toEqual({ motivo: null, freno: visto })
-    expect(decidirFreno(texto, 96_200, { estado: 'interrumpido', fin: 2000 }, null)).toEqual({ motivo: null, freno: null })
-  })
-
-  test('`! cmd` y `/otro` no consumen el primer mensaje', () => {
-    for (const envio of [{ texto: '! git status' }, { texto: '  !git status' }, { texto: '/otro', comando: 'otro' }, { texto: '/otro' }]) {
-      expect(decidirFreno(envio, 96_200, cerrado, null)).toEqual({ motivo: null, freno: null })
-    }
-
-    expect(decidirFreno(texto, 96_200, cerrado, null).motivo).toBe(MOTIVO_B)
-  })
-
-  test('con el flujo en curso, sin flujo o sin fin, pasa y no anota nada', () => {
-    expect(decidirFreno(texto, 96_200, { estado: 'en curso', fin: null }, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno(texto, 96_200, { estado: 'en curso', fin: 1000 }, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno(texto, 96_200, null, null)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno(texto, 96_200, { estado: 'completo', fin: null }, null)).toEqual({ motivo: null, freno: null })
-  })
-
-  test('con un contexto de hasta 60k el primer mensaje pasa y consume el cierre', () => {
-    const primero = decidirFreno(texto, 60_000, cerrado, null)
-    expect(primero).toEqual({ motivo: null, freno: { cierreVisto: 1000 } })
-    expect(decidirFreno(texto, 96_200, cerrado, primero.freno)).toEqual({ motivo: null, freno: { cierreVisto: 1000 } })
-  })
-
-  test('sin tokens nunca frena, pero el primer mensaje tras el cierre consume cierreVisto', () => {
-    expect(decidirFreno({ texto: '/impl', comando: 'impl' }, undefined, null, null)).toEqual({ motivo: null, freno: null })
-
-    const primero = decidirFreno(texto, undefined, cerrado, null)
-    expect(primero).toEqual({ motivo: null, freno: { cierreVisto: 1000 } })
-    expect(decidirFreno(texto, 96_200, cerrado, primero.freno)).toEqual({ motivo: null, freno: { cierreVisto: 1000 } })
-  })
-
-  test('con frenado activo, `! cmd` o `/otro` gastan el reenvío y el texto siguiente vuelve a frenar', () => {
-    const frenado = decidirFreno(texto, 96_200, cerrado, null).freno
-    const gastado = decidirFreno({ texto: '! ls' }, 96_200, cerrado, frenado)
-    expect(gastado).toEqual({ motivo: null, freno: { cierreVisto: 1000 } })
-
-    const frenadoA = decidirFreno({ texto: '/impl', comando: 'impl' }, 96_200, cerrado, null).freno
-    expect(decidirFreno({ texto: '/otro', comando: 'otro' }, 96_200, cerrado, frenadoA)).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno(texto, 96_200, cerrado, frenadoA).motivo).toBeNull()
-    expect(decidirFreno(texto, 96_200, cerrado, frenadoA).freno).toEqual({ cierreVisto: 1000 })
-  })
-
-  test('nunca devuelve un freno vacío y conserva el que no cambia', () => {
-    expect(decidirFreno(texto, 96_200, null, {})).toEqual({ motivo: null, freno: null })
-    expect(decidirFreno(texto, 96_200, null, { frenado: true }).freno).toBeNull()
-
-    const antes: Freno = { cierreVisto: 5 }
-    expect(decidirFreno(texto, 96_200, null, antes).freno).toBe(antes)
-    expect(decidirFreno({ texto: '/impl', comando: 'impl' }, 96_200, null, antes).freno).toEqual({ frenado: true, cierreVisto: 5 })
-  })
-})
-
-describe('freno y avisos en el panel', () => {
-  const MOTIVO_A = 'Contexto de 96k: haz /clear antes de /impl; el primer pedido reescribe todo en Sonnet. Envíalo de nuevo para seguir igual.'
-  const MOTIVO_B =
-    'Flujo cerrado: seguir aquí reescribe 96k de caché con el modelo de la sesión. Para «Queda para ti» usa `! comando`, o /clear. Envíalo de nuevo para seguir igual.'
-  const MEDIDA_50K: SessionMeasureInput = { ...MEDIDA, context: { ...MEDIDA.context, tokens: 50_000 } }
-  type Origen = Parameters<Engine['prompt']['submit']>[0]['origin']
-
-  /** El motor bajo el panel: `entradas` son los envíos que llegaron hasta abajo (los que no frenó el panel) y `avisos` los toasts. */
-  function motor(on: On, toastFalla = false) {
-    const entradas: string[] = []
-    const avisos: string[] = []
-    on('clock.now', () => ({ value: AHORA }))
-    on('clock.every', () => ({ value: undefined }))
-    on('clock.after', () => ({ value: undefined }))
-    motorMide(on)
-    motorUsa(on)
-    on('session.id', () => ({ value: 's1' }))
-    motorStore(on)
-    on('skill.prompt', (_$, e) => ({ text: e.text }))
-    on('tool.call', () => ({ result: 'listo' }))
-    on('turn.complete', (_$, e) => ({ text: e.answer }))
-    on('prompt.submit', (_$, e) => {
-      entradas.push(e.text)
-
-      return { text: e.text }
-    })
-    on('ui.toast', (_$, e) => {
-      if (toastFalla) throw new Error('sin toast')
-      avisos.push(e.text)
-
-      return { value: undefined }
-    })
-
-    return { entradas, avisos }
-  }
-
-  /** Un envío como lo hace la persona al escribir (`comando` si es un `/comando`). */
-  const enviar = ($: Engine, text: string, comando?: string, origin: Origen = { kind: 'composer' }) =>
-    $.prompt.submit({ text, wait: false, origin, ...(comando === undefined ? {} : { command: { name: comando, args: '' } }) })
-
-  const respuesta = (answer: string) => ({ reason: 'answer' as const, answer, durationMs: 10, isAborted: false, turnId: 't' })
-
-  const preguntar = ($: Engine, header: string, agentId?: string) =>
-    $.tool.call({
-      tool: 'AskUserQuestion',
-      questions: [
-        {
-          question: '¿Seguimos?',
-          header,
-          options: [
-            { label: 'Sí', description: 'Seguir' },
-            { label: 'No', description: 'Parar' },
-          ],
-          multiSelect: false,
-        },
-      ],
-      ...(agentId === undefined ? {} : { agentId }),
-    })
-
-  /** Un flujo `/impl` que ya terminó con la respuesta dada. */
-  async function flujoCerrado($: Engine, answer: string) {
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await $.turn.complete(respuesta(answer))
-  }
-
-  test('/impl con contexto grande se frena y el reenvío pasa a next', async ($, on) => {
-    const { entradas } = motor(on)
-    await $.session.measure(MEDIDA)
-
-    expect(await enviar($, '/impl x', 'impl')).toEqual({ drop: MOTIVO_A })
-    expect(entradas).toEqual([])
-    expect(await enviar($, '/impl x', 'impl')).toEqual({ text: '/impl x' })
-    expect(entradas).toEqual(['/impl x'])
-  })
-
-  test('con 50.000 tokens /impl pasa', async ($, on) => {
-    const { entradas } = motor(on)
-    await $.session.measure(MEDIDA_50K)
-
-    expect(await enviar($, '/impl x', 'impl')).toEqual({ text: '/impl x' })
-    expect(entradas).toEqual(['/impl x'])
-  })
-
-  test('tras cerrar un flujo, el primer mensaje libre se frena y el reenvío pasa', async ($, on) => {
-    const { entradas } = motor(on)
-    await $.session.measure(MEDIDA)
-    await flujoCerrado($, 'CIERRE · x — COMPLETO')
-
-    expect(await enviar($, 'hola')).toEqual({ drop: MOTIVO_B })
-    expect(await enviar($, 'hola')).toEqual({ text: 'hola' })
-    // El cierre ya se vio: otro mensaje no vuelve a frenar.
-    expect(await enviar($, 'otra vez')).toEqual({ text: 'otra vez' })
-    expect(entradas).toEqual(['hola', 'otra vez'])
-  })
-
-  test('`! git status` pasa sin consumir el cierre', async ($, on) => {
-    const { entradas } = motor(on)
-    await $.session.measure(MEDIDA)
-    await flujoCerrado($, 'CIERRE · x — COMPLETO')
-
-    expect(await enviar($, '! git status')).toEqual({ text: '! git status' })
-    expect(await enviar($, 'hola')).toEqual({ drop: MOTIVO_B })
-    expect(entradas).toEqual(['! git status'])
-  })
-
-  test('con poco contexto el primer mensaje tras el cierre pasa y consume el aviso', async ($, on) => {
-    const { entradas } = motor(on)
-    await $.session.measure(MEDIDA_50K)
-    await flujoCerrado($, 'CIERRE · x — COMPLETO')
-    expect(await enviar($, 'hola')).toEqual({ text: 'hola' })
-
-    await $.session.measure(MEDIDA)
-    expect(await enviar($, 'otra vez')).toEqual({ text: 'otra vez' })
-    expect(entradas).toEqual(['hola', 'otra vez'])
-  })
-
-  test('lo que no escribe la persona nunca se frena ni gasta el aviso', async ($, on) => {
-    const { entradas } = motor(on)
-    await $.session.measure(MEDIDA)
-    await flujoCerrado($, 'CIERRE · x — COMPLETO')
-
-    expect(await enviar($, 'aviso de tarea', undefined, { kind: 'task-notification' })).toEqual({ text: 'aviso de tarea' })
-    expect(await enviar($, '/impl x', 'impl', { kind: 'peer' })).toEqual({ text: '/impl x' })
-    expect(await enviar($, 'hola')).toEqual({ drop: MOTIVO_B })
-    expect(entradas).toEqual(['aviso de tarea', '/impl x'])
-  })
-
-  test('toast: «El plan espera tu aprobación» con el header Plan y «El flujo te hace una pregunta» con otro', async ($, on) => {
-    const { avisos } = motor(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    await preguntar($, 'Plan')
-    expect(avisos).toEqual(['El plan espera tu aprobación'])
-    await preguntar($, 'Dudas')
-    expect(avisos).toEqual(['El plan espera tu aprobación', 'El flujo te hace una pregunta'])
-  })
-
-  test('toast: sin flujo en curso, con el flujo terminado o desde un subagente no hay aviso', async ($, on) => {
-    const { avisos } = motor(on)
-
-    await preguntar($, 'Plan')
-    expect(avisos).toEqual([])
-
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await preguntar($, 'Plan', 'agente-1')
-    expect(avisos).toEqual([])
-
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-    avisos.length = 0
-    await preguntar($, 'Plan')
-    expect(avisos).toEqual([])
-  })
-
-  test('toast: «Flujo terminado: completo» y «Flujo terminado: detenido»', async ($, on) => {
-    const { avisos } = motor(on)
-
-    await flujoCerrado($, 'CIERRE · x — COMPLETO')
-    expect(avisos).toEqual(['Flujo terminado: completo'])
-    // Un turno más con el flujo ya terminado no repite el aviso.
-    await $.turn.complete(respuesta('otra cosa'))
-    expect(avisos).toEqual(['Flujo terminado: completo'])
-
-    await flujoCerrado($, 'CIERRE · x — DETENIDO')
-    expect(avisos).toEqual(['Flujo terminado: completo', 'Flujo terminado: detenido'])
-  })
-
-  test('toast: un turno interrumpido avisa «Flujo terminado: interrumpido»', async ($, on) => {
-    const { avisos } = motor(on)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    await $.turn.complete({ ...respuesta(''), reason: 'aborted', isAborted: true })
-
-    expect(avisos).toEqual(['Flujo terminado: interrumpido'])
-  })
-
-  test('un turno cortado sin CIERRE queda interrumpido, no frena el mensaje siguiente y estado.mjs lo retoma hasta el cierre', async ($, on) => {
-    const { entradas, avisos } = motor(on)
-    await $.session.measure(MEDIDA)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-
-    // El límite de uso corta el turno: la respuesta no trae CIERRE.
-    await $.turn.complete(respuesta('Llegué al límite de uso; falta S4 y S5.'))
-    expect(avisos).toEqual(['Flujo terminado: interrumpido'])
-
-    // El mensaje que retoma el flujo pasa: un flujo interrumpido no es un flujo cerrado.
-    expect(await enviar($, 'sigue')).toEqual({ text: 'sigue' })
-    expect(entradas).toEqual(['sigue'])
-
-    // `estado.mjs` lo vuelve a poner en curso: el cierre real avisa de nuevo (solo avisa un flujo que estaba en curso).
-    await $.tool.call({ tool: 'Bash', command: 'node ~/.claude/plugins/cache/qcc/impl/0.1.0/herramientas/estado.mjs --base --sub 4 --paso 5' })
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
-    expect(avisos).toEqual(['Flujo terminado: interrumpido', 'Flujo terminado: completo'])
-
-    // Ya cerrado de verdad, el primer mensaje libre sí se frena.
-    expect(await enviar($, 'hola')).toEqual({ drop: MOTIVO_B })
-  })
-
-  test('un toast que falla no rompe el fin del flujo ni la pregunta', async ($, on) => {
-    motor(on, true)
-    await $.skill.prompt({ skill: 'impl', text: '' })
-    expect(await preguntar($, 'Plan')).toEqual({ result: 'listo' })
-    await $.turn.complete(respuesta('CIERRE · x — COMPLETO'))
+    // Cada ventana por separado; el límite de gasto no va; sin ninguna, null (nunca ceros).
+    expect(snapshotLimites([{ kind: 'five_hour', percentUsed: 7.5 }, { kind: 'spend_limit', percentUsed: 120 }], t)).toEqual({ t: '2026-11-10T12:00:00.000Z', five_hour: { pct: 7.5, resetsAt: undefined } })
+    expect(snapshotLimites([], t)).toBeNull()
+    expect(snapshotLimites([{ kind: 'spend_limit', percentUsed: 3 }], t)).toBeNull()
+    expect(rutaLimites('C:\\Users\\x', 'C:\\Users\\x\\.claude-cuenta1\\')).toBe('C:\\Users\\x\\.claude-cuenta1\\qcc-limites.json')
+    expect(rutaLimites('C:\\Users\\x')).toBe('C:\\Users\\x\\.claude\\qcc-limites.json')
+    expect(rutaLimites('/home/x/', '')).toBe('/home/x/.claude/qcc-limites.json')
+    expect(rutaLimites('', '/cfg/b')).toBe('/cfg/b/qcc-limites.json')
+    expect(rutaLimites('  ')).toBeNull()
   })
 })
 
@@ -7541,15 +3706,31 @@ describe('caché y contexto en el panel', () => {
 })
 
 describe('agentes (puro)', () => {
-  const nuevo = (id: unknown, t: number, extra: Partial<Parameters<typeof anotarAgente>[1]> = {}) => ({ id, tipo: 'impl:qcc-ejecutor', descripcion: 'trabajo', t, ...extra })
+  const nuevo = (id: unknown, t: number, extra: Partial<Parameters<typeof anotarAgente>[1]> = {}) => ({ id, tipo: 'qcc-ejecutor', descripcion: 'trabajo', t, ...extra })
 
   /** Congela la lista y sus elementos: una función que los mutara lanzaría. */
   const congelar = <T extends object>(lista: T[]): T[] => Object.freeze(lista.map(x => Object.freeze({ ...x }))) as T[]
 
+  test('rolDeAgente: sin espacios, sin `qcc-` ni el prefijo `commit:` o `qcc…:`; otro prefijo queda tal cual', () => {
+    expect(rolDeAgente('qcc-explorador')).toBe('explorador')
+    expect(rolDeAgente(' qcc-explorador ')).toBe('explorador')
+    expect(rolDeAgente('explorador')).toBe('explorador')
+    expect(rolDeAgente('commit:qcc-generador-commit')).toBe('generador-commit')
+    expect(rolDeAgente('qcc-panel:qcc-revisor')).toBe('revisor')
+    expect(rolDeAgente('otro:qcc-explorador')).toBe('otro:qcc-explorador')
+    expect(rolDeAgente('impl:qcc-explorador')).toBe('impl:qcc-explorador')
+  })
+
+  test('nombreModelo: familia y esfuerzo, «—» sin esfuerzo', () => {
+    expect(nombreModelo('claude-opus-5-5', 'high')).toBe('Opus 5.5 high')
+    expect(nombreModelo('claude-sonnet-5-5', 'xhigh')).toBe('Sonnet 5.5 xhigh')
+    expect(nombreModelo('claude-haiku-5-5', undefined)).toBe('Haiku 5.5 —')
+  })
+
   test('anotarAgente: agrega en curso y sin herramientas; un id repetido o inválido no cambia nada; nunca muta', () => {
     const a = anotarAgente(undefined, nuevo('a1', 1_000, { llamada: 'tu-1' }))
     expect(a).toEqual([
-      { id: 'a1', tipo: 'impl:qcc-ejecutor', descripcion: 'trabajo', desde: 1_000, estado: 'corriendo', herramientas: 0, llamada: 'tu-1' },
+      { id: 'a1', tipo: 'qcc-ejecutor', descripcion: 'trabajo', desde: 1_000, estado: 'corriendo', herramientas: 0, llamada: 'tu-1' },
     ])
 
     const base = congelar(a)
@@ -7571,7 +3752,7 @@ describe('agentes (puro)', () => {
   test('agentesEnCurso: cuenta solo los que corren con ese modelo·esfuerzo', () => {
     const agente = (id: string, extra: Partial<AgenteVisto> = {}): AgenteVisto => ({
       id,
-      tipo: 'impl:qcc-ejecutor',
+      tipo: 'qcc-ejecutor',
       descripcion: 'trabajo',
       desde: 1_000,
       estado: 'corriendo',
@@ -7691,7 +3872,7 @@ describe('agentes (puro)', () => {
 
   test('resumenAgentes: resumen, líneas del más reciente al más viejo, tiempos y rutas recortadas', () => {
     const agentes: AgenteVisto[] = [
-      { id: 'a1', tipo: 'impl:qcc-ejecutor', descripcion: 'Editar API', desde: 1_000, estado: 'listo', fin: 66_000, herramientas: 7 },
+      { id: 'a1', tipo: 'qcc-ejecutor', descripcion: 'Editar API', desde: 1_000, estado: 'listo', fin: 66_000, herramientas: 7 },
       { id: 'a2', tipo: '', descripcion: '', desde: 2_000, estado: 'corriendo', herramientas: 0 },
       { id: 'a3', tipo: 'Explore', descripcion: 'Buscar', desde: 3_000, estado: 'fallo', fin: 3_500, herramientas: 5 },
     ]
@@ -7839,7 +4020,7 @@ describe('agentes en el panel', () => {
     await editar($, 'src/z.ts', 'ag-desconocido')
     expect(await ui.find({ type: 'Button', key: 'pestana-agentes' })).toBeUndefined()
 
-    await spawn($, 'Revisar API', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Revisar API', 'qcc-ejecutor', 'tu-1')
     const boton = await ui.find({ type: 'Button', key: 'pestana-agentes' })
     expect(boton?.props.hotkey).toBe('a')
     expect(boton?.props.label).toBe('Agentes')
@@ -7855,9 +4036,9 @@ describe('agentes en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
 
     const abrir = m.detener('Editar API')
-    const vuelo = lanzarAgente($, 'Editar API', 'impl:qcc-ejecutor', 'tu-1')
+    const vuelo = lanzarAgente($, 'Editar API', 'qcc-ejecutor', 'tu-1')
     await esperar()
-    await spawn($, 'Editar API', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Editar API', 'qcc-ejecutor', 'tu-1')
     // Dos ediciones y una lectura del agente, y una edición del hilo principal.
     await editar($, 'src/a.ts', 'ag-1')
     await editar($, 'src/a.ts', 'ag-1')
@@ -7917,8 +4098,8 @@ describe('agentes en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
 
     // Vuelve bien: sigue en curso (lo cierra su respuesta final).
-    await spawn($, 'Sin id', 'impl:qcc-revisor', 'tu-8')
-    await lanzarAgente($, 'Sin id', 'impl:qcc-revisor', 'tu-8')
+    await spawn($, 'Sin id', 'qcc-revisor', 'tu-8')
+    await lanzarAgente($, 'Sin id', 'qcc-revisor', 'tu-8')
     await ui.press({ key: 'pestana-agentes' })
     expect((await deAgentes(ui))[0]).toBe('1 agente · 1 corriendo · 0 herramientas')
 
@@ -7926,9 +4107,9 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Falla', 'ag-2')
     m.fallan.add('Falla')
     const abrir = m.detener('Falla')
-    const vuelo = lanzarAgente($, 'Falla', 'impl:qcc-revisor', 'tu-9').catch((err: unknown) => err)
+    const vuelo = lanzarAgente($, 'Falla', 'qcc-revisor', 'tu-9').catch((err: unknown) => err)
     await esperar()
-    await spawn($, 'Falla', 'impl:qcc-revisor', 'tu-9')
+    await spawn($, 'Falla', 'qcc-revisor', 'tu-9')
     m.reloj.t += 3_000
     abrir()
     expect(await vuelo).toBeInstanceOf(Error)
@@ -7995,98 +4176,26 @@ describe('agentes en el panel', () => {
     await ui.unmount()
   })
 
-  describe('el turno del hilo principal con agentes en vuelo', () => {
-    /** Flujo `/impl` y avisos: el `turn.complete` y el `skill.prompt` pasan tal cual y los toasts quedan en `avisos`. */
-    function conFlujo(on: On) {
-      const avisos: string[] = []
-      on('skill.prompt', (_$, e) => ({ text: e.text }))
-      on('turn.complete', (_$, e) => ({ text: e.answer }))
-      on('ui.toast', (_$, e) => {
-        avisos.push(e.text)
+  test('un agente con una tarea de fondo que luego pide herramientas cierra ✓ con su respuesta sin herramientas', async ($, on) => {
+    const m = motor(on)
+    const modelo = motorControlado(on, 'claude-haiku-5-5')
+    m.agentIds.set('Fondo', 'ag-1')
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    await spawn($, 'Fondo', 'Explore', 'tu-1')
 
-        return { value: undefined }
-      })
+    modelo.pidenHerramienta.add('ag-1')
+    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    await $.tool.call({ tool: 'Bash', command: 'sleep 60', run_in_background: true, agentId: 'ag-1' })
+    // Sigue trabajando con otra herramienta: ya no espera su tarea de fondo.
+    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    modelo.pidenHerramienta.delete('ag-1')
+    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
 
-      return avisos
-    }
-    const turno = (answer: string) => ({ reason: 'answer' as const, answer, durationMs: 10, isAborted: false, turnId: 't' })
-
-    test('con un ejecutor corriendo, el turno sin CIERRE no termina el flujo ni avisa; con CIERRE avisa completo', async ($, on) => {
-      const m = motor(on)
-      const avisos = conFlujo(on)
-      m.agentIds.set('Fondo', 'ag-1')
-      await $.session.measure(MEDIDA)
-      await $.skill.prompt({ skill: 'impl', text: '' })
-      await spawn($, 'Fondo', 'impl:qcc-ejecutor', 'tu-1')
-
-      await $.turn.complete(turno('Espero a mi ejecutor en segundo plano.'))
-      expect(avisos).toEqual([])
-
-      // Sigue en curso: el cierre real, con el agente aún corriendo, lo termina y avisa.
-      await $.turn.complete(turno('CIERRE · x — COMPLETO'))
-      expect(avisos).toEqual(['Flujo terminado: completo'])
-    })
-
-    test('con el agente ya listo, el turno sin CIERRE sí queda interrumpido y avisa', async ($, on) => {
-      const m = motor(on)
-      const avisos = conFlujo(on)
-      motorControlado(on, 'claude-haiku-5-5')
-      m.agentIds.set('Listo', 'ag-1')
-      await $.session.measure(MEDIDA)
-      await $.skill.prompt({ skill: 'impl', text: '' })
-      await spawn($, 'Listo', 'impl:qcc-ejecutor', 'tu-1')
-      await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
-
-      await $.turn.complete(turno('Llegué al límite de uso.'))
-      expect(avisos).toEqual(['Flujo terminado: interrumpido'])
-    })
-
-    test('un Escape (reason aborted) con agentes en vuelo queda interrumpido', async ($, on) => {
-      const m = motor(on)
-      const avisos = conFlujo(on)
-      m.agentIds.set('Fondo', 'ag-1')
-      await $.session.measure(MEDIDA)
-      await $.skill.prompt({ skill: 'impl', text: '' })
-      await spawn($, 'Fondo', 'impl:qcc-ejecutor', 'tu-1')
-
-      await $.turn.complete({ ...turno(''), reason: 'aborted', isAborted: true })
-      expect(avisos).toEqual(['Flujo terminado: interrumpido'])
-    })
-
-    test('un agente de un flujo anterior que quedó corriendo no impide interrumpir el flujo nuevo', async ($, on) => {
-      const m = motor(on)
-      const avisos = conFlujo(on)
-      m.agentIds.set('Viejo', 'ag-1')
-      await $.session.measure(MEDIDA)
-      await spawn($, 'Viejo', 'impl:qcc-ejecutor', 'tu-1')
-      m.reloj.t += 5_000
-      await $.skill.prompt({ skill: 'impl', text: '' })
-
-      await $.turn.complete(turno('Llegué al límite de uso.'))
-      expect(avisos).toEqual(['Flujo terminado: interrumpido'])
-    })
-
-    test('un agente con una tarea de fondo que luego pide herramientas cierra ✓ con su respuesta sin herramientas', async ($, on) => {
-      const m = motor(on)
-      const modelo = motorControlado(on, 'claude-haiku-5-5')
-      m.agentIds.set('Fondo', 'ag-1')
-      await $.session.measure(MEDIDA)
-      const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-      await spawn($, 'Fondo', 'Explore', 'tu-1')
-
-      modelo.pidenHerramienta.add('ag-1')
-      await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
-      await $.tool.call({ tool: 'Bash', command: 'sleep 60', run_in_background: true, agentId: 'ag-1' })
-      // Sigue trabajando con otra herramienta: ya no espera su tarea de fondo.
-      await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
-      modelo.pidenHerramienta.delete('ag-1')
-      await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
-
-      expect(await textosDe(ui)).toContain(' x0')
-      await ui.press({ key: 'pestana-agentes' })
-      expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 herramienta', '✓ '])
-      await ui.unmount()
-    })
+    expect(await textosDe(ui)).toContain(' x0')
+    await ui.press({ key: 'pestana-agentes' })
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 herramienta', '✓ '])
+    await ui.unmount()
   })
 
   test('un Edit que falla sigue lanzando el mismo error y no anota el archivo', async ($, on) => {
@@ -8095,7 +4204,7 @@ describe('agentes en el panel', () => {
     m.fallan.add('src/roto.ts')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Editar', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Editar', 'qcc-ejecutor', 'tu-1')
 
     const error = await editar($, 'src/roto.ts', 'ag-1').then(
       () => null,
@@ -8119,7 +4228,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Algo', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Algo', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Algo', 'qcc-ejecutor', 'tu-1')
     expect(await $.tool.call({ tool: 'Edit', file_path: 42 })).toEqual({ result: 'listo' })
     expect(await $.tool.call({ tool: 'Edit' })).toEqual({ result: 'listo' })
     await $.tool.call({ tool: 'Write', file_path: 'nuevo.md', agentId: 'ag-1' })
@@ -8155,7 +4264,7 @@ describe('agentes en el panel', () => {
     expect(await textosDe(ui)).toContain('ctx   ')
     expect(m.guardados.get('prefs:pestana')).toBe('agentes')
 
-    await spawn($, 'Algo', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Algo', 'qcc-ejecutor', 'tu-1')
     expect((await deAgentes(ui))[0]).toBe('1 agente · 1 corriendo · 0 herramientas')
     await ui.unmount()
   })
@@ -8165,7 +4274,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Algo', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Algo', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Algo', 'qcc-ejecutor', 'tu-1')
     await editar($, 'src/a.ts', 'ag-1')
     await ui.press({ key: 'pestana-agentes' })
     expect((await deAgentes(ui)).slice(0, 1)).toEqual(['1 agente · 1 corriendo · 1 herramienta'])
@@ -8179,7 +4288,7 @@ describe('agentes en el panel', () => {
     expect(m.guardados.get('prefs:pestana')).toBe('agentes')
 
     // Un agente nuevo tras /clear empieza de cero, sin archivos.
-    await spawn($, 'Algo', 'impl:qcc-ejecutor', 'tu-2')
+    await spawn($, 'Algo', 'qcc-ejecutor', 'tu-2')
     expect(await deAgentes(ui)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ ', 'ejecutor', ' 0 s · 0 herr.', '  Algo'])
     await ui.unmount()
   })
@@ -8191,7 +4300,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Editar API', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Editar API', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Editar API', 'qcc-ejecutor', 'tu-1')
     await ui.press({ key: 'pestana-agentes' })
 
     // Sin respuestas todavía: no hay tercera línea.
@@ -8223,7 +4332,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Editar API', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Editar API', 'impl:qcc-ejecutor', 'tu-1')
+    await spawn($, 'Editar API', 'qcc-ejecutor', 'tu-1')
     await ui.press({ key: 'pestana-agentes' })
     const antes = await deAgentes(ui)
 
