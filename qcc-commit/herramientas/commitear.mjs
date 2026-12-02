@@ -21,7 +21,7 @@ const RAMA_VALIDA = /^\w[\w./-]*$/
 const NINGUNA = /^ningun[ao]\.?$/i
 /** Plantillas de `.env` que se versionan: van en su grupo como cualquier archivo. */
 const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template']
-/** Los registros compartidos entre cuentas, los mismos de /impl e /impl-d (`FLUJOS_REGISTROS` lo cambia). */
+/** Los registros compartidos entre cuentas, los mismos de /impl-d (`FLUJOS_REGISTROS` lo cambia). */
 const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
 
 /**

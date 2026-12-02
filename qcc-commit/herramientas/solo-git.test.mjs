@@ -215,13 +215,13 @@ test('hook real: un input que no es JSON no imprime y sale en 0', () => {
 test('esAgenteDeCommit: el agente del plugin y su nombre sin plugin; ningún otro', () => {
   assert.equal(esAgenteDeCommit('commit:qcc-generador-commit'), true)
   assert.equal(esAgenteDeCommit('qcc-generador-commit'), true)
-  for (const otro of [undefined, null, '', 'impl:qcc-ejecutor', 'otro:qcc-generador-commit', 'commit:otro', 'qcc-commit:qcc-generador-commit', 'xqcc-generador-commit', 42]) {
+  for (const otro of [undefined, null, '', 'impl-d:qcc-trabajador-directo', 'otro:qcc-generador-commit', 'commit:otro', 'qcc-commit:qcc-generador-commit', 'xqcc-generador-commit', 42]) {
     assert.equal(esAgenteDeCommit(otro), false, String(otro))
   }
 })
 
 test('hook real: sin agent_type (sesión principal) o con otro agente, ni un git push se niega', () => {
-  for (const evento of [{ tool_name: 'Bash', tool_input: { command: 'git push' } }, { agent_type: 'impl:qcc-ejecutor', tool_name: 'Bash', tool_input: { command: 'git commit -m x' } }, { agent_type: 'otro', tool_name: 'PowerShell', tool_input: { command: 'rm -rf x' } }]) {
+  for (const evento of [{ tool_name: 'Bash', tool_input: { command: 'git push' } }, { agent_type: 'impl-d:qcc-trabajador-directo', tool_name: 'Bash', tool_input: { command: 'git commit -m x' } }, { agent_type: 'otro', tool_name: 'PowerShell', tool_input: { command: 'rm -rf x' } }]) {
     const r = correr(JSON.stringify(evento))
     assert.equal(r.stdout, '')
     assert.equal(r.status, 0)

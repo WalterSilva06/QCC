@@ -1,5 +1,5 @@
 // Historial de flujos: lee `~/.claude/flujos/registros/flujos.jsonl` y arma las líneas de la pestaña «Historial»; arma también el snapshot de
-// límites que lee /impl (`qcc-limites.json`). Puro: sin `$`, para poder probarlo solo.
+// límites que lee /impl-d (`qcc-limites.json`). Puro: sin `$`, para poder probarlo solo.
 
 import type { FilaHistorial } from '../types'
 import { tokens } from './formato'
@@ -22,7 +22,7 @@ export function rutaHistorial(home: string): string | null {
   return rutaRegistro(home, 'flujos', 'flujos.jsonl')
 }
 
-/** «CRÍTICO (#1, #5)» o «sin criterios», sin la explicación que sigue; con cualquier otro texto, sus primeros 30 caracteres (igual que costos.mjs). */
+/** «CRÍTICO (#1, #5)» o «sin criterios», sin la explicación que sigue; con cualquier otro texto, sus primeros 30 caracteres. */
 export function clasificacionCorta(texto: unknown): string {
   const t = typeof texto === 'string' ? texto : texto == null ? '' : String(texto)
 
@@ -172,7 +172,7 @@ function cifraCincoHoras(n: number): string {
   return `5h +${String(Math.round(n * 10) / 10).replace('.', ',')}%`
 }
 
-/** `<config>/qcc-limites.json`, el snapshot de límites que lee /impl: la carpeta de la cuenta es `configDir` (`CLAUDE_CONFIG_DIR`) o `<home>/.claude`; `null` sin ninguna. */
+/** `<config>/qcc-limites.json`, el snapshot de límites que lee /impl-d: la carpeta de la cuenta es `configDir` (`CLAUDE_CONFIG_DIR`) o `<home>/.claude`; `null` sin ninguna. */
 export function rutaLimites(home: string, configDir?: string): string | null {
   const config = configDir?.trim() ?? ''
   if (config !== '') return [config.replace(/[\\/]+$/, ''), 'qcc-limites.json'].join(config.includes('\\') ? '\\' : '/')
@@ -184,7 +184,7 @@ export function rutaLimites(home: string, configDir?: string): string | null {
 }
 
 /**
- * El snapshot que lee `estado.mjs` de /impl al abrir y al cerrar cada flujo: `{ t, five_hour?: { pct, resetsAt }, seven_day?: … }`, con `t` en ISO.
+ * El snapshot que lee `corrida.mjs` de /impl-d al empezar y al cerrar cada corrida: `{ t, five_hour?: { pct, resetsAt }, seven_day?: … }`, con `t` en ISO.
  * Cada ventana va solo si la medición la trae; `null` si no trae ninguna (sin suscripción o antes de la 1.ª respuesta).
  */
 export function snapshotLimites(limites: readonly { kind: string; percentUsed: number; resetsAt?: string }[], t: number): Record<string, unknown> | null {

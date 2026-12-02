@@ -9,9 +9,8 @@
 //   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %`, anota la corrida
 //                                                                   en `registros/impl-d.jsonl` y borra la lectura inicial
 //
-// Límites: mismas reglas que /impl (costos.mjs): una lectura sin snapshot, rota o de más de 10 minutos es «sin dato»
-// (`s/d`, nunca ceros) y un reinicio de la ventana en medio da la cota mínima, el % de la lectura final (`≥+`). Las
-// copia en vez de importar costos.mjs porque cada plugin se instala por separado.
+// Límites: una lectura sin snapshot, rota o de más de 10 minutos es «sin dato» (`s/d`, nunca ceros) y un reinicio
+// de la ventana en medio da la cota mínima, el % de la lectura final (`≥+`).
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -24,7 +23,7 @@ const VENTANAS = [['5h', 'five_hour'], ['sem', 'seven_day']]
 export const LIMITES_MAX_SEG = 10 * 60
 /** Desde este % de la ventana de 5 h, `--inicio` avisa `MARGEN BAJO`: una corrida mediana gasta 10–20 %. */
 export const MARGEN_5H = 85
-/** Líneas por explorador con las que se parte el MAPA (el reparto de /impl). */
+/** Líneas por explorador con las que se parte el MAPA. */
 export const LINEAS_POR_EXPLORADOR = 2000
 const TOPE_MAPA = 60
 const ARBOL_VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
@@ -34,7 +33,7 @@ const VIDA_INICIO_MS = 24 * 3600 * 1000
 const configDe = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
 /** El snapshot del panel en la carpeta de la cuenta (`QCC_LIMITES` lo cambia, para los tests). */
 const rutaLimites = () => process.env.QCC_LIMITES || path.join(configDe(), 'qcc-limites.json')
-/** Los registros compartidos entre cuentas, los mismos de /impl (`FLUJOS_REGISTROS` lo cambia). */
+/** Los registros compartidos entre cuentas, los mismos de /commit (`FLUJOS_REGISTROS` lo cambia). */
 const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
 /** Las lecturas iniciales, en el temporal del sistema (`QCC_IMPL_D_TMP` lo cambia, para los tests). */
 const dirInicio = () => process.env.QCC_IMPL_D_TMP || path.join(os.tmpdir(), 'qcc-impl-d')

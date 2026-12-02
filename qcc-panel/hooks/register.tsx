@@ -363,8 +363,8 @@ function releerHistorial($: EngineInterface): Promise<void> {
 let snapshotEscrito: { clave: string; t: number } | null = null
 
 /**
- * Escribe en la carpeta de la cuenta (`CLAUDE_CONFIG_DIR`, o `~/.claude`) el % de 5 h y semanal de la última medición: `estado.mjs` de /impl lo
- * lee al abrir y al cerrar cada flujo, porque no recibe los límites de otro modo. Nunca rechaza: sin ruta o sin escritura, /impl anota «s/d».
+ * Escribe en la carpeta de la cuenta (`CLAUDE_CONFIG_DIR`, o `~/.claude`) el % de 5 h y semanal de la última medición: `corrida.mjs` de /impl-d
+ * lo lee al empezar y al cerrar cada corrida, porque no recibe los límites de otro modo. Nunca rechaza: sin ruta o sin escritura, /impl-d anota «s/d».
  */
 async function escribirLimites($: EngineInterface, limites: readonly SessionRateLimit[]) {
   try {
@@ -382,7 +382,7 @@ async function escribirLimites($: EngineInterface, limites: readonly SessionRate
     await $.fs.write(ruta, `${JSON.stringify(snapshot)}\n`)
     snapshotEscrito = { clave, t }
   } catch {
-    // Sin snapshot, /impl anota los límites como «s/d».
+    // Sin snapshot, /impl-d anota los límites como «s/d».
   }
 }
 

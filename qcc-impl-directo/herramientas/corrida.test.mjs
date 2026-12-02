@@ -79,7 +79,7 @@ test('mapa parte en subcarpetas lo que pasa del tope y nombra los archivos grand
   assert.deepEqual(mapa([]), ['MAPA: 0 líneas de texto (versionadas y sin commit, sin lockfiles), ~2000 por explorador:'])
 })
 
-test('verificacionDe y reglasDe leen la configuración de /impl con su respaldo', () => {
+test('verificacionDe y reglasDe leen la configuración del repo con su respaldo', () => {
   const dir = temporal('config')
   assert.deepEqual(verificacionDe(dir), ['VERIFICAR: sin .claude/qcc-implementador.json: los del CLAUDE.md o AGENTS.md'])
   assert.equal(reglasDe(dir), 'REGLAS: ninguna')
