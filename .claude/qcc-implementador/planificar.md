@@ -1,7 +1,7 @@
 ## Plan
 
-- Todo cambio visible sube `version` en `qcc-panel/.claude-plugin/plugin.json` y actualiza MODS.md, en los permitidos de la subtarea que hace el cambio (no un extra ni una subtarea aparte). Si varias subtareas cambian algo visible, MODS.md lo actualiza cada una en su parte y la `version` sube una sola vez, en la última que toca el panel.
+- Todo cambio visible sube `version` en `qcc-panel/.claude-plugin/plugin.json` y actualiza MODS.md en el mismo cambio; la `version` sube una sola vez por corrida, aunque cambien varias cosas visibles.
 - Un campo nuevo en un atom es opcional, se lee con `?? 0` (o equivalente) y solo se escribe cuando hay algo que anotar: un valor neutro (`0`, `{}`, `null`) rompe los `toEqual` de los tests.
-- Una subtarea que toca estado compartido entre hooks y además tests nuevos con el motor simulado se parte en lógica pura (`flujo.ts`, `semana.ts`, `formato.ts`) y dibujo (`register.tsx`).
-- Archivo de pendientes: `PENDIENTES.md`, en la raíz (plan.md §3, Pendientes).
-- Queda para el usuario: la comprobación visual con `/reload-plugins` a 49 columnas (y a 32), y `node qcc-implementador/instalar.mjs` si cambió algo de `qcc-implementador/` o `qcc-commit/`.
+- Un cambio que toca estado compartido entre hooks y además suma tests con el motor simulado separa la lógica pura (`flujo.ts`, `semana.ts`, `formato.ts`) del dibujo (`register.tsx`).
+- Archivo de pendientes: `PENDIENTES.md`, en la raíz.
+- Queda para el usuario: la comprobación visual con `/reload-plugins` a 49 columnas (y a 32).
