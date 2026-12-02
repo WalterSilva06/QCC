@@ -11,7 +11,7 @@ const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 const RESET_5H = '2026-11-14T05:00:00.000Z'
 const RESET_SEM = '2026-11-16T09:00:00.000Z'
 const lectura = (t, pct5, pctSem, reset5 = RESET_5H, resetSem = RESET_SEM) => ({ t, five_hour: { pct: pct5, resetsAt: reset5 }, seven_day: { pct: pctSem, resetsAt: resetSem } })
-const temporal = (nombre) => fs.mkdtempSync(path.join(os.tmpdir(), `qcc-impl-d-${nombre}-`))
+const temporal = (nombre) => fs.mkdtempSync(path.join(os.tmpdir(), `qcc-impl-${nombre}-`))
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 
 /** Un repo con `a.txt` en el commit y `suelto.txt` sin seguimiento. */
@@ -119,7 +119,7 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
   const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
   fs.writeFileSync(sesion, lineas([
     uso('viejo', '2026-11-14T00:00:00Z', 999),
-    { type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-d:n</command-name>\n<command-args>-p arregla el login</command-args>' } },
+    { type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:n</command-name>\n<command-args>-p arregla el login</command-args>' } },
     uso('m1', '2026-11-14T01:00:05Z', 5),
     uso('m1', '2026-11-14T01:00:05Z', 5),
     uso('m2', '2026-11-14T01:01:00Z', 7),
@@ -131,13 +131,13 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
     fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: tipo }))
     fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), lineas([uso(`${id}-1`, t, 3, { content: [{ type: 'text', text: texto }] })]))
   }
-  agente('e1', 'impl-d:qcc-explorador-directo', '2026-11-14T01:00:10Z', 'ARCHIVOS')
-  agente('r2', 'impl-d:qcc-revisor-directo', '2026-11-14T01:05:00Z', 'VEREDICTO: APROBADO\nCRITERIOS:')
-  agente('r1', 'impl-d:qcc-revisor-directo', '2026-11-14T01:03:00Z', 'VEREDICTO: RECHAZADO')
-  agente('viejo', 'impl-d:qcc-revisor-directo', '2026-11-13T23:00:00Z', 'VEREDICTO: APROBADO')
-  agente('a1', 'impl-d:qcc-asesor-directo', '2026-11-14T01:02:00Z', 'CONSEJO: SIGUE')
-  agente('t1', 'impl-d:qcc-trabajador-directo', '2026-11-14T01:02:30Z', 'ESTADO: HECHO')
-  agente('t2', 'impl-d:qcc-trabajador-directo', '2026-11-14T01:02:31Z', 'ESTADO: HECHO')
+  agente('e1', 'impl:qcc-explorador-directo', '2026-11-14T01:00:10Z', 'ARCHIVOS')
+  agente('r2', 'impl:qcc-revisor-directo', '2026-11-14T01:05:00Z', 'VEREDICTO: APROBADO\nCRITERIOS:')
+  agente('r1', 'impl:qcc-revisor-directo', '2026-11-14T01:03:00Z', 'VEREDICTO: RECHAZADO')
+  agente('viejo', 'impl:qcc-revisor-directo', '2026-11-13T23:00:00Z', 'VEREDICTO: APROBADO')
+  agente('a1', 'impl:qcc-asesor-directo', '2026-11-14T01:02:00Z', 'CONSEJO: SIGUE')
+  agente('t1', 'impl:qcc-trabajador-directo', '2026-11-14T01:02:30Z', 'ESTADO: HECHO')
+  agente('t2', 'impl:qcc-trabajador-directo', '2026-11-14T01:02:31Z', 'ESTADO: HECHO')
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, '-p arregla el login')
   assert.equal(r.modo, 'normal')
@@ -150,22 +150,22 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
   assert.equal(r.roles.otros, undefined)
 })
 
-test('consumoDe anota el modo paralelo de /impl-d:p', () => {
+test('consumoDe anota el modo paralelo de /impl:p', () => {
   const sesion = path.join(temporal('consumo-paralelo'), 's.jsonl')
-  fs.writeFileSync(sesion, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-d:p</command-name>\n<command-args>aplica plan/largo.md</command-args>' } }))
+  fs.writeFileSync(sesion, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:p</command-name>\n<command-args>aplica plan/largo.md</command-args>' } }))
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, 'aplica plan/largo.md')
   assert.equal(r.modo, 'paralelo')
 })
 
-test('consumoDe anota qué revisó cada revisor de /impl-d:p', () => {
+test('consumoDe anota qué revisó cada revisor de /impl:p', () => {
   const dir = temporal('consumo-frentes')
   const sesion = path.join(dir, 's.jsonl')
-  fs.writeFileSync(sesion, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-d:p</command-name>\n<command-args>x</command-args>' } }))
+  fs.writeFileSync(sesion, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:p</command-name>\n<command-args>x</command-args>' } }))
   const sub = path.join(dir, 's', 'subagents')
   fs.mkdirSync(sub, { recursive: true })
   const revisor = (id, t, prompt, texto) => {
-    fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'impl-d:qcc-revisor-directo' }))
+    fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'impl:qcc-revisor-directo' }))
     fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), [
       { type: 'user', timestamp: t, message: { role: 'user', content: prompt } },
       { type: 'assistant', timestamp: t, message: { id: `${id}-1`, model: 'claude-opus-5-5', usage: { output_tokens: 1 }, content: [{ type: 'text', text: texto }] } },
@@ -184,8 +184,8 @@ test('consumoDe lee el pedido y el modo cuando la sesión lanza la skill con Ski
   const sesion = path.join(temporal('consumo-skill'), 's.jsonl')
   const t = '2026-11-14T01:00:00Z'
   fs.writeFileSync(sesion, [
-    { type: 'user', timestamp: t, message: { content: 'texto pegado… /impl-d:n aplica 1 y 2' } },
-    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl-d:n', args: ' aplica 1 y 2 ' } }], usage: { output_tokens: 1 } } },
+    { type: 'user', timestamp: t, message: { content: 'texto pegado… /impl:n aplica 1 y 2' } },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl:n', args: ' aplica 1 y 2 ' } }], usage: { output_tokens: 1 } } },
   ].map((e) => JSON.stringify(e)).join('\n'))
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, 'aplica 1 y 2')
@@ -209,7 +209,7 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   fs.writeFileSync(huerfana, '{}')
   const dosDias = (Date.now() - 2 * 86_400_000) / 1000
   fs.utimesSync(huerfana, dosDias, dosDias)
-  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_D_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-1', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-1', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
   const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
   const reset = new Date(Date.now() + 3_600_000).toISOString()
   fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
@@ -223,13 +223,13 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   assert.equal(fs.existsSync(huerfana), false)
   const t = new Date().toISOString()
   fs.writeFileSync(path.join(proyecto, 'sesion-1.jsonl'), [
-    { type: 'user', timestamp: t, message: { content: '<command-name>/impl-d:n</command-name>\n<command-args>-p cambia algo</command-args>' } },
+    { type: 'user', timestamp: t, message: { content: '<command-name>/impl:n</command-name>\n<command-args>-p cambia algo</command-args>' } },
     { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 9 } } },
   ].map((e) => JSON.stringify(e)).join('\n'))
   fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
   assert.equal(correr('--fin', '--resultado', 'COMPLETO'), 'LÍMITES: 5h +4 % · sem +0 %')
   assert.deepEqual(fs.readdirSync(tmp), [])
-  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl-d.jsonl'), 'utf8'))
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
   assert.equal(fila.pedido, '-p cambia algo')
   assert.equal(fila.modo, 'normal')
   assert.equal(fila.esfuerzo, 'high')

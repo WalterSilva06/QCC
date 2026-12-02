@@ -1,10 +1,10 @@
 {
   "name": "qcc",
-  "description": "Herramientas personales para Claude Code: panel lateral, /commit y el implementador /impl-d",
+  "description": "Herramientas personales para Claude Code: panel lateral, /commit y el implementador /impl",
   "owner": { "name": "WalterSilva06" },
   "plugins": [
     { "name": "panel", "source": "./qcc-panel" },
     { "name": "commit", "source": "./qcc-commit" },
-    { "name": "impl-d", "source": "./qcc-impl-directo" }
+    { "name": "impl", "source": "./qcc-impl-directo" }
   ]
 }

@@ -1,6 +1,6 @@
 ---
 name: n
-description: "Flujo /impl-d:n, el modo normal de /impl-d: sin plan ni aprobación; explora con Haiku (hasta 24 en paralelo), un asesor Opus revisa el enfoque antes de editar, la sesión implementa (Opus, con el esfuerzo de /effort), verifica y cierra con una revisión independiente (Opus high, o xhigh si la sesión va en high o más), el % de los límites que gastó y una fila en registros/impl-d.jsonl. Solo cuando el usuario escribe /impl-d:n; nunca por iniciativa propia."
+description: "Flujo /impl:n, el modo normal de /impl: sin plan ni aprobación; explora con Haiku (hasta 24 en paralelo), un asesor Opus revisa el enfoque antes de editar, la sesión implementa (Opus, con el esfuerzo de /effort), verifica y cierra con una revisión independiente (Opus high, o xhigh si la sesión va en high o más), el % de los límites que gastó y una fila en registros/impl.jsonl. Solo cuando el usuario escribe /impl:n; nunca por iniciativa propia."
 argument-hint: "[-p] <qué cambiar>"
 model: opus
 allowed-tools:
@@ -18,7 +18,7 @@ allowed-tools:
   - Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*)
 ---
 
-# /impl-d:n
+# /impl:n
 
 Implementas tú el pedido, sin planificador, plan ni aprobación. La exploración y la revisión van a subagentes: lo que lees tú se paga en cada pedido, y cada pedido relee todo tu contexto. Por eso pides en un mismo mensaje todas las lecturas, ediciones y comandos que no dependen entre sí. Con Code Mode (la herramienta REPL), un mismo mensaje es un mismo script con `Promise.all`, y una salida que trae «Part of this output was cut» la terminas de leer en el archivo que nombra antes de seguir. Todo lo que escribes va en español.
 
@@ -36,11 +36,11 @@ Si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) 
 
 ## 0. Preflight
 
-- Pedido vacío → responde `Uso: /impl-d:n [-p] <qué cambiar>` y termina. Si no pide cambios (revisar, analizar, auditar), dilo y termina.
+- Pedido vacío → responde `Uso: /impl:n [-p] <qué cambiar>` y termina. Si no pide cambios (revisar, analizar, auditar), dilo y termina.
 - **Esfuerzo:** el de la sesión, `${CLAUDE_EFFORT}`, que el usuario elige con `/effort` antes de la corrida. El revisor va un nivel arriba: con `high` o `xhigh`, `effort: "xhigh"`; con `max`, `effort: "max"`; con otro, sin override (high). Si lleva override y tu herramienta Agent no tiene el parámetro `effort`, dilo y termina.
 - Si tu herramienta Agent no tiene el parámetro `run_in_background`, fork mode está activo y la revisión perdería Opus: dilo (se apaga con `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json`, reiniciando Claude Code) y termina.
 - **Límites:** con `MARGEN BAJO` en `LÍMITES`, con `-p` vas directo al cierre con `DETENIDO (límite: 5h <n> %)`; sin `-p`, AskUserQuestion si seguir.
-- **Verificación:** la lista `VERIFICAR` de arriba; si remite al CLAUDE.md o AGENTS.md, sus comandos de verificación. Sin ninguno, AskUserQuestion qué comandos verifican el proyecto, o seguir solo con revisión, y si los guardas para las próximas corridas en `.claude/qcc-implementador.json` (`{ "verificar": [{ "nombre": "test", "cmd": "<comando>", "rutas": ["web/**"], "paralelo": true }] }`, con `rutas` y `paralelo` opcionales); con un sí, lo escribes con Write (en /impl-d:p, un trabajador) como parte del cambio y lo dices en `NOTAS` del revisor.
+- **Verificación:** la lista `VERIFICAR` de arriba; si remite al CLAUDE.md o AGENTS.md, sus comandos de verificación. Sin ninguno, AskUserQuestion qué comandos verifican el proyecto, o seguir solo con revisión, y si los guardas para las próximas corridas en `.claude/qcc-implementador.json` (`{ "verificar": [{ "nombre": "test", "cmd": "<comando>", "rutas": ["web/**"], "paralelo": true }] }`, con `rutas` y `paralelo` opcionales); con un sí, lo escribes con Write (en /impl:p, un trabajador) como parte del cambio y lo dices en `NOTAS` del revisor.
 - **Reglas del proyecto:** la línea `REGLAS`: tú lees las de la sesión, el explorador recibe la suya y el revisor la suya. Mandan junto con el CLAUDE.md y, con `MEMORIA`, con la memoria del proyecto, que lees tú y recibe el revisor.
 
 ## 1. Exploración
@@ -49,7 +49,7 @@ Sin exploración solo si el MAPA suma menos de ~2.000 líneas: lees tú. Si no, 
 
 - **Reparto:** las líneas del MAPA que toca el pedido, con sus tests y documentos. Cada explorador cubre ~2.000 líneas, nunca más de 2.200, con su `ÁREA` por carpeta y sin solapar; una línea del MAPA que pasa de eso se parte por grupos de archivos (los grandes los nombra el MAPA). Un área que cabe en uno no se reparte. Hasta 24, todos en un mismo mensaje; uno que el harness no deja arrancar (tiene tope de subagentes simultáneos) lo relanzas en cuanto termina otro.
 - **No caben en 24:** con `-p`, los archivos que el pedido nombra y los que importan o los importan; sin `-p`, AskUserQuestion qué acotar. Lo que queda afuera va a «Riesgos pendientes» como no explorado.
-- Agent `impl-d:qcc-explorador-directo`, sin overrides y con `run_in_background: false`. El prompt, nada más; el `PEDIDO` va literal, y lo que esa área tiene que buscar va en `FOCO`:
+- Agent `impl:qcc-explorador-directo`, sin overrides y con `run_in_background: false`. El prompt, nada más; el `PEDIDO` va literal, y lo que esa área tiene que buscar va en `FOCO`:
 
 ```
 PEDIDO: <literal>
@@ -63,7 +63,7 @@ REGLAS: <la ruta del explorador en REGLAS | ninguna>
 
 ## 2. Implementación
 
-**Antes de editar**, Agent `impl-d:qcc-asesor-directo`, sin overrides y con `run_in_background: false`. El prompt, nada más:
+**Antes de editar**, Agent `impl:qcc-asesor-directo`, sin overrides y con `run_in_background: false`. El prompt, nada más:
 
 ```
 PEDIDO: <literal>
@@ -93,7 +93,7 @@ LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 
 ## 4. Revisión
 
-Agent `impl-d:qcc-revisor-directo`, con el `effort` de «Esfuerzo» como único override y `run_in_background: false`. El prompt, nada más:
+Agent `impl:qcc-revisor-directo`, con el `effort` de «Esfuerzo» como único override y `run_in_background: false`. El prompt, nada más:
 
 ```
 PEDIDO: <literal>
@@ -116,7 +116,7 @@ NOTAS: <lo que decidiste y lo que no hiciste, ≤ 5 líneas | ninguna>
 
 ## 5. Cierre
 
-Con lo de segundo plano ya parado: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl-d.jsonl`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes».
+Con lo de segundo plano ya parado: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl.jsonl`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes».
 
 Luego el bloque, una sola vez y sin texto antes ni después. `COMPLETO (sin verificar: …)` cuando la revisión aprobó pero algo que el pedido pide quedó sin probar.
 

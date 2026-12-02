@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Lo que /impl-d necesita al empezar y al cerrar una corrida (ver FLUJOS.md#impl-d y LIMITES.md).
+// Lo que /impl necesita al empezar y al cerrar una corrida (ver FLUJOS.md#impl y LIMITES.md).
 //
 //   node <plugin>/herramientas/corrida.mjs --inicio                 la skill lo corre al cargar: imprime LÍMITES, BASE,
 //                                                                   MAPA, VERIFICAR, REGLAS y MEMORIA y anota la lectura
@@ -7,7 +7,7 @@
 //   node <plugin>/herramientas/corrida.mjs --diff <árbol> [args]    `git diff <árbol> <estado actual> [args]`, con los
 //                                                                   archivos sin seguimiento (args: `--stat`, `-- <rutas>`)
 //   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %`, anota la corrida
-//                                                                   en `registros/impl-d.jsonl` y borra la lectura inicial
+//                                                                   en `registros/impl.jsonl` y borra la lectura inicial
 //
 // Límites: una lectura sin snapshot, rota o de más de 10 minutos es «sin dato» (`s/d`, nunca ceros) y un reinicio
 // de la ventana en medio da la cota mínima, el % de la lectura final (`≥+`).
@@ -35,8 +35,8 @@ const configDe = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), 
 const rutaLimites = () => process.env.QCC_LIMITES || path.join(configDe(), 'qcc-limites.json')
 /** Los registros compartidos entre cuentas, los mismos de /commit (`FLUJOS_REGISTROS` lo cambia). */
 const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
-/** Las lecturas iniciales, en el temporal del sistema (`QCC_IMPL_D_TMP` lo cambia, para los tests). */
-const dirInicio = () => process.env.QCC_IMPL_D_TMP || path.join(os.tmpdir(), 'qcc-impl-d')
+/** Las lecturas iniciales, en el temporal del sistema (`QCC_IMPL_TMP` lo cambia, para los tests). */
+const dirInicio = () => process.env.QCC_IMPL_TMP || path.join(os.tmpdir(), 'qcc-impl')
 const sesionId = () => (/^[\w-]+$/.test(process.env.CLAUDE_CODE_SESSION_ID ?? '') ? process.env.CLAUDE_CODE_SESSION_ID : 'sin-sesion')
 const rutaInicio = () => path.join(dirInicio(), `${sesionId()}.json`)
 /** Carpeta de `projects/` de un directorio: Claude Code la nombra con la ruta, cada carácter no alfanumérico como `-`. */
@@ -95,7 +95,7 @@ export function arbolActual(cwd = process.cwd()) {
   let copia
   try {
     const indice = path.resolve(cwd, git(cwd, ['rev-parse', '--git-path', 'index']))
-    copia = path.join(os.tmpdir(), `qcc-impl-d-indice-${process.pid}-${Date.now()}`)
+    copia = path.join(os.tmpdir(), `qcc-impl-indice-${process.pid}-${Date.now()}`)
     if (fs.existsSync(indice)) fs.copyFileSync(indice, copia)
     const env = { ...process.env, GIT_INDEX_FILE: copia }
     git(cwd, ['add', '-A'], env)
@@ -212,11 +212,11 @@ const leerJsonl = (archivo) => {
   }
 }
 
-/** El comando que abre la corrida: `/impl-d:n` o el modo paralelo `/impl-d:p`. */
-const RE_COMANDO = /<command-name>\/(impl-d:[np])<\/command-name>/
+/** El comando que abre la corrida: `/impl:n` o el modo paralelo `/impl:p`. */
+const RE_COMANDO = /<command-name>\/(impl:[np])<\/command-name>/
 
-/** El `modo` de la fila según la skill; `/impl-d:n` es `normal`. */
-const MODOS = { 'impl-d:p': 'paralelo' }
+/** El `modo` de la fila según la skill; `/impl:n` es `normal`. */
+const MODOS = { 'impl:p': 'paralelo' }
 
 /**
  * Las aperturas de la corrida en el transcript, `[{ t, skill, args }]`: el comando escrito al principio del mensaje o,
@@ -231,7 +231,7 @@ function invocacionesDe(eventos) {
     }
     if (e.type !== 'assistant' || !Array.isArray(c)) return []
     return c
-      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl-d:[np]$/.test(b.input?.skill ?? ''))
+      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[np]$/.test(b.input?.skill ?? ''))
       .map((b) => ({ t: e.timestamp, skill: b.input.skill.replace(/^\//, ''), args: b.input.args ?? '' }))
   })
 }
@@ -254,7 +254,7 @@ function tokensDe(eventos, desde, hasta) {
   return r
 }
 
-/** Qué revisó un revisor de `/impl-d:p`, por su prompt: `frente <n> ` o `integración `; vacío en `/impl-d:n`. */
+/** Qué revisó un revisor de `/impl:p`, por su prompt: `frente <n> ` o `integración `; vacío en `/impl:n`. */
 function revisado(eventos) {
   const c = eventos.find((e) => e.type === 'user')?.message?.content
   const prompt = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text ?? '').join('\n') : ''
@@ -266,9 +266,9 @@ function revisado(eventos) {
 /**
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
- * en orden (en `/impl-d:p`, con lo que revisó delante: `frente 2 RECHAZADO`, `integración APROBADO`) y el `pedido`
- * (los argumentos del último `/impl-d:n` o `/impl-d:p`, escrito o lanzado con Skill, hasta un minuto después de `desde`) y su `modo`
- * (`normal`, `paralelo` con `/impl-d:p`, `s/d` sin comando).
+ * en orden (en `/impl:p`, con lo que revisó delante: `frente 2 RECHAZADO`, `integración APROBADO`) y el `pedido`
+ * (los argumentos del último `/impl:n` o `/impl:p`, escrito o lanzado con Skill, hasta un minuto después de `desde`) y su `modo`
+ * (`normal`, `paralelo` con `/impl:p`, `s/d` sin comando).
  */
 export function consumoDe(sesion, desde, hasta) {
   const principal = leerJsonl(sesion)
@@ -390,7 +390,7 @@ function fin(argv) {
       veredictos,
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
-    fs.appendFileSync(path.join(rutaRegistros(), 'impl-d.jsonl'), JSON.stringify(fila) + '\n')
+    fs.appendFileSync(path.join(rutaRegistros(), 'impl.jsonl'), JSON.stringify(fila) + '\n')
   } catch (e) {
     console.log(`REGISTRO: no (${e.message})`)
   }

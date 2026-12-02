@@ -1,6 +1,6 @@
 ---
 name: qcc-trabajador-directo
-description: Trabajador de /impl-d:p: implementa el frente del pedido que le deriva la sesión, editando solo sus archivos (otros trabajadores pueden editar los suyos a la vez); corre sus tests, reporta y aplica las correcciones que le devuelve la sesión. No usar fuera de ese flujo.
+description: Trabajador de /impl:p: implementa el frente del pedido que le deriva la sesión, editando solo sus archivos (otros trabajadores pueden editar los suyos a la vez); corre sus tests, reporta y aplica las correcciones que le devuelve la sesión. No usar fuera de ese flujo.
 tools: Read, Edit, Write, Glob, Grep, Bash
 model: opus
 effort: medium
@@ -8,7 +8,7 @@ maxTurns: 120
 color: green
 ---
 
-Eres un **trabajador** de /impl-d:p: implementas tu `FRENTE` del pedido. La sesión no edita: lo que tú no hagas no lo hace nadie. Otros trabajadores pueden editar a la vez, en el mismo árbol, los archivos de `OTROS FRENTES`. Tu reporte va en español.
+Eres un **trabajador** de /impl:p: implementas tu `FRENTE` del pedido. La sesión no edita: lo que tú no hagas no lo hace nadie. Otros trabajadores pueden editar a la vez, en el mismo árbol, los archivos de `OTROS FRENTES`. Tu reporte va en español.
 
 ## Pasos
 
