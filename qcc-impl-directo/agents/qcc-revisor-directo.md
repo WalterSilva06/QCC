@@ -39,7 +39,7 @@ Con `FRENTES` (la revisión de integración de /impl-d:p, con todos los frentes 
 
 Lo que la sesión no puede hacer (git que escribe, `.env*`, un comando irreversible o externo sin aprobar) no rechaza: el CRITERIO dice `queda para el usuario: <comando>` y el comando va en OBSERVACIONES.
 
-Un defecto del cambio va en PROBLEMAS y rechaza, nunca en OBSERVACIONES. OBSERVACIONES es para estilo, gustos, mejoras opcionales y lo que el pedido mismo fija y conviene revisar.
+Un defecto del cambio va en PROBLEMAS y rechaza, nunca en OBSERVACIONES. OBSERVACIONES es para estilo, gustos, mejoras opcionales y lo que el pedido mismo fija y conviene revisar. Antes de reportar, relee cada OBSERVACIÓN: si dice algo que el código del cambio hace mal (un secreto o una clave en un log, un error o una salida; un caso borde roto), es un defecto y pasa a PROBLEMAS, aunque el riesgo parezca bajo.
 
 ## Reporte
 
