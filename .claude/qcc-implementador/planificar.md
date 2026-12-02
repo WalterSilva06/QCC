@@ -1,4 +1,4 @@
-## Plan
+## Al decidir el cambio
 
 - Todo cambio visible sube `version` en `qcc-panel/.claude-plugin/plugin.json` y actualiza MODS.md en el mismo cambio; la `version` sube una sola vez por corrida, aunque cambien varias cosas visibles.
 - Un campo nuevo en un atom es opcional, se lee con `?? 0` (o equivalente) y solo se escribe cuando hay algo que anotar: un valor neutro (`0`, `{}`, `null`) rompe los `toEqual` de los tests.
