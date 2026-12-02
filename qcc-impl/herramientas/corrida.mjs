@@ -39,6 +39,8 @@ const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir
 const dirInicio = () => process.env.QCC_IMPL_TMP || path.join(os.tmpdir(), 'qcc-impl')
 const sesionId = () => (/^[\w-]+$/.test(process.env.CLAUDE_CODE_SESSION_ID ?? '') ? process.env.CLAUDE_CODE_SESSION_ID : 'sin-sesion')
 const rutaInicio = () => path.join(dirInicio(), `${sesionId()}.json`)
+/** El comienzo de los archivos de estado de `trabajar.mjs` (`/impl:o`): `<prefijo><frente>.json` y el mensaje `<prefijo><frente>.md`. */
+export const prefijoOpencode = () => path.join(dirInicio(), `${sesionId()}.opencode-`)
 /** Carpeta de `projects/` de un directorio: Claude Code la nombra con la ruta, cada carácter no alfanumérico como `-`. */
 const carpetaProyecto = (cwd) => path.join(configDe(), 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
 
@@ -212,11 +214,11 @@ const leerJsonl = (archivo) => {
   }
 }
 
-/** El comando que abre la corrida: `/impl:n` o el modo paralelo `/impl:p`. */
-const RE_COMANDO = /<command-name>\/(impl:[np])<\/command-name>/
+/** El comando que abre la corrida: `/impl:n`, el modo paralelo `/impl:p` o el de opencode `/impl:o`. */
+const RE_COMANDO = /<command-name>\/(impl:[npo])<\/command-name>/
 
 /** El `modo` de la fila según la skill; `/impl:n` es `normal`. */
-const MODOS = { 'impl:p': 'paralelo' }
+const MODOS = { 'impl:p': 'paralelo', 'impl:o': 'opencode' }
 
 /**
  * Las aperturas de la corrida en el transcript, `[{ t, skill, args }]`: el comando escrito al principio del mensaje o,
@@ -231,7 +233,7 @@ function invocacionesDe(eventos) {
     }
     if (e.type !== 'assistant' || !Array.isArray(c)) return []
     return c
-      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[np]$/.test(b.input?.skill ?? ''))
+      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[npo]$/.test(b.input?.skill ?? ''))
       .map((b) => ({ t: e.timestamp, skill: b.input.skill.replace(/^\//, ''), args: b.input.args ?? '' }))
   })
 }
@@ -254,7 +256,7 @@ function tokensDe(eventos, desde, hasta) {
   return r
 }
 
-/** Qué revisó un revisor de `/impl:p`, por su prompt: `frente <n> ` o `integración `; vacío en `/impl:n`. */
+/** Qué revisó un revisor de `/impl:p` o `/impl:o`, por su prompt: `frente <n> ` o `integración `; vacío en `/impl:n`. */
 function revisado(eventos) {
   const c = eventos.find((e) => e.type === 'user')?.message?.content
   const prompt = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text ?? '').join('\n') : ''
@@ -266,9 +268,9 @@ function revisado(eventos) {
 /**
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
- * en orden (en `/impl:p`, con lo que revisó delante: `frente 2 RECHAZADO`, `integración APROBADO`) y el `pedido`
- * (los argumentos del último `/impl:n` o `/impl:p`, escrito o lanzado con Skill, hasta un minuto después de `desde`) y su `modo`
- * (`normal`, `paralelo` con `/impl:p`, `s/d` sin comando).
+ * en orden (en `/impl:p` y `/impl:o`, con lo que revisó delante: `frente 2 RECHAZADO`, `integración APROBADO`) y el `pedido`
+ * (los argumentos del último `/impl:n`, `/impl:p` u `/impl:o`, escrito o lanzado con Skill, hasta un minuto después de `desde`)
+ * y su `modo` (`normal`, `paralelo` con `/impl:p`, `opencode` con `/impl:o`, `s/d` sin comando).
  */
 export function consumoDe(sesion, desde, hasta) {
   const principal = leerJsonl(sesion)
@@ -335,6 +337,8 @@ function inicio() {
   const lectura = leer()
   const base = arbolActual(cwd)
   limpiarViejas(dirInicio())
+  // El estado de opencode que dejó una corrida cortada de esta sesión no es de esta corrida.
+  opencodeDe()
   fs.mkdirSync(dirInicio(), { recursive: true })
   fs.writeFileSync(rutaInicio(), JSON.stringify({ t: lectura.t, lectura, base, cwd, raiz }))
   let lineasMapa = ['MAPA: s/d (sin git)']
@@ -354,6 +358,37 @@ function inicio() {
   ].join('\n'))
 }
 
+/**
+ * Lo que gastaron los frentes de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
+ * estado (`/impl:n` y `/impl:p`). Borra sus archivos.
+ */
+function opencodeDe() {
+  const prefijo = path.basename(prefijoOpencode())
+  let archivos = []
+  try {
+    archivos = fs.readdirSync(dirInicio()).filter((f) => f.startsWith(prefijo))
+  } catch {}
+  const estados = []
+  for (const f of archivos) {
+    const archivo = path.join(dirInicio(), f)
+    if (f.endsWith('.json')) {
+      try {
+        estados.push(JSON.parse(fs.readFileSync(archivo, 'utf8')))
+      } catch {}
+    }
+    fs.rmSync(archivo, { force: true })
+  }
+  if (!estados.length) return undefined
+  const r = { agentes: estados.length, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
+  for (const e of estados) {
+    r.pedidos += e.pedidos ?? 0
+    for (const k of Object.keys(r.tokens)) r.tokens[k] += e.tokens?.[k] ?? 0
+    r.costo += e.costo ?? 0
+  }
+  r.costo = Math.round(r.costo * 1e6) / 1e6
+  return r
+}
+
 function fin(argv) {
   const i = argv.indexOf('--resultado')
   const resultado = i >= 0 && argv[i + 1] ? argv[i + 1] : 's/d'
@@ -363,6 +398,7 @@ function fin(argv) {
     ini = JSON.parse(fs.readFileSync(archivo, 'utf8'))
   } catch {}
   fs.rmSync(archivo, { force: true })
+  const opencode = opencodeDe()
   const lectura = leer()
   const limites = resumen(ini?.lectura, lectura)
   console.log(`LÍMITES: ${limites}${ini ? '' : ' (sin lectura inicial)'}`)
@@ -370,6 +406,8 @@ function fin(argv) {
   try {
     const sesion = path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)
     const { roles, veredictos, pedido, modo } = consumoDe(sesion, ini.t, lectura.t)
+    // En /impl:o los trabajadores Opus salen solo de la escalada.
+    if (opencode) roles.opencode = { ...opencode, escalados: roles.trabajador?.agentes ?? 0 }
     const fila = {
       v: 1,
       t: lectura.t,

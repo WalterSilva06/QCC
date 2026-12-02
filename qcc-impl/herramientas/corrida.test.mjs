@@ -167,6 +167,19 @@ test('consumoDe anota el modo paralelo de /impl:p', () => {
   assert.equal(r.modo, 'paralelo')
 })
 
+test('consumoDe anota el modo opencode de /impl:o, escrito o lanzado con Skill', () => {
+  const dir = temporal('consumo-opencode')
+  const escrito = path.join(dir, 'a.jsonl')
+  fs.writeFileSync(escrito, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
+  const skill = path.join(dir, 'b.jsonl')
+  fs.writeFileSync(skill, JSON.stringify({ type: 'assistant', timestamp: '2026-11-14T01:00:00Z', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: '/impl:o', args: 'aplica plan.md' } }], usage: { output_tokens: 1 } } }))
+  for (const sesion of [escrito, skill]) {
+    const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+    assert.equal(r.pedido, 'aplica plan.md')
+    assert.equal(r.modo, 'opencode')
+  }
+})
+
 test('consumoDe anota qué revisó cada revisor de /impl:p', () => {
   const dir = temporal('consumo-frentes')
   const sesion = path.join(dir, 's.jsonl')
@@ -246,5 +259,36 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   assert.equal(fila.limites, '5h +4 % · sem +0 %')
   assert.ok(fila.edad.inicio >= 0 && fila.edad.inicio < 60 && fila.edad.fin >= 0 && fila.edad.fin < 60, JSON.stringify(fila.edad))
   assert.deepEqual(fila.roles.sesion.tokens, { entrada: 1, leidos: 0, escritos: 0, salida: 9 })
+  assert.equal(fila.roles.opencode, undefined)
   assert.equal(correr('--fin'), 'LÍMITES: 5h s/d · sem s/d (sin lectura inicial)')
+})
+
+test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo borra', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-opencode')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-o', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const estado = (frente, pedidos, tokens, costo) => fs.writeFileSync(path.join(tmp, `sesion-o.opencode-${frente}.json`), JSON.stringify({ frente, sesion: `ses_${frente}`, archivos: [], correcciones: 0, pedidos, tokens, costo }))
+  estado('9', 50, { entrada: 50, leidos: 50, escritos: 50, salida: 50 }, 1)
+  correr('--inicio')
+  assert.equal(fs.existsSync(path.join(tmp, 'sesion-o.opencode-9.json')), false)
+  const t = new Date().toISOString()
+  const sub = path.join(proyecto, 'sesion-o', 'subagents')
+  fs.mkdirSync(sub, { recursive: true })
+  fs.writeFileSync(path.join(proyecto, 'sesion-o.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: '<command-name>/impl:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
+  fs.writeFileSync(path.join(sub, 'agent-t.meta.json'), JSON.stringify({ agentType: 'impl:qcc-trabajador' }))
+  fs.writeFileSync(path.join(sub, 'agent-t.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: 'PEDIDO: x\nFRENTE: 2 · b' } }))
+  estado('1', 3, { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, 0.001)
+  estado('2', 2, { entrada: 1, leidos: 0, escritos: 0, salida: 3 }, 0.0005)
+  fs.writeFileSync(path.join(tmp, 'sesion-o.opencode-1.md'), 'encargo')
+  fs.writeFileSync(path.join(tmp, 'otra.opencode-1.json'), '{}')
+  correr('--fin', '--resultado', 'COMPLETO')
+  const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.modo, 'opencode')
+  assert.deepEqual(fila.roles.opencode, { agentes: 2, pedidos: 5, tokens: { entrada: 11, leidos: 100, escritos: 5, salida: 10 }, costo: 0.0015, escalados: 1 })
+  assert.deepEqual(fs.readdirSync(tmp), ['otra.opencode-1.json'])
 })
