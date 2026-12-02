@@ -126,6 +126,49 @@ test('normalizarRuta: barras y barra final siempre; /d/ y mayúsculas solo en Wi
   assert.equal(normalizarRuta('a\\B', false), 'a/B')
 })
 
+const COMMITEAR = fileURLToPath(new URL('./commitear.mjs', import.meta.url))
+const RESPUESTA = 'ALCANCE: todo (1 archivos)\nCOMMIT 1\nARCHIVOS:\n- a.md\nRESUMEN: Usa `x`, $HOME, $(y) y {a,b}; a | b && c > f\nDESCRIPCIÓN:\nninguna\nEXCLUIDOS:\nninguno\nNOTA: ninguna'
+
+/** La llamada de /commit a commitear.mjs, con lo que cada test cambia. */
+function llamada(cuerpo, { ruta = COMMITEAR, modo = 'push', delimitador = "<<'RESPUESTA'" } = {}) {
+  return `node "${ruta}" --modo ${modo} ${delimitador}\n${cuerpo}\nRESPUESTA`
+}
+
+test('motivoDe deja pasar en Bash la llamada exacta a commitear.mjs con su heredoc', () => {
+  for (const comando of [
+    llamada(RESPUESTA),
+    llamada(RESPUESTA, { modo: 'solo' }),
+    llamada(RESPUESTA, { modo: 'rama' }),
+    llamada(RESPUESTA, { ruta: COMMITEAR.replace(/\\/g, '/') }),
+    llamada(RESPUESTA) + '\n',
+    llamada('RESPUESTA \n RESPUESTA\nxRESPUESTA'),
+    `node "${COMMITEAR}" --modo push <<'RESPUESTA'\nRESPUESTA`,
+  ]) assert.equal(motivoDe(comando, CWD, 'Bash'), null, comando)
+})
+
+test('motivoDe niega cualquier otra forma de correr commitear.mjs', () => {
+  for (const [nombre, comando, herramienta = 'Bash'] of [
+    ['otro script', llamada(RESPUESTA, { ruta: COMMITEAR.replace('commitear.mjs', 'solo-git.mjs') })],
+    ['commitear.mjs de otra carpeta', llamada(RESPUESTA, { ruta: 'D:/otro/herramientas/commitear.mjs' })],
+    ['otro modo', llamada(RESPUESTA, { modo: 'force' })],
+    ['--archivo', `node "${COMMITEAR}" --modo push --archivo r.txt`],
+    ['--archivo junto al heredoc', llamada(RESPUESTA, { modo: 'push --archivo r.txt' })],
+    ['comando después de RESPUESTA', llamada(RESPUESTA) + '\nrm -rf x'],
+    ['RESPUESTA en medio', llamada('a\nRESPUESTA\nrm -rf x')],
+    ['delimitador con comillas dobles', llamada(RESPUESTA, { delimitador: '<<"RESPUESTA"' })],
+    ['delimitador sin comillas', llamada(RESPUESTA, { delimitador: '<<RESPUESTA' })],
+    ['<<-', llamada(RESPUESTA, { delimitador: "<<-'RESPUESTA'" })],
+    ['algo después del delimitador', llamada(RESPUESTA, { delimitador: "<<'RESPUESTA' && rm -rf x" })],
+    ['$ en la ruta', llamada(RESPUESTA, { ruta: '$(rm -rf x)/commitear.mjs' })],
+    ['barra invertida final en la ruta', llamada(RESPUESTA, { ruta: COMMITEAR + '\\' })],
+    ['barra final en la ruta', llamada(RESPUESTA, { ruta: COMMITEAR + '/' })],
+    ['retorno de carro', llamada(RESPUESTA).replace(/\n/g, '\r\n')],
+    ['sin RESPUESTA al final', `node "${COMMITEAR}" --modo push <<'RESPUESTA'\n${RESPUESTA}`],
+    ['cd antes', `cd ${CWD} && ${llamada(RESPUESTA)}`],
+    ['PowerShell', llamada(RESPUESTA), 'PowerShell'],
+  ]) assert.equal(typeof motivoDe(comando, CWD, herramienta), 'string', nombre)
+})
+
 const AGENTE = 'commit:qcc-generador-commit'
 
 /** Corre la guardia como hook real y devuelve el resultado. */
@@ -150,6 +193,12 @@ test('hook real: el cd al cwd del evento y el 2>/dev/null pasan; un cd a otra ca
 test('hook real: PowerShell con git status --short pasa sin salida', () => {
   const r = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'PowerShell', tool_input: { command: 'git status --short' } }))
   assert.equal(r.stdout, '')
+})
+
+test('hook real: la llamada del agente a commitear.mjs pasa en Bash y se niega en PowerShell', () => {
+  const evento = (tool_name) => JSON.stringify({ agent_type: AGENTE, tool_name, cwd: CWD, tool_input: { command: llamada(RESPUESTA) } })
+  assert.equal(correr(evento('Bash')).stdout, '')
+  assert.equal(JSON.parse(correr(evento('PowerShell')).stdout).hookSpecificOutput.permissionDecision, 'deny')
 })
 
 test('hook real: otra herramienta pasa sin salida', () => {
