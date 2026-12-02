@@ -25,7 +25,7 @@ Son herramientas personales, en cuatro plugins del marketplace `qcc` (`.claude-p
 | 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo, el historial de flujos y los subagentes. | [MODS.md](MODS.md) |
 | 🧭 `impl` | `qcc-implementador/` | `/impl` (experimental): explora, planifica, pide aprobación, ejecuta por subtareas y cierra con una revisión final independiente. | [FLUJOS.md](FLUJOS.md) |
 | ⚡ `impl-d` | `qcc-impl-directo/` | `/impl-d:n`, el flujo principal y el recomendado, y `:p` (experimental): sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl-d) |
-| 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios, con push opcional; la sesión en Haiku low y el agente en Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
+| 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios, con push opcional; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
 ## Panel
 
@@ -56,28 +56,28 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 | `/impl <qué cambiar>` | Cambios con exploración, plan aprobado por el usuario, ejecución por subtareas, verificación real y revisión final independiente. Un flujo cortado (límite de uso, sesión cerrada, otra cuenta) se sigue con `/impl reanudar` sin perder lo hecho: el cierre suma todas sus sesiones en una sola fila del historial. Con `/impl -p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). |
 | `/impl-d:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó, como `/impl`. Acepta `-p`, igual que `/impl`. Sin carpeta de flujo ni pasos en el panel; cada corrida queda en `registros/impl-d.jsonl`. |
 | `/impl-d:p <qué cambiar>` | Igual que `/impl-d:n`, pero la sesión no edita: parte el pedido en frentes parejos sin archivos en común y los deriva a la vez a trabajadores Opus, con cada corrección; revisa cada frente al terminar mientras siguen los demás, verifica y cierra con una revisión de la integración. Su contexto queda chico en tareas largas. |
-| `/commit [por qué]` | Separa los cambios sin commit en grupos lógicos y hace un commit en español por grupo. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
+| `/commit [--solo \| --rama] [por qué]` | Separa los cambios sin commit en grupos lógicos, hace un commit en español por grupo y los sube con push, sin preguntar. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
 
 > [!TIP]
 > Para cambios de documentación o pequeños conviene trabajar directo en vez de usar un flujo completo.
 
 ## /commit
 
-![Uso de /commit: pregunta qué hacer, agrupa los cambios y hace un commit por grupo](docs/img/commit.svg)
+![Uso de /commit: agrupa los cambios, hace un commit por grupo y los sube con push](docs/img/commit.svg)
 
 ```
 /commit
 /commit arregla el freno de contexto del panel
+/commit --solo arregla el freno de contexto del panel
 ```
 
-El texto opcional es el porqué del cambio: el agente lo usa para escribir los mensajes.
+El texto opcional es el porqué del cambio: el agente lo usa para escribir los mensajes. `--solo` (sin push) o `--rama` (en una rama nueva) van antes del texto.
 
-1. **Pregunta** qué hacer: commit + push (recomendado), solo commit o commit en una rama nueva. Sin poder preguntar (`claude -p`), hace solo commit.
-2. **Agrupa:** el agente `qcc-generador-commit` (Haiku high) lee todo lo que no tiene commit, esté o no en stage, y lo separa en grupos lógicos: el código con sus tests y su documentación. Su guardia `solo-git` le deja correr solo `git status`, `diff`, `log` y `show`.
-3. **Hace un commit por grupo**, con el mensaje en español, sin `--amend`, `--no-verify` ni atribuciones a Claude: el autor es tu cuenta de git.
-4. **Sube** con `git push -u origin HEAD`, salvo con «Solo commit». Nunca `--force`.
+1. **Agrupa:** el agente `qcc-generador-commit` (Haiku high) lee todo lo que no tiene commit, esté o no en stage, y lo separa en grupos lógicos: el código con sus tests y su documentación. Corre en un fork, con contexto limpio y sin el historial de tu sesión. Su guardia `solo-git` le deja correr solo `git status`, `diff`, `log` y `show`, y `commitear.mjs` con su respuesta, que hace los commits y el push.
+2. **Hace un commit por grupo**, con el mensaje en español, sin `--amend`, `--no-verify` ni atribuciones a Claude: el autor es tu cuenta de git.
+3. **Sube** con `git push -u origin HEAD`, sin preguntar, salvo con `--solo`; con `--rama`, sube la rama nueva. Nunca `--force`.
 
-Los archivos con aspecto de secreto (`.env*`, `.pem`, `.key`, `id_rsa*`…) nunca entran en un commit: el cierre los nombra como excluidos. Detalles en [FLUJOS.md](FLUJOS.md#commit).
+Los archivos con aspecto de secreto (`.env*`, `.pem`, `.key`, `id_rsa*`…) nunca entran en un commit: el cierre los nombra como excluidos. Las plantillas `.env.example`, `.env.sample` y `.env.template` sí entran, salvo que traigan un valor que parece real. Cada vez que corre `commitear.mjs`, la corrida queda en `registros/commit.jsonl`. Detalles en [FLUJOS.md](FLUJOS.md#commit).
 
 ## Instalar
 
