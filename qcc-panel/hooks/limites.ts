@@ -1,6 +1,6 @@
-// Snapshot de límites que lee /impl-d (`qcc-limites.json`). Puro: sin `$`, para poder probarlo solo.
+// Snapshot de límites que lee /impl (`qcc-limites.json`). Puro: sin `$`, para poder probarlo solo.
 
-/** `<config>/qcc-limites.json`, el snapshot de límites que lee /impl-d: la carpeta de la cuenta es `configDir` (`CLAUDE_CONFIG_DIR`) o `<home>/.claude`; `null` sin ninguna. */
+/** `<config>/qcc-limites.json`, el snapshot de límites que lee /impl: la carpeta de la cuenta es `configDir` (`CLAUDE_CONFIG_DIR`) o `<home>/.claude`; `null` sin ninguna. */
 export function rutaLimites(home: string, configDir?: string): string | null {
   const config = configDir?.trim() ?? ''
   if (config !== '') return [config.replace(/[\\/]+$/, ''), 'qcc-limites.json'].join(config.includes('\\') ? '\\' : '/')
@@ -12,7 +12,7 @@ export function rutaLimites(home: string, configDir?: string): string | null {
 }
 
 /**
- * El snapshot que lee `corrida.mjs` de /impl-d al empezar y al cerrar cada corrida: `{ t, five_hour?: { pct, resetsAt }, seven_day?: … }`, con `t` en ISO.
+ * El snapshot que lee `corrida.mjs` de /impl al empezar y al cerrar cada corrida: `{ t, five_hour?: { pct, resetsAt }, seven_day?: … }`, con `t` en ISO.
  * Cada ventana va solo si la medición la trae; `null` si no trae ninguna (sin suscripción o antes de la 1.ª respuesta).
  */
 export function snapshotLimites(limites: readonly { kind: string; percentUsed: number; resetsAt?: string }[], t: number): Record<string, unknown> | null {

@@ -3504,13 +3504,13 @@ describe('límites', () => {
     expect(escritos.map(e => e.path)).toEqual(['C:\\Users\\x\\.claude-cuenta2\\qcc-limites.json', 'C:\\Users\\x\\.claude\\qcc-limites.json'])
     expect(JSON.parse(escritos[1]?.text ?? '')).toEqual({ t: new Date(AHORA).toISOString(), five_hour: { pct: 24, resetsAt: '2026-10-09T17:10:00Z' } })
     expect(llamadas.node).toBe(1)
-    // Sin límites (sin suscripción o antes de la 1.ª respuesta) no se escribe nada: /impl-d anota «s/d».
+    // Sin límites (sin suscripción o antes de la 1.ª respuesta) no se escribe nada: /impl anota «s/d».
     await $.session.measure({ ...MEDIDA, rateLimits: [] })
     await esperar()
     expect(escritos).toHaveLength(2)
   })
 
-  test('snapshotLimites y rutaLimites: el archivo que lee /impl-d, en la carpeta de la cuenta', () => {
+  test('snapshotLimites y rutaLimites: el archivo que lee /impl, en la carpeta de la cuenta', () => {
     const t = Date.parse('2026-11-10T12:00:00.000Z')
     expect(snapshotLimites(MEDIDA.rateLimits, t)).toEqual({
       t: '2026-11-10T12:00:00.000Z',

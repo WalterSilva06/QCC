@@ -105,7 +105,7 @@ export type Pestana = 'inicio' | 'semana' | 'agentes'
 export type AgenteVisto = {
   /** Su `agentId`, el que trae el resultado de `agent.spawn` y el `agentId` de sus herramientas. */
   id: string
-  /** Su `subagent_type` tal cual (`impl-d:qcc-revisor-directo`); vacío si no vino. */
+  /** Su `subagent_type` tal cual (`impl:qcc-revisor-directo`); vacío si no vino. */
   tipo: string
   /** La `description` con que se lanzó; vacía si no vino. */
   descripcion: string
