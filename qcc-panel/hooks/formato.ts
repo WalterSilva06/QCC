@@ -270,7 +270,7 @@ export function repartir(medidas: readonly number[], ancho: number, separacion =
 }
 
 /**
- * La pestaña guardada si es una de las tres; con cualquier otro valor (también un `flujo` o un `historial` guardados, que no son pestañas), `'inicio'`.
+ * La pestaña guardada si es una de las tres; con cualquier otro valor, `'inicio'`.
  * Con `vista`, `agentes` en `false` oculta «Agentes» y también da `'inicio'`; sin ella, todas valen.
  */
 export function pestanaValida(x: unknown, vista?: { agentes?: boolean }): Pestana {

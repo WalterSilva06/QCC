@@ -112,7 +112,7 @@ const COLOR_ACTIVIDAD = { activo: 'success', espera: 'warning', inactivo: 'subtl
 /** El estado de toda la sesión en la cabecera del panel: el de la fila más activa de «Esta sesión». */
 const TEXTO_ACTIVIDAD = { activo: '● trabajando', espera: '◐ esperando', inactivo: '○ en reposo' } as const
 
-/** La pestaña abierta. Fuera del prefijo `uso:`: la poda y la suma de la semana no la tocan. Las claves viejas (`prefs:semana`, `prefs:flujo`, `prefs:historial`) se ignoran. */
+/** La pestaña abierta. Fuera del prefijo `uso:`: la poda y la suma de la semana no la tocan. */
 const PREF_PESTANA = 'prefs:pestana'
 
 /** Color del tramo de subagentes en las dos tablas («Esta sesión» y «Esta semana»). */

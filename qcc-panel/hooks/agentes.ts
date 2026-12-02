@@ -32,11 +32,11 @@ type UsoAgente = {
 export type LineaArchivo = { ruta: string; cola: string }
 
 /**
- * El rol corto de un agente: su nombre sin espacios, sin el prefijo de su plugin (`commit:` o uno que empiece por `qcc`) ni `qcc-`
- * (`commit:qcc-generador-commit` y `qcc-generador-commit` → `generador-commit`).
+ * El rol corto de un agente: su nombre sin espacios, sin el prefijo de su plugin ni `qcc-` (`impl:qcc-revisor` → `revisor`,
+ * `qcc-generador-commit` → `generador-commit`). Un nombre sin `qcc-` queda tal cual, con su prefijo (`caveman:cavecrew-builder`).
  */
 export function rolDeAgente(nombre: string): string {
-  return nombre.trim().replace(/^(?:(?:commit|qcc(?:-[a-z]+)*):)?qcc-/, '')
+  return nombre.trim().replace(/^(?:[\w-]+:)?qcc-/, '')
 }
 
 /** «Opus 5.5 high»: el modelo y el esfuerzo de una petición, igual que en las filas de «Esta sesión». */

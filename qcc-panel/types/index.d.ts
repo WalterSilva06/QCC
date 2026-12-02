@@ -98,14 +98,14 @@ export type ActividadFila = {
 /** La actividad por id de fila (`Opus 5.5|high|principal`, igual al de las filas de `Semana`). */
 export type Actividad = Record<string, ActividadFila>
 
-/** Las pestañas del panel: «Inicio», «Gasto semanal» y «Agentes». «Carpeta» es un botón, no una pestaña. «Agentes» solo aparece si hay algún agente anotado. Un `flujo` o un `historial` guardados no son pestañas: abren «Inicio». */
+/** Las pestañas del panel: «Inicio», «Gasto semanal» y «Agentes». «Carpeta» es un botón, no una pestaña. «Agentes» solo aparece si hay algún agente anotado. */
 export type Pestana = 'inicio' | 'semana' | 'agentes'
 
 /** Un subagente visto en la sesión, tal como lo muestra la pestaña «Agentes». */
 export type AgenteVisto = {
   /** Su `agentId`, el que trae el resultado de `agent.spawn` y el `agentId` de sus herramientas. */
   id: string
-  /** Su `subagent_type` tal cual (`impl:qcc-revisor-directo`); vacío si no vino. */
+  /** Su `subagent_type` tal cual (`impl:qcc-revisor`); vacío si no vino. */
   tipo: string
   /** La `description` con que se lanzó; vacía si no vino. */
   descripcion: string
