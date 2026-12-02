@@ -1,6 +1,6 @@
 ## Ejecutor
 
-- `claude plugin test qcc-panel` corre todo en unos 27 s y solo acepta la carpeta (no filtra por nombre ni por archivo). Si sale ROJO y su salida no alcanza para entender el fallo, córrelo con Bash (no PowerShell) y con este patrón exacto:
+- `claude plugin test qcc-panel` corre todo en unos 15 s y solo acepta la carpeta (no filtra por nombre ni por archivo). Si sale ROJO y su salida no alcanza para entender el fallo, córrelo con Bash (no PowerShell) y con este patrón exacto:
 
   ```
   claude plugin test qcc-panel 2>&1 | grep -vE '^\(pass\)' | tail -n 150
