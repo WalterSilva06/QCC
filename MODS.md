@@ -26,7 +26,7 @@ claude plugin marketplace add <ruta del repo>
 claude plugin install panel@qcc
 ```
 
-Si tenías instalados `impl-d@qcc` y `commit@qcc`, vuelve a instalarlos también.
+Si tenías instalados `impl@qcc` y `commit@qcc`, vuelve a instalarlos también.
 
 El id de los atoms sale del nombre del plugin: con otro nombre se pierde el estado guardado del panel (la pestaña recordada, por ejemplo).
 
@@ -63,7 +63,7 @@ La vista `inline` (terminal angosta) es una sola línea: `ctx 42% · 5h 30% (en 
 - La pestaña activa se guarda en `prefs:pestana` (`inicio`, `semana` o `agentes`; un valor inválido o sin clave abre Inicio). Esa clave está fuera del prefijo `uso:` a propósito, para que la poda y la suma de la semana no la lean como uso.
 - Anotar el uso y podar el store pasan por una cola (`enFila`), porque hilo principal y subagentes responden a la vez. La preferencia `prefs:pestana` se escribe sin ella.
 - Un tick de 30 s mueve las cuentas regresivas y relee lo que anotaron otras terminales. No llama a ningún modelo.
-- **Snapshot de límites para /impl-d:** en cada `session.measure` con límites, el panel escribe `qcc-limites.json` (`snapshotLimites`: `{ t, five_hour?: { pct, resetsAt }, seven_day?: … }`) en la carpeta de la cuenta (`CLAUDE_CONFIG_DIR` vía `$.env.get`, o `<home>/.claude`; `rutaLimites`). Con los mismos límites lo reescribe a lo sumo una vez por minuto; sin límites no escribe. Un fallo no frena la medición. `corrida.mjs` lo lee al empezar y al cerrar cada corrida (ver [LIMITES.md](LIMITES.md)). Sin `CLAUDE_CONFIG_DIR`, la carpeta personal (`home`) se pide una sola vez con `node -p` (`$.process.run`, tope de 5 s) y se guarda en un atom; si falla no se repite.
+- **Snapshot de límites para /impl:** en cada `session.measure` con límites, el panel escribe `qcc-limites.json` (`snapshotLimites`: `{ t, five_hour?: { pct, resetsAt }, seven_day?: … }`) en la carpeta de la cuenta (`CLAUDE_CONFIG_DIR` vía `$.env.get`, o `<home>/.claude`; `rutaLimites`). Con los mismos límites lo reescribe a lo sumo una vez por minuto; sin límites no escribe. Un fallo no frena la medición. `corrida.mjs` lo lee al empezar y al cerrar cada corrida (ver [LIMITES.md](LIMITES.md)). Sin `CLAUDE_CONFIG_DIR`, la carpeta personal (`home`) se pide una sola vez con `node -p` (`$.process.run`, tope de 5 s) y se guarda en un atom; si falla no se repite.
 
 ## Convenciones del panel
 

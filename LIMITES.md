@@ -1,6 +1,6 @@
 # Límites de uso
 
-En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el % semanal, no dólares. Este archivo junta qué miden esos límites y cómo anota `/impl-d` el % que gasta cada corrida: lo da en su cierre y en su fila de `registros/impl-d.jsonl`; al empezar imprime el % actual y avisa `MARGEN BAJO` desde 85 % de la ventana de 5 h (ver [FLUJOS.md](FLUJOS.md#impl-d)). Las reglas generales del repo están en [AGENTS.md](AGENTS.md); los flujos, en [FLUJOS.md](FLUJOS.md), y el panel, en [MODS.md](MODS.md).
+En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el % semanal, no dólares. Este archivo junta qué miden esos límites y cómo anota `/impl` el % que gasta cada corrida: lo da en su cierre y en su fila de `registros/impl.jsonl`; al empezar imprime el % actual y avisa `MARGEN BAJO` desde 85 % de la ventana de 5 h (ver [FLUJOS.md](FLUJOS.md#impl)). Las reglas generales del repo están en [AGENTS.md](AGENTS.md); los flujos, en [FLUJOS.md](FLUJOS.md), y el panel, en [MODS.md](MODS.md).
 
 ## 1. Qué miden
 
@@ -32,7 +32,7 @@ Una sola persona, con 61 observaciones en 2 días, una cuenta, modelos mezclados
 
 ## 2. Sin dólares
 
-`/impl-d` no calcula dinero: el plan es de suscripción, el dinero no se gasta por pedido y la tabla de precios de la API no dice cuánto % de ventana consume nada. Su fila anota el % de cada ventana, los minutos y, por rol, agentes, pedidos y tokens.
+`/impl` no calcula dinero: el plan es de suscripción, el dinero no se gasta por pedido y la tabla de precios de la API no dice cuánto % de ventana consume nada. Su fila anota el % de cada ventana, los minutos y, por rol, agentes, pedidos y tokens.
 
 ## 3. Cómo se registra el % por corrida
 
@@ -46,9 +46,9 @@ Una sola persona, con 61 observaciones en 2 días, una cuenta, modelos mezclados
 
 El dato no sale de la status line (la de la cuenta es un script propio fuera del repo, y habría que cambiarlo en cada cuenta) ni de `~/.claude` (ningún archivo trae los porcentajes; `.claude.json` solo trae el tier).
 
-### Qué hace `/impl-d`
+### Qué hace `/impl`
 
-1. **`corrida.mjs --inicio`** (al cargar la skill): lee el snapshot, imprime `LÍMITES: 5h 62 % · sem 30 %` (con `MARGEN BAJO` desde 85 % de 5 h) y guarda la lectura inicial en el temporal del sistema (`qcc-impl-d/<sesión>.json`).
+1. **`corrida.mjs --inicio`** (al cargar la skill): lee el snapshot, imprime `LÍMITES: 5h 62 % · sem 30 %` (con `MARGEN BAJO` desde 85 % de 5 h) y guarda la lectura inicial en el temporal del sistema (`qcc-impl/<sesión>.json`).
 2. **`corrida.mjs --fin`** (en el cierre): toma la lectura final, imprime `LÍMITES: 5h +7 % · sem +1 %` (lo que subió cada ventana) y lo anota en la fila. Sin lectura inicial (otra sesión, o borrada), imprime el resumen con `(sin lectura inicial)` y no anota fila.
 
 Una lectura es **«sin dato»** si no hay snapshot, si está roto o si tiene más de 10 minutos (el panel no corrió, o la sesión no tuvo respuesta todavía): al empezar sale `LÍMITES: s/d (<motivo>)`. Nunca se rellena con ceros: una ventana que falta en alguna de las dos lecturas sale `s/d` solo en esa ventana.
@@ -62,15 +62,15 @@ Límites conocidos: cada lectura es el último snapshot, que puede no reflejar t
 1. **Retraso de hasta un punto.** El snapshot no se mueve solo con el hilo principal: según los tipos del motor, `session.measure` también llega cuando una ventana sube un punto entero, con los límites de la última respuesta de la API. Comprobado en esta máquina: con el hilo principal parado (su transcript sin cambios desde las 15:08:45 UTC) mientras un solo subagente trabajaba, `qcc-limites.json` pasó de 30 a 31 a las 15:11:16 y llegó a 36 a las 15:17:35, sin otra sesión activa de esa cuenta en esta máquina. O sea que lo gastado por los subagentes sí llega al snapshot mientras corren. Lo que no está escrito es si la API cuenta el % de los subagentes igual que el del hilo principal; eso no se pudo comprobar aparte. Lo que todavía no sumó un punto entero en el momento de la lectura queda fuera: hasta casi 1 punto por ventana.
 2. **Por rol, no.** La fuente da un solo % por ventana para toda la cuenta: la sesión y sus subagentes van juntos. Para el reparto por rol están los tokens por rol de la fila (`roles`, sección 4).
 
-### La fila de `impl-d.jsonl`
+### La fila de `impl.jsonl`
 
-`limites` es el mismo texto que imprime `--fin` (`"5h +7 % · sem ≥+1 %"`, con `s/d` en la ventana sin dato), y `edad: { inicio, fin }`, los segundos del snapshot en cada lectura, para ver de dónde sale un `s/d` (falta la de una lectura sin snapshot o rota). El resto de la fila está en [FLUJOS.md](FLUJOS.md#impl-d).
+`limites` es el mismo texto que imprime `--fin` (`"5h +7 % · sem ≥+1 %"`, con `s/d` en la ventana sin dato), y `edad: { inicio, fin }`, los segundos del snapshot en cada lectura, para ver de dónde sale un `s/d` (falta la de una lectura sin snapshot o rota). El resto de la fila está en [FLUJOS.md](FLUJOS.md#impl).
 
 ## 4. Cómo medir qué rol consume más límite en tu cuenta
 
 El % se mide por corrida, no por rol: la API da un solo porcentaje por ventana. Para atribuirlo:
 
-1. **Junta corridas con dato:** corre varios `/impl-d:n` con el panel abierto (que haya respondido al menos una vez) y mira que `limites` no diga `s/d` en `impl-d.jsonl`.
+1. **Junta corridas con dato:** corre varios `/impl:n` con el panel abierto (que haya respondido al menos una vez) y mira que `limites` no diga `s/d` en `impl.jsonl`.
 2. **Compara con los tokens por rol** que trae cada fila (`roles`: sesión, explorador, asesor, trabajador, revisor): una corrida con más tokens nuevos de un rol que otra y más `5h +%` apunta a ese rol. Separa tokens nuevos (entrada, escritos y salida) de lectura de caché: según la estimación de terceros de arriba, la lectura pesaría mucho menos.
 3. **Aísla un rol** cuando haga falta: dos corridas parecidas que solo difieran en un rol (por ejemplo, con más o menos exploradores) muestran la diferencia de % que pone ese rol.
 

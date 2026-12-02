@@ -23,7 +23,7 @@ Son herramientas personales, en tres plugins del marketplace `qcc` (`.claude-plu
 | Plugin | Carpeta | Qué es | Documentación |
 |---|---|---|---|
 | 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo y los subagentes. | [MODS.md](MODS.md) |
-| ⚡ `impl-d` | `qcc-impl-directo/` | `/impl-d:n`, el flujo principal y el recomendado, y `:p` (experimental): sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl-d) |
+| ⚡ `impl` | `qcc-impl-directo/` | `/impl:n`, el flujo principal y el recomendado, y `:p` (experimental): sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl) |
 | 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios, con push opcional; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
 ## Panel
@@ -45,14 +45,14 @@ Todo el detalle está en [MODS.md](MODS.md).
 
 ## Flujos
 
-![Pasos de /impl-d:n y /commit con el modelo de cada uno](docs/img/flujos.svg)
+![Pasos de /impl:n y /commit con el modelo de cada uno](docs/img/flujos.svg)
 
-Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el comando, nunca por iniciativa del modelo. `/impl-d:n` es el flujo principal y el recomendado; `/impl-d:p` es experimental.
+Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el comando, nunca por iniciativa del modelo. `/impl:n` es el flujo principal y el recomendado; `/impl:p` es experimental.
 
 | Comando | Para qué |
 |---|---|
-| `/impl-d:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó. Con `-p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). Sin carpeta de flujo ni pasos en el panel; cada corrida queda en `registros/impl-d.jsonl`. |
-| `/impl-d:p <qué cambiar>` | Igual que `/impl-d:n`, pero la sesión no edita: parte el pedido en frentes parejos sin archivos en común y los deriva a la vez a trabajadores Opus, con cada corrección; revisa cada frente al terminar mientras siguen los demás, verifica y cierra con una revisión de la integración. Su contexto queda chico en tareas largas. |
+| `/impl:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó. Con `-p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). Sin carpeta de flujo ni pasos en el panel; cada corrida queda en `registros/impl.jsonl`. |
+| `/impl:p <qué cambiar>` | Igual que `/impl:n`, pero la sesión no edita: parte el pedido en frentes parejos sin archivos en común y los deriva a la vez a trabajadores Opus, con cada corrección; revisa cada frente al terminar mientras siguen los demás, verifica y cierra con una revisión de la integración. Su contexto queda chico en tareas largas. |
 | `/commit [--solo \| --rama] [por qué]` | Separa los cambios sin commit en grupos lógicos, hace un commit en español por grupo y los sube con push, sin preguntar. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
 
 > [!TIP]
@@ -83,7 +83,7 @@ Desde la raíz del repo:
 ```
 claude plugin marketplace add <ruta del repo>
 claude plugin install panel@qcc
-claude plugin install impl-d@qcc
+claude plugin install impl@qcc
 claude plugin install commit@qcc
 ```
 
@@ -106,8 +106,8 @@ Los cuatro comandos tienen que terminar sin errores antes de dar algo por hecho 
 |---|---|
 | [AGENTS.md](AGENTS.md) | Reglas generales del repo para Claude: estructura, verificación y convenciones. |
 | [MODS.md](MODS.md) | El panel de uso. |
-| [FLUJOS.md](FLUJOS.md) | Los flujos: `/impl-d` y `/commit`. |
-| [LIMITES.md](LIMITES.md) | Qué miden los límites de 5 h y semanal, y cómo `/impl-d` anota el % que gasta cada corrida. |
+| [FLUJOS.md](FLUJOS.md) | Los flujos: `/impl` y `/commit`. |
+| [LIMITES.md](LIMITES.md) | Qué miden los límites de 5 h y semanal, y cómo `/impl` anota el % que gasta cada corrida. |
 
 Las imágenes de `docs/img/` son ilustraciones en SVG dibujadas a partir de lo que muestra cada plugin.
 
