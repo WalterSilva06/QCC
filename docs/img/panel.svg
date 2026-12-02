@@ -13,7 +13,6 @@
     .claude { fill: #d97757; }
     .ok { fill: #5fb871; }
     .warn { fill: #e0a43a; }
-    .cyan { fill: #4fc1d6; }
     .purple { fill: #b57bee; }
     .subtle { fill: #5c5a57; }
     .inactive { fill: #6f6d69; }
@@ -32,8 +31,7 @@
   <text x="476" y="64" text-anchor="end" class="ok">● trabajando</text>
   <text x="24" y="92" class="claude b">[ Inicio ]</text>
   <text x="112" y="92" class="dim">[ Semana ]</text>
-  <text x="200" y="92" class="dim">[ Hist. ]</text>
-  <text x="280" y="92" class="dim">[ Agentes ]</text>
+  <text x="200" y="92" class="dim">[ Agentes ]</text>
 
   <!-- LÍMITES -->
   <rect x="16" y="106" width="468" height="108" rx="10" fill="none" stroke="#e0a43a" stroke-width="1.5"/>
@@ -104,10 +102,10 @@
   <text x="32" y="644">Sonnet</text><text x="92" y="644">5.5</text><text x="124" y="644">high</text>
   <text x="196" y="644" class="warn">■</text><text x="208" y="644" class="dim">x0</text>
   <text x="468" y="644" text-anchor="end">2,1M · sal 31k</text>
-  <rect x="32" y="652" width="51" height="8" class="claude"/>
-  <rect x="83" y="652" width="219" height="8" class="cyan"/>
+  <rect x="32" y="652" width="219" height="8" class="claude"/>
+  <rect x="251" y="652" width="51" height="8" class="purple"/>
   <rect x="302" y="652" width="166" height="8" class="vacio"/>
-  <text x="32" y="678" class="dim">directo 0,4M · orquestador 1,7M</text>
+  <text x="32" y="678" class="dim">directo 1,7M · sub 0,4M</text>
 
   <text x="32" y="710">Sonnet</text><text x="92" y="710">5.5</text><text x="124" y="710">medium</text>
   <text x="196" y="710" class="ok">■</text><text x="208" y="710" class="dim">x2</text>
@@ -125,7 +123,7 @@
   <rect x="83" y="784" width="385" height="8" class="vacio"/>
   <text x="32" y="810" class="dim">sub 0,4M</text>
 
-  <text x="32" y="842"><tspan class="claude">■</tspan><tspan class="dim"> directo  </tspan><tspan class="cyan">■</tspan><tspan class="dim"> orquestador  </tspan><tspan class="purple">■</tspan><tspan class="dim"> subagentes</tspan></text>
+  <text x="32" y="842"><tspan class="claude">■</tspan><tspan class="dim"> directo  </tspan><tspan class="purple">■</tspan><tspan class="dim"> subagentes</tspan></text>
   <text x="32" y="866" class="dim">3,4M · sal 50k · total incluye caché</text>
 
   <text x="24" y="916">[ Carpeta ]</text>

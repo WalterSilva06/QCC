@@ -46,12 +46,9 @@ qcc-panel/                        plugin panel
   hooks/semana.ts                 puro: registro de tokens por hora, resumen por modelo·esfuerzo
   hooks/formato.ts                puro: barras, cifras, tiempos, desglose del contexto
   hooks/carpeta.ts                puro: validar la ruta y elegir el comando que abre la carpeta
-  hooks/flujo.ts                  puro: qué flujo corre y en qué paso, a partir de los eventos
-  hooks/historial.ts              puro: leer flujos.jsonl y armar las líneas del historial; el snapshot de límites (qcc-limites.json) que lee /impl-d
-  hooks/freno.ts                  puro: decidir si un envío se frena una vez con un aviso
+  hooks/limites.ts                puro: el snapshot de límites (qcc-limites.json) que lee /impl-d
   hooks/agentes.ts                puro: anotar los subagentes y los archivos tocados de la pestaña Agentes
   hooks/cache.ts                  puro: la cuenta regresiva del caché del prompt y su % de aciertos; los avisos de contexto
-  hooks/instalados.ts             puro: detectar si hay un implementador instalado y qué vistas se muestran
   types/index.d.ts                tipos y contrato de $.state (PluginState['panel'])
   tests/panel.test.tsx            único archivo de tests
 ```

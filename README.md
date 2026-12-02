@@ -22,7 +22,7 @@ Son herramientas personales, en tres plugins del marketplace `qcc` (`.claude-plu
 
 | Plugin | Carpeta | Qué es | Documentación |
 |---|---|---|---|
-| 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo, el historial de flujos y los subagentes. | [MODS.md](MODS.md) |
+| 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo y los subagentes. | [MODS.md](MODS.md) |
 | ⚡ `impl-d` | `qcc-impl-directo/` | `/impl-d:n`, el flujo principal y el recomendado, y `:p` (experimental): sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl-d) |
 | 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios, con push opcional; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
@@ -34,11 +34,10 @@ Son herramientas personales, en tres plugins del marketplace `qcc` (`.claude-plu
 
 - **Límites:** 5 horas, semanal y de gasto, con su barra, el % y cuánto falta para que se reinicien. Salen en todas las pestañas.
 - **Contexto** (`i`): lo usado, dónde compacta y cuánto falta, el desglose por partes como `/context`, lo más pesado y la cuenta regresiva del caché del prompt con su % de aciertos. **Precisar** (`p`) cambia la estimación por un conteo exacto.
-- **Sesión:** modelo, esfuerzo y paso del flujo en curso; tokens por modelo·esfuerzo con el tramo directo, el del orquestador y el de los subagentes. El ■ de cada fila dice si trabaja (verde), espera una herramienta (amarillo) o reposa (gris), y `xN` cuántos subagentes corren con ese modelo.
+- **Sesión:** modelo y esfuerzo; tokens por modelo·esfuerzo con el tramo directo y el de los subagentes. El ■ de cada fila dice si trabaja (verde), espera una herramienta (amarillo) o reposa (gris), y `xN` cuántos subagentes corren con ese modelo.
 - **Semana** (`s`): el gasto de la ventana semanal por modelo y por día.
-- **Hist.** (`h`): los últimos 10 flujos de `/impl`, con tiempo, tokens, % de la ventana de 5 h, líneas cambiadas y subtareas.
 - **Agentes** (`a`): los subagentes de la sesión, su estado y su gasto, y los archivos que se editaron.
-- **Avisos y freno:** avisa cuando el plan espera tu aprobación, cuando un flujo termina y cuando el contexto pasa del 80 % y del 95 %. Con más de 60k de contexto frena una vez un `/impl` sin `/clear` antes.
+- **Avisos:** avisa cuando el contexto pasa del 80 % y del 95 %.
 
 Todo el detalle está en [MODS.md](MODS.md).
 
@@ -65,8 +64,8 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 
 ```
 /commit
-/commit arregla el freno de contexto del panel
-/commit --solo arregla el freno de contexto del panel
+/commit arregla el aviso de contexto del panel
+/commit --solo arregla el aviso de contexto del panel
 ```
 
 El texto opcional es el porqué del cambio: el agente lo usa para escribir los mensajes. `--solo` (sin push) o `--rama` (en una rama nueva) van antes del texto.
