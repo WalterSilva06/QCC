@@ -3,9 +3,11 @@
 // Uso: node commitear.mjs --modo <push|solo|rama> [--archivo <ruta>]   (sin --archivo, la respuesta va por stdin)
 // Crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado del
 // índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo, revisa lo que quedó sin commit,
-// hace el push (salvo modo solo) e imprime el cierre. Nunca agrega rutas de EXCLUIDOS ni .env*, ni atribuciones. Sale
-// con 0 si todo salió bien, 1 si falló un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
+// hace el push (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas
+// de EXCLUIDOS ni .env* (salvo las plantillas .env.example, .env.sample y .env.template), ni atribuciones. Sale con 0
+// si todo salió bien, 1 si falló un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +19,10 @@ const TOPE_VINETA = 72
 const ATRIBUCION = /co-authored-by|generated with \[?claude|claude\.ai\/code|claude-session/i
 const RAMA_VALIDA = /^\w[\w./-]*$/
 const NINGUNA = /^ningun[ao]\.?$/i
+/** Plantillas de `.env` que se versionan: van en su grupo como cualquier archivo. */
+const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template']
+/** Los registros compartidos entre cuentas, los mismos de /impl e /impl-d (`FLUJOS_REGISTROS` lo cambia). */
+const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
 
 /**
  * Lee la respuesta del agente: si no hay cambios, la rama, los commits, los excluidos y la nota.
@@ -72,8 +78,11 @@ export function mensajeDe(commit) {
   return `${commit.resumen}\n\n${commit.vinetas.map((v) => `- ${v}`).join('\n')}\n`
 }
 
-/** Si la ruta es un `.env*` (por su nombre, en cualquier carpeta). */
-const esEnv = (ruta) => path.posix.basename(ruta.replace(/\/+$/, '')).startsWith('.env')
+/** Si la ruta es un `.env*` (por su nombre, en cualquier carpeta) que no es una de las plantillas. */
+const esEnv = (ruta) => {
+  const nombre = path.posix.basename(ruta.replace(/\/+$/, ''))
+  return nombre.startsWith('.env') && !PLANTILLAS_ENV.includes(nombre)
+}
 
 /** Si la ruta está en `excluidos`, tal cual o dentro de una carpeta excluida (`dir/`). */
 const estaExcluida = (ruta, excluidos) => excluidos.some((e) => ruta === e || (e.endsWith('/') && ruta.startsWith(e)))
@@ -99,7 +108,8 @@ function listar(rutas, nuevos) {
 }
 
 /**
- * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los `.env*`. Un renombre en stage
+ * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los `.env*` que no son plantillas. Un
+ * renombre en stage
  * llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas.
  * @param {string[]} archivos
  * @param {string[]} excluidos
@@ -128,7 +138,7 @@ function pendientes() {
  * Hace los commits de la respuesta y arma el cierre.
  * @param {ReturnType<typeof leerRespuesta>} respuesta
  * @param {string} modo
- * @returns {{ texto: string, codigo: number }}
+ * @returns {{ texto: string, codigo: number, commits?: number, push?: string, error?: string | null, excluidos?: string[] }}
  */
 export function commitear(respuesta, modo) {
   if (respuesta.sinCambios) return { texto: 'sin cambios', codigo: 0 }
@@ -137,7 +147,7 @@ export function commitear(respuesta, modo) {
   const excluidos = [...respuesta.excluidos]
   const nota = respuesta.nota && !NINGUNA.test(respuesta.nota) ? `Nota: ${respuesta.nota}` : null
   if (!respuesta.commits.length && !excluidos.length) return { texto: 'Respuesta del agente vacía o sin bloques COMMIT ni EXCLUIDOS: sin commit', codigo: 2 }
-  if (!respuesta.commits.length) return { texto: [`Sin commit (posibles secretos): ${excluidos.join(', ')}`, 'sin commit', ...(nota ? [nota] : [])].join('\n'), codigo: 0 }
+  if (!respuesta.commits.length) return { texto: [`Sin commit (posibles secretos): ${excluidos.join(', ')}`, 'sin commit', ...(nota ? [nota] : [])].join('\n'), codigo: 0, excluidos }
   const malos = respuesta.commits.findIndex((c) => !c.resumen || !c.archivos.length)
   if (malos >= 0) return { texto: `Respuesta del agente sin ARCHIVOS o sin RESUMEN en el COMMIT ${malos + 1}: sin commit`, codigo: 2 }
   if (modo === 'rama' && !RAMA_VALIDA.test(respuesta.rama ?? '')) return { texto: `Respuesta del agente sin una RAMA válida (${respuesta.rama ?? 'ninguna'}): sin commit`, codigo: 2 }
@@ -223,7 +233,46 @@ export function commitear(respuesta, modo) {
   else if (noDebia.length) lineas.push(`Quedó sin commit (no debía): ${noDebia.join(', ')}. Corre /commit de nuevo.`)
   for (const a of avisos) lineas.push(`Aviso: ${a}`)
   if (nota) lineas.push(nota)
-  return { texto: lineas.join('\n'), codigo: error ? 1 : 0 }
+  return { texto: lineas.join('\n'), codigo: error ? 1 : 0, commits: hechos.length, push, error, excluidos: secretos }
+}
+
+/** La versión del plugin, de su `plugin.json`. */
+function version() {
+  try {
+    return JSON.parse(fs.readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')).version ?? 's/d'
+  } catch {
+    return 's/d'
+  }
+}
+
+/**
+ * Anota la corrida en `commit.jsonl` de los registros. Si no puede, devuelve el aviso: el resultado no cambia.
+ * @param {string} modo
+ * @param {ReturnType<typeof commitear>} r
+ * @returns {string | null}
+ */
+function anotar(modo, r) {
+  try {
+    const fila = {
+      v: 1,
+      t: new Date().toISOString(),
+      raiz: git(['rev-parse', '--show-toplevel']).stdout.trim() || process.cwd(),
+      version: version(),
+      sesion: process.env.CLAUDE_CODE_SESSION_ID || null,
+      modo,
+      codigo: r.codigo,
+      commits: r.commits ?? 0,
+      push: r.push ?? 'no',
+      // Sin commits por una respuesta que no sirve, el error es la primera línea del cierre.
+      error: r.error ?? (r.codigo ? r.texto.split('\n')[0] : null),
+      excluidos: r.excluidos ?? [],
+    }
+    fs.mkdirSync(rutaRegistros(), { recursive: true })
+    fs.appendFileSync(path.join(rutaRegistros(), 'commit.jsonl'), JSON.stringify(fila) + '\n')
+    return null
+  } catch (e) {
+    return `Aviso: no anoté la corrida en commit.jsonl (${e.message})`
+  }
 }
 
 async function main() {
@@ -249,9 +298,10 @@ async function main() {
       return
     }
   } else for await (const trozo of process.stdin) texto += trozo
-  const { texto: cierre, codigo } = commitear(leerRespuesta(texto), modo)
-  process.stdout.write(`${cierre}\n`)
-  process.exitCode = codigo
+  const r = commitear(leerRespuesta(texto), modo)
+  const aviso = anotar(modo, r)
+  process.stdout.write(`${r.texto}\n${aviso ? `${aviso}\n` : ''}`)
+  process.exitCode = r.codigo
 }
 
 function esPrincipal() {

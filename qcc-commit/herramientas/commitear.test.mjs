@@ -15,7 +15,13 @@ const raices = []
 test.after(() => {
   for (const raiz of raices) fs.rmSync(raiz, { recursive: true, force: true })
 })
-const correr = (dir, modo, respuesta, extra = []) => spawnSync(process.execPath, [SCRIPT, '--modo', modo, ...extra], { cwd: dir, input: respuesta, encoding: 'utf8' })
+// Los registros van a un temporal: los tests no escriben en ~/.claude/flujos/registros. Todo proceso hijo hereda
+// FLUJOS_REGISTROS, también los que no pasan por correr().
+const REGISTROS = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commit-registros-'))
+raices.push(REGISTROS)
+process.env.FLUJOS_REGISTROS = REGISTROS
+const correr = (dir, modo, respuesta, extra = [], registros = REGISTROS) =>
+  spawnSync(process.execPath, [SCRIPT, '--modo', modo, ...extra], { cwd: dir, input: respuesta, encoding: 'utf8', env: { ...process.env, FLUJOS_REGISTROS: registros } })
 
 /** Escribe un archivo del repo, con sus carpetas. */
 function escribir(dir, ruta, texto) {
@@ -216,6 +222,35 @@ test('con --archivo: avisa lo que quedó sin commit, las viñetas largas y quita
   assert.match(r.stdout, /^Quedó sin commit \(no debía\): olvidado\.txt\. Corre \/commit de nuevo\.$/m)
   assert.match(r.stdout, /^Aviso: viñeta de \d+ caracteres \(tope 72\) en «Agrega a»$/m)
   assert.match(r.stdout, /^Aviso: quité de «Agrega a» 1 viñeta\(s\) con atribución$/m)
+})
+
+test('las plantillas de .env entran en su commit y cada corrida queda en commit.jsonl', () => {
+  const { dir } = repo()
+  escribir(dir, '.env.example', 'CLAVE=\n')
+  escribir(dir, '.env.template', 'URL=\n')
+  escribir(dir, 'web/.env.sample', 'PUERTO=\n')
+  escribir(dir, '.env.local', 'CLAVE=2\n')
+  const registros = path.join(REGISTROS, 'plantillas')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['.env.example', '.env.template', 'web/', '.env.local'], 'Agrega las plantillas']] }), [], registros)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format='), '.env.example\n.env.template\nweb/.env.sample')
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): \.env\.local$/m)
+  assert.doesNotMatch(r.stdout, /Aviso: no anoté/)
+  const vacia = correr(dir, 'push', '', [], registros)
+  assert.equal(vacia.status, 2)
+  const [fila, filaVacia] = fs.readFileSync(path.join(registros, 'commit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  assert.equal(path.basename(fila.raiz), 'repo')
+  assert.match(fila.version, /^\d+\.\d+\.\d+$/)
+  assert.ok('sesion' in fila && !Number.isNaN(Date.parse(fila.t)))
+  assert.deepEqual({ v: fila.v, modo: fila.modo, codigo: fila.codigo, commits: fila.commits, push: fila.push, error: fila.error, excluidos: fila.excluidos }, { v: 1, modo: 'solo', codigo: 0, commits: 1, push: 'no', error: null, excluidos: ['.env.local'] })
+  assert.deepEqual({ modo: filaVacia.modo, codigo: filaVacia.codigo, commits: filaVacia.commits, push: filaVacia.push }, { modo: 'push', codigo: 2, commits: 0, push: 'no' })
+  assert.match(filaVacia.error, /^Respuesta del agente vacía/)
+  // Sin poder escribir el registro (la ruta es un archivo), avisa y el resultado no cambia.
+  const archivo = path.join(REGISTROS, 'no-es-carpeta')
+  fs.writeFileSync(archivo, '')
+  const sinRegistro = correr(dir, 'push', 'ALCANCE: sin cambios', [], archivo)
+  assert.equal(sinRegistro.status, 0)
+  assert.match(sinRegistro.stdout, /^sin cambios\nAviso: no anoté la corrida en commit\.jsonl \(.+\)\n$/)
 })
 
 test('sin cambios, sin bloques COMMIT y sin --modo', () => {
