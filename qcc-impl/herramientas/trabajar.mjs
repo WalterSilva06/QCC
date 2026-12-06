@@ -43,9 +43,11 @@ const PROHIBIDOS = [
   /^git\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(commit|add|push|reset|checkout|stash|restore|clean|rm|mv)\b/,
   /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,
   /^sed\b.*\s(-i|--in-place)/,
-  /^node\b.*\s(-e|--eval|-p|--print)(\s|=|$)/,
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
 ]
+
+/** `node -e` y `node -p`: prohibidos en un frente; en un rol de solo lectura son los repros con valores del revisor. */
+const NODE_EVAL = /^node\b.*\s(-e|--eval|-p|--print)(\s|=|$)/
 
 /** Lo que corre delante de un comando sin cambiar cuál es: `VAR=x`, `env`, `sudo`, `nohup`, `timeout <n>` y `xargs`. */
 const PREFIJOS = /^(\w+=\S*\s+|env\s+|sudo\s+|nohup\s+|timeout\s+(-\S+\s+)*\S+\s+|xargs\s+(-\S+\s+)*)+/
@@ -69,12 +71,12 @@ const envuelto = (tramo, textos) => textos[tramo.match(RE_ENVUELTO)?.[1]]?.slice
 /** Una redirección a archivo: `>` o `>>`, sin contar `2>&1`, `>/dev/null`, `> nul`, `=>`, `->` ni `>=`. */
 const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?=[\s|;&)]|$)/gi, '').replace(/[-=]>|>=/g, ''))
 
-/** Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos. */
-export const prohibido = (cmd) => {
+/** Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos; con `rol`, sin `NODE_EVAL`. */
+export const prohibido = (cmd, rol = false) => {
   if (!cmd) return false
   const { limpio, textos } = sinComillas(cmd)
   const tramos = limpio.split(/\|\|?|&&?|;|\n|\(/).map((t) => t.trim().replace(PREFIJOS, ''))
-  return /(^|[^\w.-])\.env/.test(cmd) || redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || prohibido(envuelto(t, textos)))
+  return /(^|[^\w.-])\.env/.test(cmd) || redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || (!rol && NODE_EVAL.test(t)) || prohibido(envuelto(t, textos), rol))
 }
 
 /** El valor de una etiqueta del encargo (`ARCHIVOS: …`), hasta la etiqueta siguiente. */
@@ -97,16 +99,17 @@ const rutasDe = (input) => [
 /**
  * Lo que dejó una corrida de `opencode run --format json` (JSONL, con CRLF en Windows): `sesion`, el último `texto`,
  * los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
- * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas.
+ * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas. Con `rol`, los prohibidos
+ * son los de un rol de solo lectura (ver `prohibido`).
  */
-export function analizar(salida, archivos = [], cwd = process.cwd()) {
+export function analizar(salida, archivos = [], cwd = process.cwd(), rol = false) {
   const r = { sesion: '', texto: '', editados: [], fuera: [], prohibidos: [], pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const propios = new Set(archivos.map((a) => clave(a, cwd)))
   const vistos = new Set()
   const revisar = (uso) => {
     const herramienta = uso.tool ?? uso.name ?? ''
     const input = uso.state?.input ?? uso.input ?? {}
-    if (SHELL.test(herramienta) && typeof input.command === 'string' && prohibido(input.command)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
+    if (SHELL.test(herramienta) && typeof input.command === 'string' && prohibido(input.command, rol)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
     if (!EDITAN.test(herramienta)) return
     for (const ruta of rutasDe(input)) {
       const k = clave(ruta, cwd)
@@ -248,7 +251,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode) {
   if (corregir) args.push('--session', estado.sesion)
   args.push('--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.')
   const { salida, error, codigo, vencida } = await ejecutar(args, tope, rol ? CONFIG_LECTURA : CONFIG)
-  const r = analizar(salida, archivos)
+  const r = analizar(salida, archivos, process.cwd(), Boolean(rol))
   const motivo = vencida ? `se pasó de ${tope / 60_000} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
   const previo = estado ?? { correcciones: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({

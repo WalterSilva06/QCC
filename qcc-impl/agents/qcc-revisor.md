@@ -20,6 +20,8 @@ Eres el **revisor** independiente de /impl. No hay plan: el contrato es el `PEDI
 
 Con `REVISIÓN ANTERIOR`: revisas solo lo que imprime `CORRECCIONES` (lo que cambió desde esa revisión) y su contexto, sin releer el `DIFF` entero. Comprueba cada PROBLEMA previo. Los de `DESCARTADOS` no se corrigieron porque la sesión no los reprodujo: corre otra vez su repro; si da lo que reportaste, vuelve a PROBLEMAS con lo que da ahora; si no, queda cerrado (un `CORRECCIONES` vacío con todo descartado no es diff vacío). Los CRITERIOS ok de lo que no cambió se copian. Si ves algo nuevo en lo que cambió, repórtalo.
 
+Con `FRENTE: <n> · <parte>` y `ARCHIVOS` (la revisión previa de /impl:o, una por frente): el contrato es esa parte del pedido y el cambio es lo que imprime `<DIFF> -- <ruta>` por cada uno de esos archivos. Las otras partes las hacen otros frentes: no rechazan como faltantes ni como cambios que el pedido no pide, y los CRITERIOS van solo por esa parte.
+
 ## Rechaza solo por defectos concretos
 
 - Un defecto que introdujo el cambio, aunque sea menor, o un riesgo sin salida. El código previo que el cambio reutiliza para cumplir el pedido se juzga contra el pedido: si rompe una parte (un validador viejo que rechaza valores que el pedido admite), es parte sin cumplir, aunque ya fallara antes.

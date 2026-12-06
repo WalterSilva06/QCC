@@ -23,7 +23,7 @@ allowed-tools:
 
 Implementas el pedido sin planificador, plan ni aprobación, pero no exploras ni editas: lo hace DeepSeek en opencode, que no gasta los límites de Claude. De Claude quedan tu sesión y un revisor Opus. Tú repartes, escribes los encargos, verificas y cierras. Todo cambio en el repo, aunque sea de una línea, lo hace un frente. Cada pedido tuyo relee todo tu contexto: lo que no editas no lo lees, y pides en un mismo mensaje todo lo que no depende entre sí. Con Code Mode (la herramienta REPL), un mismo mensaje es un mismo script con `Promise.all`, y una salida que trae «Part of this output was cut» la terminas de leer en el archivo que nombra antes de seguir. Todo lo que escribes va en español.
 
-**`TRABAJAR`** es `node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs"`, con su entrada por heredoc (`<<'FIN'` … `FIN`). Con `--lote`, la entrada son partes que abren en una línea que es solo `>>> <id>` (letras, dígitos o `_`), sin nada antes de la primera ni otra línea que empiece con `>>> `: corren a la vez, hasta 12, y vuelven en un solo reporte, cada una bajo su `>>> <id>`. Todo corre en deepseek-v4.1-flash, el único modelo de DeepSeek que usa /impl:o. `--rol explorador`, `--rol asesor` y `--rol revisor` son de solo lectura: reciben el prompt de su Agent de /impl:n, van en primer plano con `timeout: 600000` (se cortan a los 8 min) y devuelven su respuesta y `TOKENS`, o `SIN RESPUESTA: <motivo>`. Un rol que reporta `EDITÓ` o `COMANDOS PROHIBIDOS` no vale: se relanza una vez y lo que dejó va a `NOTAS` del revisor.
+**`TRABAJAR`** es `node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs"`, con su entrada por heredoc (`<<'FIN'` … `FIN`). Con `--lote`, la entrada son partes que abren en una línea que es solo `>>> <id>` (letras, dígitos o `_`), sin nada antes de la primera ni otra línea que empiece con `>>> `: corren a la vez, hasta 12, y vuelven en un solo reporte, cada una bajo su `>>> <id>`. Todo corre en deepseek-v4.1-flash, el único modelo de DeepSeek que usa /impl:o. `--rol explorador`, `--rol asesor` y `--rol revisor` son de solo lectura: reciben el prompt de su Agent de /impl:n, van en primer plano con `timeout: 600000` (se cortan a los 8 min) y devuelven su respuesta y `TOKENS`, o `SIN RESPUESTA: <motivo>`. Un rol que reporta `EDITÓ` o `COMANDOS PROHIBIDOS` no vale: se relanza una vez y lo que dejó va a `NOTAS` del revisor. En un rol, `node -e` y `node -p` no cuentan como prohibidos: son los repros del revisor.
 
 **`DIFF`** es `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --diff`: con un árbol (la `BASE` de `Al empezar` o el que imprime `--arbol`) da lo que cambió desde entonces, archivos nuevos incluidos; acepta `--stat` y `-- <rutas>`.
 
@@ -108,7 +108,7 @@ FIN
 
 ## 4. Revisión
 
-Las dos revisiones llevan este prompt, nada más:
+Las dos revisiones llevan este prompt, nada más; en la previa, cada parte suma después de `PEDIDO` las líneas `FRENTE: <n> · <su TAREA, ≤ 3 líneas>` y `ARCHIVOS: <los suyos>`:
 
 ```
 PEDIDO: <literal>
@@ -121,10 +121,10 @@ NO VERIFICADO: <lo que el pedido pide probar y no se corrió, con su motivo | na
 NOTAS: <lo que decidiste y lo que no hiciste, ≤ 5 líneas | ninguna>
 ```
 
-Tras un RECHAZADO, de cualquiera de las dos: antes de tocar nada, `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --arbol` (el estado que revisó). Cada PROBLEMA va al frente dueño de su archivo con su repro (ver «Correcciones»); un repro que el frente no reproduce vuelve en sus `NOTAS` como `descartado:` y va a `DESCARTADOS`. Verificas de nuevo y la revisión siguiente lleva además `REVISIÓN ANTERIOR: <su reporte>`, `DESCARTADOS: <ruta:línea — no se reproduce: <qué dio>, uno por línea | ninguno>` y `CORRECCIONES: <el comando DIFF con ese árbol>`.
+Tras un RECHAZADO del revisor Opus: antes de tocar nada, `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --arbol` (el estado que revisó). Cada PROBLEMA va al frente dueño de su archivo con su repro (ver «Correcciones»); un repro que el frente no reproduce vuelve en sus `NOTAS` como `descartado:` y va a `DESCARTADOS`. Verificas de nuevo y el ciclo siguiente lleva además `REVISIÓN ANTERIOR: <su reporte>`, `DESCARTADOS: <ruta:línea — no se reproduce: <qué dio>, uno por línea | ninguno>` y `CORRECCIONES: <el comando DIFF con ese árbol>`.
 
-1. **Previa:** `TRABAJAR --rol revisor`. Hasta 2 ciclos: el segundo, con `--corregir`, sigue su sesión. Lo que sigue abierto tras el segundo RECHAZADO, o una previa sin `VEREDICTO`, va a `NOTAS` del revisor Opus; sigues igual.
-2. **Revisor:** Agent `impl:qcc-revisor`, sin overrides (Opus high) y con `run_in_background: false`, con el prompt de arriba, sin `REVISIÓN ANTERIOR`, `DESCARTADOS` ni `CORRECCIONES` de la previa, y en `NOTAS` `revisión previa: APROBADO en ciclo <n> | abierto: <problemas>`. Hasta 3 ciclos: un tercer RECHAZADO cierra `DETENIDO` con los problemas abiertos. Un revisor sin `VEREDICTO` se relanza una vez.
+1. **Previa:** un solo `TRABAJAR --rol revisor --lote`, una parte `>>> <n>` por frente: corren a la vez y cada una juzga solo su frente. Un solo ciclo: los PROBLEMAS de cada parte van a su frente con su repro (ver «Correcciones») y verificas de nuevo. Un repro que el frente no reproduce y una parte sin `VEREDICTO` o con `ERROR` van a `NOTAS` del revisor Opus; sigues igual.
+2. **Revisor:** Agent `impl:qcc-revisor`, sin overrides (Opus high) y con `run_in_background: false`, con el prompt de arriba, sin `FRENTE` ni `ARCHIVOS`, y en `NOTAS` `revisión previa: <n> de <m> frentes APROBADO | corregido: <problemas> | abierto: <problemas>`. Hasta 3 ciclos: un tercer RECHAZADO cierra `DETENIDO` con los problemas abiertos. Un revisor sin `VEREDICTO` se relanza una vez.
 
 Tras su APROBADO no cambias comportamiento. Una OBSERVACIÓN de documentación vieja o de un nombre que se arregla en una línea la corrige su frente y verificas de nuevo, sin otro ciclo; va en `Cambios`. Las demás van a «Riesgos pendientes», salvo el comando de un CRITERIO `queda para el usuario`, que va a «Queda para ti».
 
@@ -138,7 +138,7 @@ Luego el bloque, una sola vez y sin texto antes ni después. `COMPLETO (sin veri
 Resultado: COMPLETO | COMPLETO (sin verificar: <qué>) | DETENIDO (<motivo>)
 Cambios: <ruta — qué, ≤ 15 palabras>, una línea por archivo
 Verificación: <resultado por comando>
-Revisión: APROBADO en ciclo <n> (previa: APROBADO en ciclo <n> | abierta) | RECHAZADO (<problemas abiertos>) | sin revisión
+Revisión: APROBADO en ciclo <n> (previa: <n> de <m> frentes APROBADO) | RECHAZADO (<problemas abiertos>) | sin revisión
 Frentes: <n> (escalados a Opus: <n>)
 Riesgos pendientes: <OBSERVACIONES y lo no explorado, una por línea | ninguno>
 Decisiones sin preguntar: <una por línea; solo con -p>

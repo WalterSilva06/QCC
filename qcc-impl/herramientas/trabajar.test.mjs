@@ -64,6 +64,12 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   for (const cmd of ['node --test "qcc-impl/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
+  for (const cmd of ['node -e "1"', 'node --input-type=module -e "console.log(1)"', 'node -p 1', 'node --eval=1', 'bash -c "node -e 1"']) {
+    assert.equal(prohibido(cmd, true), false, `rol: ${cmd}`)
+  }
+  for (const cmd of ['node -e "1" > a.txt', 'rm a', 'git commit -m x', 'bash -c "rm a"', 'cat .env']) {
+    assert.equal(prohibido(cmd, true), true, `rol: ${cmd}`)
+  }
   const r = analizar(jsonl(herramienta('shell', { command: 'git commit -m "listo"\n', workdir: CWD }), herramienta('bash', { command: 'git status' }), texto(BLOQUE)), [], CWD)
   assert.deepEqual(r.prohibidos, ['git commit -m "listo"'])
   assert.match(reporte(r), /^ESTADO: BLOQUEADO\n[\s\S]*\nCOMANDOS PROHIBIDOS:\n- git commit -m "listo"$/)
@@ -149,7 +155,7 @@ test('trabajar --rol corre el agente de solo lectura con su modelo, la config de
   await trabajar(['--rol', 'asesor'], 'PEDIDO: x\nENFOQUE: y', ejecutar(jsonl(texto('CONSEJO: SIGUE\nNO REVISADO: nada'))))
   assert.equal(llamadas[1].args[llamadas[1].args.indexOf('--model') + 1], MODELO)
   assert.match(llamadas[1].mensaje, /^Eres el \*\*asesor\*\*/)
-  const revisor = await trabajar(['--rol', 'revisor'], 'PEDIDO: x', ejecutar(jsonl(texto('VEREDICTO: APROBADO'), herramienta('write', { path: 'a.mjs' }), herramienta('bash', { command: 'rm b.mjs' }))))
+  const revisor = await trabajar(['--rol', 'revisor'], 'PEDIDO: x', ejecutar(jsonl(texto('VEREDICTO: APROBADO'), herramienta('write', { path: 'a.mjs' }), herramienta('bash', { command: 'node --input-type=module -e "console.log(1)"' }), herramienta('bash', { command: 'rm b.mjs' }))))
   assert.equal(llamadas[2].args[llamadas[2].args.indexOf('--model') + 1], MODELO)
   assert.match(llamadas[2].mensaje, /^Eres el \*\*revisor\*\*/)
   assert.match(revisor, /^VEREDICTO: APROBADO\nTOKENS: [^\n]*\nEDITÓ:\n- a\.mjs\nCOMANDOS PROHIBIDOS:\n- rm b\.mjs$/)
