@@ -214,11 +214,11 @@ const leerJsonl = (archivo) => {
   }
 }
 
-/** El comando que abre la corrida: `/impl:n`, el modo paralelo `/impl:p` o el de opencode `/impl:o`. */
-const RE_COMANDO = /<command-name>\/(impl:[npo])<\/command-name>/
+/** El comando que abre la corrida: `/impl:n` o el modo opencode `/impl:o`. */
+const RE_COMANDO = /<command-name>\/(impl:[no])<\/command-name>/
 
 /** El `modo` de la fila según la skill; `/impl:n` es `normal`. */
-const MODOS = { 'impl:p': 'paralelo', 'impl:o': 'opencode' }
+const MODOS = { 'impl:o': 'opencode' }
 
 /**
  * Las aperturas de la corrida en el transcript, `[{ t, skill, args }]`: el comando escrito al principio del mensaje o,
@@ -233,7 +233,7 @@ function invocacionesDe(eventos) {
     }
     if (e.type !== 'assistant' || !Array.isArray(c)) return []
     return c
-      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[npo]$/.test(b.input?.skill ?? ''))
+      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[no]$/.test(b.input?.skill ?? ''))
       .map((b) => ({ t: e.timestamp, skill: b.input.skill.replace(/^\//, ''), args: b.input.args ?? '' }))
   })
 }
@@ -256,21 +256,11 @@ function tokensDe(eventos, desde, hasta) {
   return r
 }
 
-/** Qué revisó un revisor de `/impl:p` o `/impl:o`, por su prompt: `frente <n> ` o `integración `; vacío en `/impl:n`. */
-function revisado(eventos) {
-  const c = eventos.find((e) => e.type === 'user')?.message?.content
-  const prompt = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text ?? '').join('\n') : ''
-  if (/^FRENTES:/m.test(prompt)) return 'integración '
-  const frente = prompt.match(/^FRENTE:\s*([^\s·]+)/m)?.[1]
-  return frente ? `frente ${frente} ` : ''
-}
-
 /**
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
- * en orden (en `/impl:p` y `/impl:o`, con lo que revisó delante: `frente 2 RECHAZADO`, `integración APROBADO`) y el `pedido`
- * (los argumentos del último `/impl:n`, `/impl:p` u `/impl:o`, escrito o lanzado con Skill, hasta un minuto después de `desde`)
- * y su `modo` (`normal`, `paralelo` con `/impl:p`, `opencode` con `/impl:o`, `s/d` sin comando).
+ * en orden y el `pedido` (los argumentos del último `/impl:n` u `/impl:o`, escrito o lanzado con Skill, hasta un minuto
+ * después de `desde`) y su `modo` (`normal`, `opencode` con `/impl:o`, `s/d` sin comando).
  */
 export function consumoDe(sesion, desde, hasta) {
   const principal = leerJsonl(sesion)
@@ -300,7 +290,7 @@ export function consumoDe(sesion, desde, hasta) {
     for (const k of Object.keys(acc.tokens)) acc.tokens[k] += t.tokens[k]
     if (rol === 'revisor') {
       const textos = eventos.filter((e) => e.type === 'assistant').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])).filter((b) => b.type === 'text')
-      veredictos.push(revisado(eventos) + (textos.at(-1)?.text.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto'))
+      veredictos.push((textos.at(-1)?.text.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto'))
     }
   }
   const tope = new Date(Date.parse(desde) + 60_000).toISOString()
@@ -359,8 +349,8 @@ function inicio() {
 }
 
 /**
- * Lo que gastaron los frentes de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
- * estado (`/impl:n` y `/impl:p`). Borra sus archivos.
+ * Lo que gastaron los frentes y los roles de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
+ * estado (`/impl:n`). Borra sus archivos.
  */
 function opencodeDe() {
   const prefijo = path.basename(prefijoOpencode())

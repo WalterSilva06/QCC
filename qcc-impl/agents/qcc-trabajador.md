@@ -1,6 +1,6 @@
 ---
 name: qcc-trabajador
-description: Trabajador Opus de /impl:p y respaldo de /impl:o: implementa el frente del pedido que le deriva la sesión, editando solo sus archivos (otros trabajadores pueden editar los suyos a la vez); corre sus tests, reporta y aplica las correcciones que le devuelve la sesión. No usar fuera de esos flujos.
+description: Trabajador Opus de respaldo de /impl:o: toma el frente que DeepSeek (flash) no saca, editando solo sus archivos (otros frentes pueden editar los suyos a la vez); corre sus tests, reporta y aplica las correcciones que le devuelve la sesión. No usar fuera de ese flujo.
 tools: Read, Edit, Write, Glob, Grep, Bash
 model: opus
 effort: medium

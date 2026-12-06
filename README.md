@@ -47,13 +47,12 @@ Todo el detalle está en [MODS.md](MODS.md).
 
 ![Pasos de /impl:n y /commit con el modelo de cada uno](docs/img/flujos.svg)
 
-Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el comando, nunca por iniciativa del modelo. `/impl:n` es el flujo principal y el recomendado; `/impl:p` y `/impl:o` son experimentales.
+Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el comando, nunca por iniciativa del modelo. `/impl:n` es el flujo principal y el recomendado; `/impl:o` es experimental.
 
 | Comando | Para qué |
 |---|---|
 | `/impl:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó. Con `-p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). Cada corrida queda en `registros/impl.jsonl`. |
-| `/impl:p <qué cambiar>` | Igual que `/impl:n`, pero la sesión no edita: parte el pedido en frentes parejos sin archivos en común y los deriva a la vez a trabajadores Opus, con cada corrección; revisa cada frente al terminar mientras siguen los demás, verifica y cierra con una revisión de la integración. Su contexto queda chico en tareas largas. |
-| `/impl:o <qué cambiar>` | Igual que `/impl:p`, pero cada frente lo implementa `deepseek-v4.1-flash` en opencode; Opus revisa cada frente y toma el que flash no saca. Manda el código del repo a opencode y DeepSeek: para repos privados, `/impl:p` o `/impl:n`. |
+| `/impl:o <qué cambiar>` | Como `/impl:n`, pero gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode `deepseek-v4.1-flash`, el único modelo de DeepSeek que usa, explora, asesora, hace una revisión previa e implementa cada parte del pedido, en frentes sin archivos en común; el frente que flash no saca sube a Opus, y cierra un revisor Opus. Manda el código del repo a opencode y DeepSeek: para repos privados, `/impl:n`. |
 | `/commit [--solo \| --rama] [por qué]` | Separa los cambios sin commit en grupos lógicos, hace un commit en español por grupo y los sube con push, sin preguntar. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
 
 > [!TIP]
