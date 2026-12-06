@@ -1,8 +1,12 @@
 /**
- * El trabajador de /impl:o: corre un frente en opencode con deepseek-v4.1-flash y reporta como `impl:qcc-trabajador`,
- * más lo que hizo fuera de su frente. La sesión lo lanza con Bash en segundo plano y el encargo por stdin.
+ * El brazo DeepSeek de /impl:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente y reporta como
+ * `impl:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el explorador, el asesor
+ * o la revisión previa) con el cuerpo de su agente. `--lote` corre varios a la vez.
+ * La sesión lo lanza con Bash y el encargo por stdin.
  *
  *   trabajar.mjs --frente <n> [--corregir] < encargo
+ *   trabajar.mjs --rol <explorador|asesor|revisor> [--frente <n>] [--corregir] < prompt
+ *   trabajar.mjs --lote [--rol <rol>] [--corregir] < partes, cada una abierta por una línea «>>> <id>»
  *   trabajar.mjs --preflight
  */
 import fs from 'node:fs'
@@ -11,11 +15,23 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { prefijoOpencode } from './corrida.mjs'
 
+/** El único modelo de DeepSeek que corre /impl:o, en frentes y roles: la API de DeepSeek no tiene permiso para pro. */
 export const MODELO = 'deepseek/deepseek-flash'
+/** Los roles de solo lectura. */
+const ROLES = ['explorador', 'asesor', 'revisor']
 const TOPE_MS = 15 * 60 * 1000
-/** Permisos de opencode: sin web, sin git que escriba y sin leer `.env*`. Solo se aplica con `--standalone`. */
+/** Un rol corre en primer plano: su tope queda bajo los 10 min de Bash. */
+const TOPE_ROL_MS = 8 * 60 * 1000
+/** Corridas de opencode a la vez en un `--lote`: cada una levanta su propio servidor. */
+export const LOTE_MAX = 12
+const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol <explorador|asesor|revisor> [--frente <n>] [--corregir] | --lote … < encargo | --preflight'
+/**
+ * Permisos de opencode: sin web, sin git que escriba y sin leer `.env*`; los roles, además, sin editar y con la shell
+ * solo para git de lectura y `node`. Solo se aplican con `--standalone`.
+ */
 const CONFIG = fileURLToPath(new URL('./opencode.json', import.meta.url))
-const AGENTE = fileURLToPath(new URL('../agents/qcc-trabajador.md', import.meta.url))
+const CONFIG_LECTURA = fileURLToPath(new URL('./opencode.lectura.json', import.meta.url))
+const agente = (nombre) => fileURLToPath(new URL(`../agents/qcc-${nombre}.md`, import.meta.url))
 const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
 const SHELL = /^(bash|shell)$/
 /**
@@ -141,14 +157,29 @@ export function reporte(r, motivo = '') {
     `NOTAS: ${motivo || 'opencode no devolvió el bloque ESTADO'}`,
   ].join('\n')
   if (r.fuera.length || r.prohibidos.length) base = base.replace(/^ESTADO:.*$/m, 'ESTADO: BLOQUEADO')
-  const lista = (xs) => (xs.length ? xs.map((x) => `\n- ${x}`).join('') : ' nada')
-  const t = r.tokens
   return [
     base,
     `SESIÓN: ${r.sesion || 's/d'}`,
-    `TOKENS: entrada ${t.entrada} · leídos ${t.leidos} · escritos ${t.escritos} · salida ${t.salida} · costo ${Math.round(r.costo * 1e6) / 1e6}`,
+    lineaTokens(r),
     `FUERA DE FRENTE:${lista(r.fuera)}`,
     `COMANDOS PROHIBIDOS:${lista(r.prohibidos)}`,
+  ].join('\n')
+}
+
+const lista = (xs) => (xs.length ? xs.map((x) => `\n- ${x}`).join('') : ' nada')
+const lineaTokens = ({ tokens: t, costo }) => `TOKENS: entrada ${t.entrada} · leídos ${t.leidos} · escritos ${t.escritos} · salida ${t.salida} · costo ${Math.round(costo * 1e6) / 1e6}`
+
+/**
+ * El reporte de un rol de solo lectura: su última respuesta tal cual o, sin ella o con `motivo`, `SIN RESPUESTA`; más
+ * `TOKENS` y, si los hubo, lo que `EDITÓ` y los `COMANDOS PROHIBIDOS`.
+ */
+export function reporteRol(r, motivo = '') {
+  const texto = r.texto.replace(/\r\n/g, '\n').trim()
+  return [
+    !motivo && texto ? texto : `SIN RESPUESTA: ${motivo || 'opencode no devolvió texto'}`,
+    lineaTokens(r),
+    ...(r.editados.length ? [`EDITÓ:${lista(r.editados)}`] : []),
+    ...(r.prohibidos.length ? [`COMANDOS PROHIBIDOS:${lista(r.prohibidos)}`] : []),
   ].join('\n')
 }
 
@@ -158,10 +189,10 @@ const cita = (a) => (/^[\w./:=@#-]+$/.test(a) ? a : `"${a}"`)
  * Corre `opencode` con `args` y junta su salida; pasado `TOPE_MS` lo mata con sus hijos. Va por la shell porque en
  * Windows `opencode` es un shim `.cmd`: por eso el mensaje viaja en un archivo (`--file`) y no como argumento.
  */
-function opencode(args, ms = TOPE_MS) {
+function opencode(args, ms = TOPE_MS, config = CONFIG) {
   return new Promise((resolve) => {
     const windows = process.platform === 'win32'
-    const hijo = spawn(['opencode', ...args.map(cita)].join(' '), { shell: true, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, OPENCODE_CONFIG: CONFIG } })
+    const hijo = spawn(['opencode', ...args.map(cita)].join(' '), { shell: true, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, OPENCODE_CONFIG: config } })
     let salida = ''
     let error = ''
     let vencida = false
@@ -190,29 +221,35 @@ const leerJson = (archivo) => {
   }
 }
 
+const valor = (argv, flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] ?? '' : '')
+
 /**
- * Corre el frente de `--frente <n>` con el encargo de `entrada` y devuelve el reporte. Con `--corregir`, `entrada` lleva
- * `ANTERIOR` (y `ARCHIVOS` nuevos, que se suman) y continúa la sesión de opencode del frente. El estado del frente
- * (sesión, archivos, correcciones, pedidos, tokens, costo) queda en `<sesión>.opencode-<n>.json`, junto a la lectura
- * inicial de `corrida.mjs`, que lo suma en `--fin`.
+ * Corre en `MODELO` el frente de `--frente <n>` con el encargo de `entrada` y devuelve el reporte.
+ * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. Con `--corregir`, `entrada`
+ * lleva lo nuevo (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman, o la revisión siguiente) y continúa su sesión de
+ * opencode. El estado de cada id (sesión, archivos, correcciones, pedidos, tokens, costo) queda en
+ * `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en `--fin`.
  */
 export async function trabajar(argv, entrada, ejecutar = opencode) {
-  const frente = argv[argv.indexOf('--frente') + 1]
-  if (!argv.includes('--frente') || !/^\w+$/.test(frente ?? '')) throw new Error('uso: trabajar.mjs --frente <n> [--corregir] < encargo | trabajar.mjs --preflight')
+  const frente = valor(argv, '--frente')
+  const rol = valor(argv, '--rol')
+  if ((rol ? !ROLES.includes(rol) : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
+  const id = rol + frente
   const corregir = argv.includes('--corregir')
-  const ruta = prefijoOpencode() + frente
+  const ruta = prefijoOpencode() + id
   const estado = leerJson(`${ruta}.json`)
-  if (corregir && !estado?.sesion) throw new Error(`sin sesión de opencode del frente ${frente}: lánzalo sin --corregir`)
-  const archivos = [...new Set([...(estado?.archivos ?? []), ...archivosDe(entrada)])]
-  const cuerpo = fs.readFileSync(AGENTE, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim()
+  if (corregir && !estado?.sesion) throw new Error(`sin sesión de opencode de ${id}: lánzalo sin --corregir`)
+  const archivos = [...new Set([...(estado?.archivos ?? []), ...(rol ? [] : archivosDe(entrada))])]
+  const cuerpo = fs.readFileSync(agente(rol || 'trabajador'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim()
   fs.mkdirSync(path.dirname(ruta), { recursive: true })
   fs.writeFileSync(`${ruta}.md`, corregir ? entrada : `${cuerpo}\n\n${entrada}`)
+  const tope = rol ? TOPE_ROL_MS : TOPE_MS
   const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', MODELO]
   if (corregir) args.push('--session', estado.sesion)
   args.push('--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.')
-  const { salida, error, codigo, vencida } = await ejecutar(args)
+  const { salida, error, codigo, vencida } = await ejecutar(args, tope, rol ? CONFIG_LECTURA : CONFIG)
   const r = analizar(salida, archivos)
-  const motivo = vencida ? `se pasó de ${TOPE_MS / 60_000} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
+  const motivo = vencida ? `se pasó de ${tope / 60_000} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
   const previo = estado ?? { correcciones: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({
     frente,
@@ -223,15 +260,58 @@ export async function trabajar(argv, entrada, ejecutar = opencode) {
     tokens: Object.fromEntries(Object.entries(previo.tokens).map(([k, v]) => [k, v + r.tokens[k]])),
     costo: previo.costo + r.costo,
   }))
-  return reporte(r, motivo)
+  return rol ? reporteRol(r, motivo) : reporte(r, motivo)
+}
+
+/**
+ * Las partes de un `--lote`, `{ id, texto }`: cada una abre en una línea `>>> <id>` (id de `\w`) y sigue hasta la
+ * próxima. Una línea que empieza con `>>> ` y no es una cabecera así, o texto antes de la primera, es error: una parte
+ * no se pierde ni se pega a otra en silencio.
+ */
+export function partesDe(entrada) {
+  const [antes, ...resto] = entrada.replace(/\r\n/g, '\n').split(/^(>>> .*)$/m)
+  if (antes.trim()) throw new Error(`--lote con texto antes de la primera cabecera «>>> <id>»: ${antes.trim().split('\n')[0].slice(0, 80)}`)
+  return resto.flatMap((cabecera, i) => {
+    if (i % 2) return []
+    const id = cabecera.match(/^>>> (\w+)[ \t]*$/)?.[1]
+    if (!id) throw new Error(`--lote con una cabecera inválida: «${cabecera.slice(0, 80)}» (va sola: «>>> <id>», id de letras, dígitos o _)`)
+    return [{ id, texto: resto[i + 1].trim() }]
+  })
+}
+
+/**
+ * Corre con `trabajar` cada parte de `entrada`, con su id como `--frente` y el resto de `argv`, hasta `LOTE_MAX` a la vez,
+ * y junta los reportes en el orden de las partes, cada uno bajo su `>>> <id>`. Una parte que falla reporta `ERROR`.
+ */
+export async function lote(argv, entrada, ejecutar = opencode) {
+  const partes = partesDe(entrada)
+  if (!partes.length) throw new Error('--lote sin partes: cada una abre en una línea «>>> <id>»')
+  const repetido = partes.find((p, i) => partes.findIndex((q) => q.id === p.id) !== i)
+  if (repetido) throw new Error(`--lote con el id ${repetido.id} repetido`)
+  const resto = argv.filter((a) => a !== '--lote')
+  const salidas = []
+  let siguiente = 0
+  const hilo = async () => {
+    while (siguiente < partes.length) {
+      const i = siguiente++
+      const { id, texto } = partes[i]
+      try {
+        salidas[i] = `>>> ${id}\n${await trabajar([...resto, '--frente', id], texto, ejecutar)}`
+      } catch (e) {
+        salidas[i] = `>>> ${id}\nERROR: ${e.message}`
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(LOTE_MAX, partes.length) }, hilo))
+  return salidas.join('\n\n')
 }
 
 /** `OPENCODE: <versión> · <modelo>` si opencode corre y lista `MODELO`; si no, `OPENCODE: no (<motivo>)`. */
 export function preflight(correr = (arg) => spawnSync(`opencode ${arg}`, { shell: true, encoding: 'utf8', timeout: 60_000, windowsHide: true })) {
   const v = correr('--version')
   if (v.status !== 0) return `OPENCODE: no (opencode --version no corrió${v.error ? `: ${v.error.message}` : ''})`
-  const m = correr('models')
-  if (!String(m.stdout ?? '').split(/\r?\n/).some((l) => l.trim() === MODELO)) return `OPENCODE: no (opencode models no lista ${MODELO})`
+  const modelos = String(correr('models').stdout ?? '').split(/\r?\n/).map((l) => l.trim())
+  if (!modelos.includes(MODELO)) return `OPENCODE: no (opencode models no lista ${MODELO})`
   return `OPENCODE: ${v.stdout.trim()} · ${MODELO}`
 }
 
@@ -241,7 +321,7 @@ async function main(argv) {
     return
   }
   try {
-    console.log(await trabajar(argv, fs.readFileSync(0, 'utf8')))
+    console.log(await (argv.includes('--lote') ? lote : trabajar)(argv, fs.readFileSync(0, 'utf8')))
   } catch (e) {
     console.error(e.message)
     process.exitCode = 2

@@ -61,7 +61,7 @@ Límites conocidos: cada lectura es el último snapshot, que puede no reflejar t
 
 1. **Retraso de hasta un punto.** El snapshot no se mueve solo con el hilo principal: según los tipos del motor, `session.measure` también llega cuando una ventana sube un punto entero, con los límites de la última respuesta de la API. Comprobado en esta máquina: con el hilo principal parado (su transcript sin cambios desde las 15:08:45 UTC) mientras un solo subagente trabajaba, `qcc-limites.json` pasó de 30 a 31 a las 15:11:16 y llegó a 36 a las 15:17:35, sin otra sesión activa de esa cuenta en esta máquina. O sea que lo gastado por los subagentes sí llega al snapshot mientras corren. Lo que no está escrito es si la API cuenta el % de los subagentes igual que el del hilo principal; eso no se pudo comprobar aparte. Lo que todavía no sumó un punto entero en el momento de la lectura queda fuera: hasta casi 1 punto por ventana.
 2. **Por rol, no.** La fuente da un solo % por ventana para toda la cuenta: la sesión y sus subagentes van juntos. Para el reparto por rol están los tokens por rol de la fila (`roles`, sección 4).
-3. **Opencode, no.** El % es solo de Claude: lo que gastan los frentes de `/impl:o` en opencode no entra, y es justo el ahorro que se quiere ver. Sus tokens y su costo van en `roles.opencode`.
+3. **Opencode, no.** El % es solo de Claude: lo que gasta DeepSeek en `/impl:o` (frentes y roles en opencode) no entra, y es justo el ahorro que se quiere ver. Sus tokens y su costo van en `roles.opencode`.
 
 ### La fila de `impl.jsonl`
 
