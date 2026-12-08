@@ -2,9 +2,10 @@
  * El brazo DeepSeek de /impl:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente (con esfuerzo max) y
  * reporta como `impl:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el
  * explorador, con esfuerzo low) con el cuerpo de su agente. `--lote` corre varios a la vez.
- * La sesión lo lanza con Bash y el encargo por stdin. Sin `--corregir`, antepone a cada entrada el pedido literal de
- * la corrida e imprime primero `PEDIDO EN: <archivo>`; con `--corregir`, imprime primero `ÁRBOL: <árbol>`, el estado
- * antes de corregir.
+ * La sesión lo lanza con Bash y el encargo por stdin. Una entrada corrige (`corrige`) con `--corregir` o, en un frente,
+ * con una línea `ANTERIOR:` y ninguna `FRENTE:`, así que un lote junta correcciones y frentes nuevos. Con alguna que
+ * corrige, imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir; con alguna nueva, le antepone el pedido
+ * literal de la corrida e imprime `PEDIDO EN: <archivo>`.
  *
  *   trabajar.mjs --frente <n> [--corregir] < encargo
  *   trabajar.mjs --rol explorador [--frente <n>] [--corregir] < prompt
@@ -103,6 +104,8 @@ const testsDe = (encargo) => {
 /** La ruta relativa a `cwd` con `/`; en Windows, en minúsculas para comparar. */
 const relativa = (ruta, cwd) => path.relative(cwd, path.resolve(cwd, ruta)).split(path.sep).join('/')
 const clave = (ruta, cwd) => (process.platform === 'win32' ? relativa(ruta, cwd).toLowerCase() : relativa(ruta, cwd))
+/** Fuera de la raíz del repo (`cwd`): `..` delante o, en otra unidad de Windows, absoluta. */
+const fueraDelRepo = (rel) => rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)
 
 /** Las rutas que toca una herramienta de edición: `path` o `filePath` y, en un patch, sus cabeceras `*** … File:`. */
 const rutasDe = (input) => [
@@ -113,7 +116,8 @@ const rutasDe = (input) => [
 /**
  * Lo que dejó una corrida de `opencode run --format json` (JSONL, con CRLF en Windows): `sesion`, el último `texto`,
  * los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
- * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas.
+ * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas. Lo editado fuera de la raíz
+ * del repo (un temporal) no cuenta en `editados` ni en `fuera`: no es parte del cambio.
  */
 export function analizar(salida, archivos = [], cwd = process.cwd()) {
   const r = { sesion: '', texto: '', editados: [], fuera: [], prohibidos: [], pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
@@ -126,7 +130,7 @@ export function analizar(salida, archivos = [], cwd = process.cwd()) {
     if (!EDITAN.test(herramienta)) return
     for (const ruta of rutasDe(input)) {
       const k = clave(ruta, cwd)
-      if (vistos.has(k)) continue
+      if (vistos.has(k) || fueraDelRepo(relativa(ruta, cwd))) continue
       vistos.add(k)
       r.editados.push(relativa(ruta, cwd))
       if (!propios.has(k)) r.fuera.push(relativa(ruta, cwd))
@@ -205,6 +209,18 @@ const cita = (a) => (/^[\w./:=@#-]+$/.test(a) ? a : `"${a}"`)
 const ultima = (texto) => texto.trim().split(/\r?\n/).at(-1) ?? ''
 
 /**
+ * Lo que dice de un fallo la salida de unos tests: la primera falla (`✖ …` de node --test, sin su resumen
+ * `✖ failing tests:`, o `not ok …` en TAP) y el total (`ℹ fail N` o `# fail N`), unidos por « · »; sin ninguno,
+ * su última línea.
+ */
+export const falla = (texto) => {
+  const lineas = texto.split(/\r?\n/).map((l) => l.trim())
+  const primera = lineas.find((l) => (/^✖ /.test(l) && !/^✖ failing tests:?$/.test(l)) || /^not ok \d/.test(l))
+  const total = lineas.find((l) => /^(ℹ|#) fail \d+$/.test(l))
+  return [primera, total].filter(Boolean).join(' · ') || ultima(texto)
+}
+
+/**
  * Corre `cmd` por la shell, con `env` sumado al entorno, y junta su salida: `salida` (stdout), `error` (stderr) y
  * `todo`, las dos en el orden en que llegan. Pasado `ms` lo mata con sus hijos (`vencida`).
  */
@@ -250,14 +266,14 @@ async function opencode(args, ms = TOPE_MS, config = CONFIG) {
 
 /**
  * Corre el comando de `TESTS` de un frente cortado por tiempo y da lo que va tras él en la línea `TESTS`: `VERDE`,
- * `ROJO` con la última línea de su salida o, si pasa de `ms`, `sin correr`, los tres con «tras el corte». Un comando
+ * `ROJO` con la `falla` de su salida o, si pasa de `ms`, `sin correr`, los tres con «tras el corte». Un comando
  * `prohibido` no se corre. Va por la shell de `correr`, que en Windows es cmd.exe.
  */
 export async function probar(cmd, ms = TOPE_TESTS_MS, ejecutar = correr) {
   if (prohibido(cmd)) return 'sin correr (comando prohibido)'
   const { todo, codigo, vencida } = await ejecutar(cmd, ms)
   if (vencida) return `sin correr (tras el corte: pasó de ${ms / 1000} s)`
-  return codigo === 0 ? 'VERDE (tras el corte)' : `ROJO (tras el corte: ${ultima(todo).slice(0, 200) || `código ${codigo}`})`
+  return codigo === 0 ? 'VERDE (tras el corte)' : `ROJO (tras el corte: ${falla(todo).slice(0, 200) || `código ${codigo}`})`
 }
 
 const leerJson = (archivo) => {
@@ -272,6 +288,12 @@ const valor = (argv, flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1
 
 /** Una entrada que abre con su propio `PEDIDO:`; uno más abajo (citado en la `TAREA`) no cuenta. */
 const traePedido = (entrada) => /^\s*PEDIDO:/.test(entrada)
+
+/**
+ * Si la entrada corrige un frente o un rol ya lanzado: con `--corregir` o, en un frente, con una línea `ANTERIOR:` y
+ * ninguna `FRENTE:` (un frente nuevo siempre la trae).
+ */
+export const corrige = (argv, entrada) => argv.includes('--corregir') || (!valor(argv, '--rol') && /^ANTERIOR:/m.test(entrada) && !/^FRENTE:/m.test(entrada))
 
 /**
  * El pedido literal de la corrida, `{ archivo, texto }`: el de `<sesión>.opencode-pedido.txt` o, la primera vez, el que
@@ -294,9 +316,8 @@ export function pedidoLiteral() {
 /**
  * Corre en `MODELO` el frente de `--frente <n>` con el encargo de `entrada` y devuelve el reporte.
  * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. A una `entrada` que no abre
- * con `PEDIDO:` le antepone el `pedido` de la corrida (`pedidoLiteral`, si no llega). Con `--corregir`, `entrada`
- * lleva lo nuevo (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de
- * opencode. El estado de cada id (sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
+ * con `PEDIDO:` le antepone el `pedido` de la corrida (`pedidoLiteral`, si no llega). Una que `corrige` lleva lo nuevo
+ * (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de opencode. El estado de cada id (sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
  * su comando) queda en `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en
  * `--fin`. Un frente o una corrección suya que se corta por tiempo corre ese comando con `probar` (por `shell`) y
  * lleva su resultado en la línea `TESTS` del reporte.
@@ -306,10 +327,10 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const rol = valor(argv, '--rol')
   if ((rol ? !ROLES.includes(rol) : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
   const id = rol + frente
-  const corregir = argv.includes('--corregir')
+  const corregir = corrige(argv, entrada)
   const ruta = prefijoOpencode() + id
   const estado = leerJson(`${ruta}.json`)
-  if (corregir && !estado?.sesion) throw new Error(`sin sesión de opencode de ${id}: lánzalo sin --corregir`)
+  if (corregir && !estado?.sesion) throw new Error(`sin sesión de opencode de ${id}: lánzalo como ${rol ? 'rol' : 'frente'} nuevo, sin --corregir${rol ? '' : ' y con FRENTE:'}`)
   const archivos = [...new Set([...(estado?.archivos ?? []), ...(rol ? [] : archivosDe(entrada))])]
   // Una corrección no trae `TESTS`: su `ANTERIOR` puede citar la línea `TESTS` de un reporte, que no es un comando.
   const tests = rol ? '' : corregir ? estado.tests : testsDe(entrada)
@@ -359,7 +380,7 @@ export function partesDe(entrada) {
 /**
  * Corre con `trabajar` cada parte de `entrada`, con su id como `--frente` y el resto de `argv`, hasta `LOTE_MAX` a la vez,
  * y junta los reportes en el orden de las partes, cada uno bajo su `>>> <id>`. Una parte que falla reporta `ERROR`.
- * El pedido de la corrida se lee una vez para todas las partes.
+ * Las partes que `corrigen` y las nuevas van juntas; el pedido de la corrida se lee una vez para todas las nuevas.
  */
 export async function lote(argv, entrada, ejecutar = opencode) {
   const partes = partesDe(entrada)
@@ -367,7 +388,7 @@ export async function lote(argv, entrada, ejecutar = opencode) {
   const repetido = partes.find((p, i) => partes.findIndex((q) => q.id === p.id) !== i)
   if (repetido) throw new Error(`--lote con el id ${repetido.id} repetido`)
   const resto = argv.filter((a) => a !== '--lote')
-  const pedido = argv.includes('--corregir') ? '' : pedidoLiteral().texto
+  const pedido = partes.every((p) => corrige(argv, p.texto)) ? '' : pedidoLiteral().texto
   const salidas = []
   let siguiente = 0
   const hilo = async () => {
@@ -401,11 +422,13 @@ async function main(argv) {
   }
   try {
     const entrada = fs.readFileSync(0, 'utf8')
-    if (argv.includes('--corregir')) console.log(`ÁRBOL: ${arbolActual() ?? 's/d (no es un repo git)'}`)
-    else {
+    const textos = argv.includes('--lote') ? partesDe(entrada).map((p) => p.texto) : [entrada]
+    const nuevas = textos.filter((t) => !corrige(argv, t))
+    if (nuevas.length < textos.length) console.log(`ÁRBOL: ${arbolActual() ?? 's/d (no es un repo git)'}`)
+    if (nuevas.length) {
       const { archivo, texto } = pedidoLiteral()
       if (texto) console.log(`PEDIDO EN: ${archivo}`)
-      else if (!(argv.includes('--lote') ? partesDe(entrada).map((p) => p.texto) : [entrada]).every(traePedido)) throw new Error('sin el pedido de la corrida (no está en el transcript): escribe «PEDIDO: <literal>» en cada parte, como primera línea')
+      else if (!nuevas.every(traePedido)) throw new Error('sin el pedido de la corrida (no está en el transcript): escribe «PEDIDO: <literal>» en cada parte nueva, como primera línea')
     }
     console.log(await (argv.includes('--lote') ? lote : trabajar)(argv, entrada))
   } catch (e) {

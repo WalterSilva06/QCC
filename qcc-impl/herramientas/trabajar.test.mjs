@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { analizar, reporte, reporteRol, prohibido, probar, archivosDe, trabajar, lote, partesDe, pedidoLiteral, preflight, MODELO, LOTE_MAX } from './trabajar.mjs'
+import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, MODELO, LOTE_MAX } from './trabajar.mjs'
 import { arbolActual } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
@@ -77,6 +77,20 @@ test('analizar marca fuera de frente lo editado fuera de ARCHIVOS, también en u
   const salida = reporte(r)
   assert.match(salida, /^ESTADO: BLOQUEADO\n/)
   assert.match(salida, /\nFUERA DE FRENTE:\n- otro.mjs\n- src\/b.mjs\n- README.md\nCOMANDOS PROHIBIDOS: nada$/)
+})
+
+test('analizar no cuenta lo editado fuera de la raíz del repo, como un temporal', () => {
+  const otraUnidad = process.platform === 'win32' ? [herramienta('write', { path: 'Z:\\temp\\diag.mjs' })] : []
+  const r = analizar(jsonl(
+    herramienta('write', { path: path.join(os.tmpdir(), 'diag.mjs') }),
+    herramienta('write', { path: '../vecino/x.mjs' }),
+    ...otraUnidad,
+    herramienta('edit', { filePath: 'src/a.mjs' }),
+    texto(BLOQUE),
+  ), ['src/a.mjs'], CWD)
+  assert.deepEqual(r.editados, ['src/a.mjs'])
+  assert.deepEqual(r.fuera, [])
+  assert.match(reporte(r), /^ESTADO: HECHO\n[\s\S]*\nFUERA DE FRENTE: nada\n/)
 })
 
 test('prohibido marca git que escribe, .env, redirecciones y comandos que crean o modifican archivos', () => {
@@ -196,6 +210,17 @@ test('probar corre el comando por la shell: VERDE, ROJO con su última línea, y
   assert.equal(await probar('rm -rf dist', 300, async () => assert.fail('no corre un comando prohibido')), 'sin correr (comando prohibido)')
 })
 
+test('falla da la primera falla y el total de los tests, también en TAP, y si no los hay la última línea', async () => {
+  const node = '▶ suma\n  ✔ caso a (1ms)\n  ✖ caso vacío (2ms)\n✖ suma (3ms)\nℹ tests 2\nℹ pass 1\nℹ fail 1\n\n✖ failing tests:\n\ntest at a.test.mjs:3:3\n✖ caso vacío (2ms)\n  AssertionError: falla\n  }\n'
+  assert.equal(falla(node), '✖ caso vacío (2ms) · ℹ fail 1')
+  assert.equal(falla(node.replace(/\n/g, '\r\n')), '✖ caso vacío (2ms) · ℹ fail 1')
+  assert.equal(falla('TAP version 13\nnot ok 1 - suma\n  ---\n# pass 0\n# fail 1\n'), 'not ok 1 - suma · # fail 1')
+  assert.equal(falla('ℹ fail 2\n  }\n'), 'ℹ fail 2')
+  assert.equal(falla('uno\nfalla el caso vacío\n'), 'falla el caso vacío')
+  assert.equal(falla(''), '')
+  assert.equal(await probar('node --test', 300, async () => ({ todo: node, codigo: 1, vencida: false })), 'ROJO (tras el corte: ✖ caso vacío (2ms) · ℹ fail 1)')
+})
+
 test('trabajar y lote anteponen el pedido del transcript a cada entrada que no abre con PEDIDO y lo dejan en pedido.txt', async () => {
   const pedido = 'cambia a.mjs:\nARCHIVOS: los de siempre'
   const env = corrida('sesion-q', `-p ${pedido}\n`)
@@ -255,9 +280,19 @@ test('la línea de comandos imprime ÁRBOL antes de un --corregir, PEDIDO EN ant
   assert.match(uno.stdout, /^ÁRBOL: [0-9a-f]{40}\n$/)
   assert.match(uno.stderr, /^sin sesión de opencode de 9/)
   assert.equal(uno.status, 2)
+  const sinSesion = (id) => `ERROR: sin sesión de opencode de ${id}: lánzalo como frente nuevo, sin --corregir y con FRENTE:`
   const varios = correr(dir, vacia, ['--lote', '--corregir'], '>>> 8\nANTERIOR: x\n>>> 9\nANTERIOR: y')
-  assert.equal(varios.stdout, `ÁRBOL: ${arbolActual(dir)}\n>>> 8\nERROR: sin sesión de opencode de 8: lánzalo sin --corregir\n\n>>> 9\nERROR: sin sesión de opencode de 9: lánzalo sin --corregir\n`)
+  assert.equal(varios.stdout, `ÁRBOL: ${arbolActual(dir)}\n>>> 8\n${sinSesion(8)}\n\n>>> 9\n${sinSesion(9)}\n`)
   assert.equal(varios.status, 0)
+  // Sin --corregir, las partes con ANTERIOR y sin FRENTE corrigen: ÁRBOL y nada de pedido.
+  const solas = correr(dir, vacia, ['--lote'], '>>> 8\nANTERIOR: x\n>>> 9\nARCHIVOS: b.mjs\nANTERIOR: y')
+  assert.equal(solas.stdout, `ÁRBOL: ${arbolActual(dir)}\n>>> 8\n${sinSesion(8)}\n\n>>> 9\n${sinSesion(9)}\n`)
+  assert.equal(solas.status, 0)
+  // Mezcladas: ÁRBOL primero y el pedido solo para la nueva, que sin él falla antes de correr nada.
+  const mezcla = correr(dir, vacia, ['--lote'], '>>> 8\nANTERIOR: x\n>>> 9\nFRENTE: 9\nARCHIVOS: a.mjs\nTAREA: y')
+  assert.equal(mezcla.stdout, `ÁRBOL: ${arbolActual(dir)}\n`)
+  assert.match(mezcla.stderr, /^sin el pedido de la corrida \(no está en el transcript\): escribe «PEDIDO: <literal>» en cada parte nueva/)
+  assert.equal(mezcla.status, 2)
   assert.equal(correr(temporal('cli-sin-git'), vacia, ['--frente', '9', '--corregir'], 'ANTERIOR: x').stdout, 'ÁRBOL: s/d (no es un repo git)\n')
   for (const args of [['--frente', '1'], ['--lote'], ['--rol', 'explorador', '--lote']]) {
     const sin = correr(dir, vacia, args, '>>> 1\nARCHIVOS: a.mjs\nTAREA: y')
@@ -280,6 +315,42 @@ test('la línea de comandos imprime ÁRBOL antes de un --corregir, PEDIDO EN ant
   assert.match(lotePedido.stdout, /^PEDIDO EN: [^\n]+\n>>> 1\nERROR: uso: /)
   assert.equal(lotePedido.stdout.split('\n')[0], `PEDIDO EN: ${archivo}`)
   assert.equal(fs.readFileSync(archivo, 'utf8'), 'aplica plan.md')
+})
+
+test('corrige: con --corregir, o en un frente con ANTERIOR y sin FRENTE', () => {
+  assert.equal(corrige(['--frente', '1'], 'ARCHIVOS: b.mjs\nANTERIOR: sigue rojo'), true)
+  assert.equal(corrige(['--frente', '1', '--corregir'], 'FOCO: x'), true)
+  assert.equal(corrige(['--rol', 'explorador', '--corregir'], 'FOCO: x'), true)
+  assert.equal(corrige(['--frente', '1'], 'FRENTE: 1 · a\nTAREA: y\nANTERIOR: en la TAREA'), false)
+  assert.equal(corrige(['--frente', '1'], 'TAREA: y\n  ANTERIOR: citado'), false)
+  assert.equal(corrige(['--rol', 'explorador'], 'ANTERIOR: x'), false)
+})
+
+test('lote junta correcciones y frentes nuevos: la corrección sigue su sesión sin el pedido y la nueva lo lleva', async () => {
+  const env = corrida('sesion-m', 'arregla m.mjs')
+  const configPrevia = process.env.CLAUDE_CONFIG_DIR
+  Object.assign(process.env, env)
+  try {
+    const llamadas = []
+    const ejecutar = async (args) => {
+      llamadas.push({ args, mensaje: fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8') })
+      return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+    }
+    await trabajar(['--frente', '1'], 'FRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+    const salida = await lote(['--lote'], '>>> 1\nARCHIVOS: b.mjs\nANTERIOR: sigue rojo\n>>> 2\nFRENTE: 2 · b\nARCHIVOS: c.mjs\nTAREA: z\nANTERIOR: citado en la TAREA', ejecutar)
+    assert.match(salida, /^>>> 1\nESTADO: HECHO\n[\s\S]*\n\n>>> 2\nESTADO: HECHO\n/)
+    const correccion = llamadas.slice(1).find((l) => l.args.includes('--session'))
+    const nueva = llamadas.slice(1).find((l) => !l.args.includes('--session'))
+    assert.equal(correccion.mensaje, 'ARCHIVOS: b.mjs\nANTERIOR: sigue rojo')
+    assert.deepEqual(correccion.args.slice(-5, -3), ['--session', 'ses_abc'])
+    assert.ok(nueva.mensaje.endsWith('\n\nPEDIDO: arregla m.mjs\nFRENTE: 2 · b\nARCHIVOS: c.mjs\nTAREA: z\nANTERIOR: citado en la TAREA'), nueva.mensaje.slice(-160))
+    const estado = (id) => JSON.parse(fs.readFileSync(path.join(env.QCC_IMPL_TMP, `sesion-m.opencode-${id}.json`), 'utf8'))
+    assert.deepEqual([estado(1).archivos, estado(1).correcciones], [['a.mjs', 'b.mjs'], 1])
+    assert.deepEqual([estado(2).archivos, estado(2).correcciones], [['c.mjs'], 0])
+  } finally {
+    if (configPrevia === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = configPrevia
+  }
 })
 
 test('opencode.json y opencode.lectura.json declaran los esfuerzos low y max de MODELO', () => {
