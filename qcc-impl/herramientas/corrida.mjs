@@ -5,7 +5,8 @@
 //                                                                   MAPA, VERIFICAR, REGLAS y MEMORIA y anota la lectura
 //   node <plugin>/herramientas/corrida.mjs --arbol                  imprime el árbol git del estado actual (sucios incluidos)
 //   node <plugin>/herramientas/corrida.mjs --diff <árbol> [args]    `git diff <árbol> <estado actual> [args]`, con los
-//                                                                   archivos sin seguimiento (args: `--stat`, `-- <rutas>`)
+//                                                                   archivos sin seguimiento (args: `--stat`, `-- <rutas>`);
+//                                                                   el árbol va en cualquier posición antes de `--`
 //   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %`, anota la corrida
 //                                                                   en `registros/impl.jsonl` y borra la lectura inicial
 //
@@ -238,6 +239,26 @@ function invocacionesDe(eventos) {
   })
 }
 
+/** La apertura de la corrida que empezó en `desde` (ISO): la última de `invocacionesDe` hasta un minuto después. */
+const comandoDe = (eventos, desde) => {
+  const tope = new Date(Date.parse(desde) + 60_000).toISOString()
+  return invocacionesDe(eventos).filter((i) => i.t <= tope).at(-1)
+}
+
+/**
+ * El pedido literal de la corrida en curso, para `trabajar.mjs` (`/impl:o`): los argumentos de su comando en el
+ * transcript, sin el `-p` inicial. `''` sin lectura inicial, sin transcript o sin comando.
+ */
+export function pedidoDe() {
+  try {
+    const ini = JSON.parse(fs.readFileSync(rutaInicio(), 'utf8'))
+    const comando = comandoDe(leerJsonl(path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)), ini.t)
+    return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '')
+  } catch {
+    return ''
+  }
+}
+
 /** Tokens y pedidos de los mensajes del asistente entre `desde` y `hasta` (ISO), sin repetir id ni contar `<synthetic>`. */
 function tokensDe(eventos, desde, hasta) {
   const vistos = new Set()
@@ -293,8 +314,7 @@ export function consumoDe(sesion, desde, hasta) {
       veredictos.push((textos.at(-1)?.text.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto'))
     }
   }
-  const tope = new Date(Date.parse(desde) + 60_000).toISOString()
-  const comando = invocacionesDe(principal).filter((i) => i.t <= tope).at(-1)
+  const comando = comandoDe(principal, desde)
   const pedido = comando?.args.trim() ?? ''
   const modo = comando ? (MODOS[comando.skill] ?? 'normal') : 's/d'
   return { roles, veredictos, pedido, modo }
@@ -426,17 +446,20 @@ function fin(argv) {
 
 function main(argv) {
   const opcion = argv[0]
+  // El árbol de `--diff`: el primer argumento hex antes de `--`, en cualquier posición.
+  const rutas = argv.indexOf('--')
+  const arbol = argv.findIndex((a, i) => i > 0 && (rutas < 0 || i < rutas) && /^[0-9a-f]{7,64}$/.test(a))
   if (opcion === '--inicio') inicio()
   else if (opcion === '--fin') fin(argv.slice(1))
   else if (opcion === '--arbol') console.log(arbolActual() ?? 's/d (no es un repo git)')
-  else if (opcion === '--diff' && /^[0-9a-f]{7,64}$/.test(argv[1] ?? '')) {
+  else if (opcion === '--diff' && arbol > 0) {
     const ahora = arbolActual()
     if (!ahora) {
       console.error('no es un repo git')
       process.exitCode = 1
       return
     }
-    process.stdout.write(execFileSync('git', ['diff', argv[1], ahora, ...argv.slice(2)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
+    process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
   } else {
     console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>]')
     process.exitCode = 2

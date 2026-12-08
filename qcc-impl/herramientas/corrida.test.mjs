@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, verificacionDe, reglasDe, arbolActual, consumoDe } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 const RESET_5H = '2026-11-14T05:00:00.000Z'
@@ -112,12 +112,22 @@ test('arbolActual y --diff incluyen lo sin seguimiento y no tocan el índice rea
   assert.equal(git(dir, 'show', `${base}:suelto.txt`), 'previo')
   fs.appendFileSync(path.join(dir, 'a.txt'), 'dos\n')
   fs.writeFileSync(path.join(dir, 'nuevo.txt'), 'nuevo\n')
-  const diff = (...args) => spawnSync(process.execPath, [SCRIPT, '--diff', base, ...args], { cwd: dir, encoding: 'utf8' }).stdout
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, '--diff', ...args], { cwd: dir, encoding: 'utf8' })
+  const diff = (...args) => correr(base, ...args).stdout
   const stat = diff('--stat')
   assert.match(stat, /a\.txt/)
   assert.match(stat, /nuevo\.txt/)
   assert.doesNotMatch(stat, /suelto\.txt/)
   assert.match(diff('--', 'a.txt'), /^\+dos$/m)
+  assert.equal(correr('--stat', base).stdout, stat)
+  const deUno = diff('--stat', '--', 'a.txt')
+  assert.doesNotMatch(deUno, /nuevo\.txt/)
+  assert.equal(correr('--stat', base, '--', 'a.txt').stdout, deUno)
+  for (const args of [[], ['--stat'], ['--', base], ['--stat', '--', base]]) {
+    const r = correr(...args)
+    assert.equal(r.status, 2, args.join(' '))
+    assert.match(r.stderr, /^uso: corrida\.mjs /, args.join(' '))
+  }
   assert.equal(arbolActual(temporal('sin-git')), null)
 })
 
@@ -182,6 +192,34 @@ test('consumoDe lee el pedido y el modo cuando la sesión lanza la skill con Ski
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, 'aplica 1 y 2')
   assert.equal(r.modo, 'normal')
+})
+
+test('pedidoDe lee del transcript el pedido de la corrida en curso, sin el -p inicial', () => {
+  const carpeta = temporal('pedido')
+  const cwd = path.join(carpeta, 'repo')
+  const proyecto = path.join(carpeta, 'config', 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const previo = Object.fromEntries(['QCC_IMPL_TMP', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { QCC_IMPL_TMP: carpeta, CLAUDE_CODE_SESSION_ID: 'sesion-p', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config') })
+  try {
+    assert.equal(pedidoDe(), '')
+    const t = '2026-11-14T01:00:00Z'
+    fs.writeFileSync(path.join(carpeta, 'sesion-p.json'), JSON.stringify({ t, cwd }))
+    assert.equal(pedidoDe(), '')
+    const comando = (cuando, skill, args) => ({ type: 'user', timestamp: cuando, message: { content: `<command-name>/${skill}</command-name>\n<command-args>${args}</command-args>` } })
+    const transcript = (...eventos) => fs.writeFileSync(path.join(proyecto, 'sesion-p.jsonl'), eventos.map((e) => JSON.stringify(e)).join('\n'))
+    transcript(comando('2026-11-14T00:00:00Z', 'impl:n', 'el de antes'), comando(t, 'impl:o', ' -p cambia a.mjs:\n- el caso vacío\n'), comando('2026-11-14T01:30:00Z', 'impl:o', 'el de después'))
+    assert.equal(pedidoDe(), 'cambia a.mjs:\n- el caso vacío')
+    transcript(comando(t, 'impl:o', '-preparar el login'))
+    assert.equal(pedidoDe(), '-preparar el login')
+    transcript(comando(t, 'impl:o', '-p'))
+    assert.equal(pedidoDe(), '')
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
 })
 
 test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la lectura', () => {
@@ -255,6 +293,7 @@ test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo 
   estado('1', 3, { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, 0.001)
   estado('2', 2, { entrada: 1, leidos: 0, escritos: 0, salida: 3 }, 0.0005)
   fs.writeFileSync(path.join(tmp, 'sesion-o.opencode-1.md'), 'encargo')
+  fs.writeFileSync(path.join(tmp, 'sesion-o.opencode-pedido.txt'), 'aplica plan.md')
   fs.writeFileSync(path.join(tmp, 'otra.opencode-1.json'), '{}')
   correr('--fin', '--resultado', 'COMPLETO')
   const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'impl.jsonl'), 'utf8'))
