@@ -1,5 +1,14 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "opencode-go": {
+      "models": {
+        "deepseek-v4.1-flash": {
+          "capabilities": { "reasoning": { "supported": true, "effort": ["low", "high", "max"] } }
+        }
+      }
+    }
+  },
   "permission": {
     "webfetch": "deny",
     "websearch": "deny",

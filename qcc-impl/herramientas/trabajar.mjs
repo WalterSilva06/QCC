@@ -1,11 +1,13 @@
 /**
- * El brazo DeepSeek de /impl:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente y reporta como
- * `impl:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el explorador, el asesor
- * o la revisión previa) con el cuerpo de su agente. `--lote` corre varios a la vez.
- * La sesión lo lanza con Bash y el encargo por stdin.
+ * El brazo DeepSeek de /impl:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente (con esfuerzo max) y
+ * reporta como `impl:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el
+ * explorador, con esfuerzo low) con el cuerpo de su agente. `--lote` corre varios a la vez.
+ * La sesión lo lanza con Bash y el encargo por stdin. Sin `--corregir`, antepone a cada entrada el pedido literal de
+ * la corrida e imprime primero `PEDIDO EN: <archivo>`; con `--corregir`, imprime primero `ÁRBOL: <árbol>`, el estado
+ * antes de corregir.
  *
  *   trabajar.mjs --frente <n> [--corregir] < encargo
- *   trabajar.mjs --rol <explorador|asesor|revisor> [--frente <n>] [--corregir] < prompt
+ *   trabajar.mjs --rol explorador [--frente <n>] [--corregir] < prompt
  *   trabajar.mjs --lote [--rol <rol>] [--corregir] < partes, cada una abierta por una línea «>>> <id>»
  *   trabajar.mjs --preflight
  */
@@ -13,21 +15,24 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { prefijoOpencode } from './corrida.mjs'
+import { arbolActual, pedidoDe, prefijoOpencode } from './corrida.mjs'
 
-/** El único modelo de DeepSeek que corre /impl:o, en frentes y roles: la API de DeepSeek no tiene permiso para pro. */
-export const MODELO = 'deepseek/deepseek-flash'
+/** El único modelo que corre /impl:o, en frentes y roles: DeepSeek V4.1 Flash por la suscripción OpenCode Go. */
+export const MODELO = 'opencode-go/deepseek-v4.1-flash'
 /** Los roles de solo lectura. */
-const ROLES = ['explorador', 'asesor', 'revisor']
-const TOPE_MS = 15 * 60 * 1000
-/** Un rol corre en primer plano: su tope queda bajo los 10 min de Bash. */
+const ROLES = ['explorador']
+/** Frentes y roles corren en primer plano: sus topes quedan bajo los 10 min de Bash. */
+const TOPE_MS = 9 * 60 * 1000
 const TOPE_ROL_MS = 8 * 60 * 1000
+/** Lo que pueden durar los tests de un frente cortado por `TOPE_MS`: los dos juntos quedan bajo los 10 min de Bash. */
+const TOPE_TESTS_MS = 45 * 1000
 /** Corridas de opencode a la vez en un `--lote`: cada una levanta su propio servidor. */
 export const LOTE_MAX = 12
-const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol <explorador|asesor|revisor> [--frente <n>] [--corregir] | --lote … < encargo | --preflight'
+const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--frente <n>] [--corregir] | --lote … < encargo | --preflight'
 /**
  * Permisos de opencode: sin web, sin git que escriba y sin leer `.env*`; los roles, además, sin editar y con la shell
- * solo para git de lectura y `node`. Solo se aplican con `--standalone`.
+ * solo para git de lectura. Las dos declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
+ * `#<esfuerzo>` no existe. Solo se aplican con `--standalone`.
  */
 const CONFIG = fileURLToPath(new URL('./opencode.json', import.meta.url))
 const CONFIG_LECTURA = fileURLToPath(new URL('./opencode.lectura.json', import.meta.url))
@@ -46,7 +51,7 @@ const PROHIBIDOS = [
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
 ]
 
-/** `node -e` y `node -p`: prohibidos en un frente; en un rol de solo lectura son los repros con valores del revisor. */
+/** `node -e` y `node -p`: escriben archivos sin pasar por la herramienta de edición. */
 const NODE_EVAL = /^node\b.*\s(-e|--eval|-p|--print)(\s|=|$)/
 
 /** Lo que corre delante de un comando sin cambiar cuál es: `VAR=x`, `env`, `sudo`, `nohup`, `timeout <n>` y `xargs`. */
@@ -71,12 +76,12 @@ const envuelto = (tramo, textos) => textos[tramo.match(RE_ENVUELTO)?.[1]]?.slice
 /** Una redirección a archivo: `>` o `>>`, sin contar `2>&1`, `>/dev/null`, `> nul`, `=>`, `->` ni `>=`. */
 const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?=[\s|;&)]|$)/gi, '').replace(/[-=]>|>=/g, ''))
 
-/** Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos; con `rol`, sin `NODE_EVAL`. */
-export const prohibido = (cmd, rol = false) => {
+/** Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos. */
+export const prohibido = (cmd) => {
   if (!cmd) return false
   const { limpio, textos } = sinComillas(cmd)
   const tramos = limpio.split(/\|\|?|&&?|;|\n|\(/).map((t) => t.trim().replace(PREFIJOS, ''))
-  return /(^|[^\w.-])\.env/.test(cmd) || redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || (!rol && NODE_EVAL.test(t)) || prohibido(envuelto(t, textos), rol))
+  return /(^|[^\w.-])\.env/.test(cmd) || redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || NODE_EVAL.test(t) || prohibido(envuelto(t, textos)))
 }
 
 /** El valor de una etiqueta del encargo (`ARCHIVOS: …`), hasta la etiqueta siguiente. */
@@ -85,6 +90,15 @@ const campo = (texto, nombre) => texto.match(new RegExp(`^${nombre}:([\\s\\S]*?)
 /** Las rutas de `ARCHIVOS`, separadas por coma o una por línea, sin comillas invertidas ni comentarios tras «—». */
 export const archivosDe = (encargo) =>
   campo(encargo, 'ARCHIVOS').split(/[,\n]/).map((s) => s.replace(/`/g, '').replace(/\s+—.*$/, '').replace(/^\s*-\s+/, '').trim()).filter(Boolean)
+
+/**
+ * El comando de `TESTS` del encargo: el de su última línea `TESTS:` (una anterior puede ser una cita de la `TAREA` o del
+ * pedido), sin las comillas invertidas que lo envuelvan; sin la etiqueta o con `ninguno`, vacío.
+ */
+const testsDe = (encargo) => {
+  const cmd = [...encargo.matchAll(/^TESTS:(.*)$/gm)].at(-1)?.[1].trim().replace(/^`(.*)`$/, '$1') ?? ''
+  return /^ninguno\.?$/i.test(cmd) ? '' : cmd
+}
 
 /** La ruta relativa a `cwd` con `/`; en Windows, en minúsculas para comparar. */
 const relativa = (ruta, cwd) => path.relative(cwd, path.resolve(cwd, ruta)).split(path.sep).join('/')
@@ -99,17 +113,16 @@ const rutasDe = (input) => [
 /**
  * Lo que dejó una corrida de `opencode run --format json` (JSONL, con CRLF en Windows): `sesion`, el último `texto`,
  * los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
- * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas. Con `rol`, los prohibidos
- * son los de un rol de solo lectura (ver `prohibido`).
+ * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas.
  */
-export function analizar(salida, archivos = [], cwd = process.cwd(), rol = false) {
+export function analizar(salida, archivos = [], cwd = process.cwd()) {
   const r = { sesion: '', texto: '', editados: [], fuera: [], prohibidos: [], pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const propios = new Set(archivos.map((a) => clave(a, cwd)))
   const vistos = new Set()
   const revisar = (uso) => {
     const herramienta = uso.tool ?? uso.name ?? ''
     const input = uso.state?.input ?? uso.input ?? {}
-    if (SHELL.test(herramienta) && typeof input.command === 'string' && prohibido(input.command, rol)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
+    if (SHELL.test(herramienta) && typeof input.command === 'string' && prohibido(input.command)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
     if (!EDITAN.test(herramienta)) return
     for (const ruta of rutasDe(input)) {
       const k = clave(ruta, cwd)
@@ -145,9 +158,10 @@ export function analizar(salida, archivos = [], cwd = process.cwd(), rol = false
 
 /**
  * El reporte para la sesión: el bloque `ESTADO`…`NOTAS` del último texto o, sin él o con `motivo` (corte, error),
- * `ESTADO: PARCIAL` con los archivos de los eventos; `BLOQUEADO` si algo quedó fuera de frente o prohibido.
+ * `ESTADO: PARCIAL` con los archivos de los eventos y, en su línea `TESTS`, `tests` (el comando de un frente cortado
+ * por tiempo y su resultado) o `sin correr`; `BLOQUEADO` si algo quedó fuera de frente o prohibido.
  */
-export function reporte(r, motivo = '') {
+export function reporte(r, motivo = '', tests = '') {
   // NOTAS sigue en las líneas de abajo hasta una en blanco o el cierre de un bloque de código.
   const texto = r.texto.replace(/\r\n/g, '\n')
   const bloque = motivo ? '' : (texto.match(/^ESTADO:[\s\S]*?^NOTAS:.*(?:\n(?!\s*$|```).*)*/m) ?? texto.match(/^ESTADO:[\s\S]*$/m))?.[0].trim()
@@ -155,7 +169,7 @@ export function reporte(r, motivo = '') {
     'ESTADO: PARCIAL',
     'ARCHIVOS:',
     ...(r.editados.length ? r.editados : ['nada']),
-    'TESTS: sin correr (sin reporte de opencode)',
+    `TESTS: ${tests || 'sin correr (sin reporte de opencode)'}`,
     'FUERA: nada',
     `NOTAS: ${motivo || 'opencode no devolvió el bloque ESTADO'}`,
   ].join('\n')
@@ -188,19 +202,28 @@ export function reporteRol(r, motivo = '') {
 
 const cita = (a) => (/^[\w./:=@#-]+$/.test(a) ? a : `"${a}"`)
 
+const ultima = (texto) => texto.trim().split(/\r?\n/).at(-1) ?? ''
+
 /**
- * Corre `opencode` con `args` y junta su salida; pasado `TOPE_MS` lo mata con sus hijos. Va por la shell porque en
- * Windows `opencode` es un shim `.cmd`: por eso el mensaje viaja en un archivo (`--file`) y no como argumento.
+ * Corre `cmd` por la shell, con `env` sumado al entorno, y junta su salida: `salida` (stdout), `error` (stderr) y
+ * `todo`, las dos en el orden en que llegan. Pasado `ms` lo mata con sus hijos (`vencida`).
  */
-function opencode(args, ms = TOPE_MS, config = CONFIG) {
+function correr(cmd, ms, env = {}) {
   return new Promise((resolve) => {
     const windows = process.platform === 'win32'
-    const hijo = spawn(['opencode', ...args.map(cita)].join(' '), { shell: true, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, OPENCODE_CONFIG: config } })
+    const hijo = spawn(cmd, { shell: true, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } })
     let salida = ''
     let error = ''
+    let todo = ''
     let vencida = false
-    hijo.stdout.setEncoding('utf8').on('data', (d) => (salida += d))
-    hijo.stderr.setEncoding('utf8').on('data', (d) => (error += d))
+    hijo.stdout.setEncoding('utf8').on('data', (d) => {
+      salida += d
+      todo += d
+    })
+    hijo.stderr.setEncoding('utf8').on('data', (d) => {
+      error += d
+      todo += d
+    })
     const reloj = setTimeout(() => {
       vencida = true
       try {
@@ -211,9 +234,30 @@ function opencode(args, ms = TOPE_MS, config = CONFIG) {
     hijo.on('error', (e) => (error += e.message))
     hijo.on('close', (codigo) => {
       clearTimeout(reloj)
-      resolve({ salida, error: error.trim().split(/\r?\n/).at(-1) ?? '', codigo, vencida })
+      resolve({ salida, error, todo, codigo, vencida })
     })
   })
+}
+
+/**
+ * Corre `opencode` con `args` y junta su salida, con la última línea de su stderr como `error`. Va por la shell porque
+ * en Windows `opencode` es un shim `.cmd`: por eso el mensaje viaja en un archivo (`--file`) y no como argumento.
+ */
+async function opencode(args, ms = TOPE_MS, config = CONFIG) {
+  const { salida, error, codigo, vencida } = await correr(['opencode', ...args.map(cita)].join(' '), ms, { OPENCODE_CONFIG: config })
+  return { salida, error: ultima(error), codigo, vencida }
+}
+
+/**
+ * Corre el comando de `TESTS` de un frente cortado por tiempo y da lo que va tras él en la línea `TESTS`: `VERDE`,
+ * `ROJO` con la última línea de su salida o, si pasa de `ms`, `sin correr`, los tres con «tras el corte». Un comando
+ * `prohibido` no se corre. Va por la shell de `correr`, que en Windows es cmd.exe.
+ */
+export async function probar(cmd, ms = TOPE_TESTS_MS, ejecutar = correr) {
+  if (prohibido(cmd)) return 'sin correr (comando prohibido)'
+  const { todo, codigo, vencida } = await ejecutar(cmd, ms)
+  if (vencida) return `sin correr (tras el corte: pasó de ${ms / 1000} s)`
+  return codigo === 0 ? 'VERDE (tras el corte)' : `ROJO (tras el corte: ${ultima(todo).slice(0, 200) || `código ${codigo}`})`
 }
 
 const leerJson = (archivo) => {
@@ -226,14 +270,38 @@ const leerJson = (archivo) => {
 
 const valor = (argv, flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] ?? '' : '')
 
+/** Una entrada que abre con su propio `PEDIDO:`; uno más abajo (citado en la `TAREA`) no cuenta. */
+const traePedido = (entrada) => /^\s*PEDIDO:/.test(entrada)
+
+/**
+ * El pedido literal de la corrida, `{ archivo, texto }`: el de `<sesión>.opencode-pedido.txt` o, la primera vez, el que
+ * `corrida.mjs` lee del transcript, que queda en ese archivo para el asesor y el revisor. Sin pedido, `texto` vacío y
+ * sin archivo.
+ */
+export function pedidoLiteral() {
+  const archivo = `${prefijoOpencode()}pedido.txt`
+  try {
+    return { archivo, texto: fs.readFileSync(archivo, 'utf8') }
+  } catch {}
+  const texto = pedidoDe()
+  if (texto) {
+    fs.mkdirSync(path.dirname(archivo), { recursive: true })
+    fs.writeFileSync(archivo, texto)
+  }
+  return { archivo, texto }
+}
+
 /**
  * Corre en `MODELO` el frente de `--frente <n>` con el encargo de `entrada` y devuelve el reporte.
- * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. Con `--corregir`, `entrada`
- * lleva lo nuevo (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman, o la revisión siguiente) y continúa su sesión de
- * opencode. El estado de cada id (sesión, archivos, correcciones, pedidos, tokens, costo) queda en
- * `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en `--fin`.
+ * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. A una `entrada` que no abre
+ * con `PEDIDO:` le antepone el `pedido` de la corrida (`pedidoLiteral`, si no llega). Con `--corregir`, `entrada`
+ * lleva lo nuevo (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de
+ * opencode. El estado de cada id (sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
+ * su comando) queda en `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en
+ * `--fin`. Un frente o una corrección suya que se corta por tiempo corre ese comando con `probar` (por `shell`) y
+ * lleva su resultado en la línea `TESTS` del reporte.
  */
-export async function trabajar(argv, entrada, ejecutar = opencode) {
+export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell = correr) {
   const frente = valor(argv, '--frente')
   const rol = valor(argv, '--rol')
   if ((rol ? !ROLES.includes(rol) : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
@@ -243,15 +311,20 @@ export async function trabajar(argv, entrada, ejecutar = opencode) {
   const estado = leerJson(`${ruta}.json`)
   if (corregir && !estado?.sesion) throw new Error(`sin sesión de opencode de ${id}: lánzalo sin --corregir`)
   const archivos = [...new Set([...(estado?.archivos ?? []), ...(rol ? [] : archivosDe(entrada))])]
+  // Una corrección no trae `TESTS`: su `ANTERIOR` puede citar la línea `TESTS` de un reporte, que no es un comando.
+  const tests = rol ? '' : corregir ? estado.tests : testsDe(entrada)
   const cuerpo = fs.readFileSync(agente(rol || 'trabajador'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim()
   fs.mkdirSync(path.dirname(ruta), { recursive: true })
-  fs.writeFileSync(`${ruta}.md`, corregir ? entrada : `${cuerpo}\n\n${entrada}`)
+  // `ARCHIVOS` sale de `entrada` sola: una línea del pedido que empiece igual no cuenta.
+  const literal = corregir || traePedido(entrada) ? '' : pedido ?? pedidoLiteral().texto
+  fs.writeFileSync(`${ruta}.md`, corregir ? entrada : `${cuerpo}\n\n${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}`)
   const tope = rol ? TOPE_ROL_MS : TOPE_MS
-  const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', MODELO]
+  // La variante de `--model` es el esfuerzo de razonamiento: los roles exploran en low; los frentes y sus correcciones van en max.
+  const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#${rol ? 'low' : 'max'}`]
   if (corregir) args.push('--session', estado.sesion)
   args.push('--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.')
   const { salida, error, codigo, vencida } = await ejecutar(args, tope, rol ? CONFIG_LECTURA : CONFIG)
-  const r = analizar(salida, archivos, process.cwd(), Boolean(rol))
+  const r = analizar(salida, archivos, process.cwd())
   const motivo = vencida ? `se pasó de ${tope / 60_000} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
   const previo = estado ?? { correcciones: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({
@@ -262,8 +335,9 @@ export async function trabajar(argv, entrada, ejecutar = opencode) {
     pedidos: previo.pedidos + r.pedidos,
     tokens: Object.fromEntries(Object.entries(previo.tokens).map(([k, v]) => [k, v + r.tokens[k]])),
     costo: previo.costo + r.costo,
+    ...(tests ? { tests } : {}),
   }))
-  return rol ? reporteRol(r, motivo) : reporte(r, motivo)
+  return rol ? reporteRol(r, motivo) : reporte(r, motivo, vencida && tests ? `${tests} · ${await probar(tests, TOPE_TESTS_MS, shell)}` : '')
 }
 
 /**
@@ -285,6 +359,7 @@ export function partesDe(entrada) {
 /**
  * Corre con `trabajar` cada parte de `entrada`, con su id como `--frente` y el resto de `argv`, hasta `LOTE_MAX` a la vez,
  * y junta los reportes en el orden de las partes, cada uno bajo su `>>> <id>`. Una parte que falla reporta `ERROR`.
+ * El pedido de la corrida se lee una vez para todas las partes.
  */
 export async function lote(argv, entrada, ejecutar = opencode) {
   const partes = partesDe(entrada)
@@ -292,6 +367,7 @@ export async function lote(argv, entrada, ejecutar = opencode) {
   const repetido = partes.find((p, i) => partes.findIndex((q) => q.id === p.id) !== i)
   if (repetido) throw new Error(`--lote con el id ${repetido.id} repetido`)
   const resto = argv.filter((a) => a !== '--lote')
+  const pedido = argv.includes('--corregir') ? '' : pedidoLiteral().texto
   const salidas = []
   let siguiente = 0
   const hilo = async () => {
@@ -299,7 +375,7 @@ export async function lote(argv, entrada, ejecutar = opencode) {
       const i = siguiente++
       const { id, texto } = partes[i]
       try {
-        salidas[i] = `>>> ${id}\n${await trabajar([...resto, '--frente', id], texto, ejecutar)}`
+        salidas[i] = `>>> ${id}\n${await trabajar([...resto, '--frente', id], texto, ejecutar, pedido)}`
       } catch (e) {
         salidas[i] = `>>> ${id}\nERROR: ${e.message}`
       }
@@ -324,7 +400,14 @@ async function main(argv) {
     return
   }
   try {
-    console.log(await (argv.includes('--lote') ? lote : trabajar)(argv, fs.readFileSync(0, 'utf8')))
+    const entrada = fs.readFileSync(0, 'utf8')
+    if (argv.includes('--corregir')) console.log(`ÁRBOL: ${arbolActual() ?? 's/d (no es un repo git)'}`)
+    else {
+      const { archivo, texto } = pedidoLiteral()
+      if (texto) console.log(`PEDIDO EN: ${archivo}`)
+      else if (!(argv.includes('--lote') ? partesDe(entrada).map((p) => p.texto) : [entrada]).every(traePedido)) throw new Error('sin el pedido de la corrida (no está en el transcript): escribe «PEDIDO: <literal>» en cada parte, como primera línea')
+    }
+    console.log(await (argv.includes('--lote') ? lote : trabajar)(argv, entrada))
   } catch (e) {
     console.error(e.message)
     process.exitCode = 2

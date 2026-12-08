@@ -1,6 +1,6 @@
 ---
 name: o
-description: "Flujo /impl:o, /impl:n con DeepSeek en opencode para gastar menos de Claude: sin plan ni aprobación; la sesión, Sonnet high, no explora ni edita: deepseek-v4.1-flash, el único modelo de DeepSeek que usa, explora, asesora, hace una revisión previa e implementa cada frente chico, sin archivos en común con otro (trabajar.mjs, en lotes a la vez), con un trabajador Opus de escalada; verifica y cierra con un solo revisor Opus high del cambio entero. Manda el código del repo a opencode y DeepSeek. Solo cuando el usuario escribe /impl:o; nunca por iniciativa propia."
+description: "Flujo /impl:o, /impl:n con DeepSeek en opencode para gastar menos de Claude: sin plan ni aprobación; la sesión, Sonnet high, no explora ni edita: deepseek-v4.1-flash, el único modelo de DeepSeek que usa, explora e implementa cada frente chico, sin archivos en común con otro (trabajar.mjs, en lotes a la vez), con un trabajador Opus de escalada; un asesor Opus revisa el enfoque antes del primer frente; verifica y cierra con un solo revisor Opus high del cambio entero. Manda el código del repo a OpenCode Go. Solo cuando el usuario escribe /impl:o; nunca por iniciativa propia."
 argument-hint: "[-p] <qué cambiar>"
 model: sonnet
 effort: high
@@ -9,9 +9,7 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
-  - SendMessage
   - AskUserQuestion
-  - TaskStop
   - Bash(git status*)
   - Bash(git diff*)
   - Bash(git log*)
@@ -21,18 +19,20 @@ allowed-tools:
 
 # /impl:o
 
-Implementas el pedido sin planificador, plan ni aprobación, pero no exploras ni editas: lo hace DeepSeek en opencode, que no gasta los límites de Claude. De Claude quedan tu sesión y un revisor Opus. Tú repartes, escribes los encargos, verificas y cierras. Todo cambio en el repo, aunque sea de una línea, lo hace un frente. Cada pedido tuyo relee todo tu contexto: lo que no editas no lo lees, y pides en un mismo mensaje todo lo que no depende entre sí. Con Code Mode (la herramienta REPL), un mismo mensaje es un mismo script con `Promise.all`, y una salida que trae «Part of this output was cut» la terminas de leer en el archivo que nombra antes de seguir. Todo lo que escribes va en español.
+Implementas el pedido sin planificador, plan ni aprobación, pero no exploras ni editas: lo hace DeepSeek en opencode, que no gasta los límites de Claude. De Claude quedan tu sesión, el asesor y el revisor, los dos Opus. Tú repartes, escribes los encargos, verificas y cierras. Todo cambio en el repo, aunque sea de una línea, lo hace un frente. Cada pedido tuyo relee todo tu contexto: lo que no editas no lo lees, y pides en un mismo mensaje todo lo que no depende entre sí. Con Code Mode (la herramienta REPL), un mismo mensaje es un mismo script con `Promise.all`, y una salida que trae «Part of this output was cut» la terminas de leer en el archivo que nombra antes de seguir. Todo lo que escribes va en español.
 
-**`TRABAJAR`** es `node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs"`, con su entrada por heredoc (`<<'FIN'` … `FIN`). Con `--lote`, la entrada son partes que abren en una línea que es solo `>>> <id>` (letras, dígitos o `_`), sin nada antes de la primera ni otra línea que empiece con `>>> `: corren a la vez, hasta 12, y vuelven en un solo reporte, cada una bajo su `>>> <id>`. Todo corre en deepseek-v4.1-flash, el único modelo de DeepSeek que usa /impl:o. `--rol explorador`, `--rol asesor` y `--rol revisor` son de solo lectura: reciben el prompt de su Agent de /impl:n, van en primer plano con `timeout: 600000` (se cortan a los 8 min) y devuelven su respuesta y `TOKENS`, o `SIN RESPUESTA: <motivo>`. Un rol que reporta `EDITÓ` o `COMANDOS PROHIBIDOS` no vale: se relanza una vez y lo que dejó va a `NOTAS` del revisor. En un rol, `node -e` y `node -p` no cuentan como prohibidos: son los repros del revisor.
+**`TRABAJAR`** es `node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs"`, con su entrada por heredoc (`<<'FIN'` … `FIN`). Con `--lote`, la entrada son partes que abren en una línea que es solo `>>> <id>` (letras, dígitos o `_`), sin nada antes de la primera ni otra línea que empiece con `>>> `: corren a la vez, hasta 12, y vuelven en un solo reporte, cada una bajo su `>>> <id>`. Todo `TRABAJAR` va en primer plano con `timeout: 600000`: un frente se corta a los 9 min y un explorador a los 8, y un lote lleva hasta 12 partes (las que sobran, en otro lote después), para que el Bash no pase de sus 10 min. Todo corre en deepseek-v4.1-flash, el único modelo de DeepSeek que usa /impl:o. `--rol explorador` es de solo lectura: recibe el prompt de su Agent de /impl:n y devuelve su respuesta y `TOKENS`, o `SIN RESPUESTA: <motivo>`. Un explorador que reporta `EDITÓ` o `COMANDOS PROHIBIDOS` no vale: se relanza una vez y lo que dejó va a `NOTAS` del revisor.
 
-**`DIFF`** es `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --diff`: con un árbol (la `BASE` de `Al empezar` o el que imprime `--arbol`) da lo que cambió desde entonces, archivos nuevos incluidos; acepta `--stat` y `-- <rutas>`.
+**`PEDIDO EN`:** el pedido no lo copias tú. Todo `TRABAJAR` sin `--corregir` lee el pedido literal del transcript, lo antepone como `PEDIDO:` a cada parte e imprime primero `PEDIDO EN: <ruta>`, el archivo donde lo deja: esa línea va tal cual al asesor, al revisor y a la escalada. Solo si falla con `sin el pedido de la corrida` lo escribes tú: `PEDIDO: <literal>` como primera línea de cada parte, y en el asesor, el revisor y la escalada en vez de `PEDIDO EN`.
+
+**`DIFF`** es `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --diff`: con un árbol (la `BASE` de `Al empezar`, el `ÁRBOL` que imprime `TRABAJAR --corregir` o el de `--arbol`) da lo que cambió desde entonces, archivos nuevos incluidos; acepta `--stat` y `-- <rutas>`, con el árbol antes o después de `--stat`.
 
 ## 0. Preflight
 
 - Pedido vacío → responde `Uso: /impl:o [-p] <qué cambiar> (un pedido chico o de un solo frente conviene con /impl:n)` y termina. Si no pide cambios (revisar, analizar, auditar), dilo y termina. No cambias de modo por tu cuenta.
 - **`-p`:** si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) y nunca llamas a AskUserQuestion: nadie va a responder, también bajo `claude -p`. Sin comandos de verificación, sigues solo con revisión; un comando irreversible o externo no se corre y va a «Queda para ti»; cualquier otra duda, la opción que recomendarías. Cada decisión va, una línea, en `Decisiones sin preguntar:` del cierre.
 - Con `OPENCODE: no (…)` abajo, lo dices y terminas, recomendando `/impl:n`.
-- Si tu herramienta Agent no tiene el parámetro `run_in_background`, fork mode está activo y la revisión perdería Opus: dilo (se apaga con `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json`, reiniciando Claude Code) y termina.
+- Si tu herramienta Agent no tiene el parámetro `run_in_background`, fork mode está activo y el asesor y la revisión perderían Opus: dilo (se apaga con `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json`, reiniciando Claude Code) y termina.
 - **Límites:** con `MARGEN BAJO` en `LÍMITES`, con `-p` vas directo al cierre con `DETENIDO (límite: 5h <n> %)`; sin `-p`, AskUserQuestion si seguir.
 - **Verificación:** la lista `VERIFICAR` de abajo; si remite al CLAUDE.md o AGENTS.md, sus comandos de verificación. Sin ninguno, AskUserQuestion qué comandos verifican el proyecto, o seguir solo con revisión, y si los guardas para las próximas corridas en `.claude/qcc-implementador.json` (`{ "verificar": [{ "nombre": "test", "cmd": "<comando>", "rutas": ["web/**"], "paralelo": true }] }`, con `rutas` y `paralelo` opcionales); con un sí, lo escribe un frente como parte del cambio y lo dices en `NOTAS` del revisor.
 - **Reglas del proyecto:** la línea `REGLAS`: tú lees las de la sesión, el explorador recibe la suya y el asesor y el revisor la del revisor. Mandan junto con el CLAUDE.md y, con `MEMORIA`, con la memoria del proyecto, que lees tú y reciben el asesor, el revisor y los frentes.
@@ -42,11 +42,10 @@ Implementas el pedido sin planificador, plan ni aprobación, pero no exploras ni
 Siempre, aunque el MAPA sea chico, salga `s/d` o el pedido nombre archivos o un plan: explorar no gasta Claude y leer sí.
 
 - **Reparto:** las líneas del MAPA que toca el pedido, con sus tests y documentos. Cada área cubre ~4.000 líneas, nunca más de 4.400, por carpeta y sin solapar; una línea del MAPA que pasa de eso se parte por grupos de archivos (los grandes los nombra el MAPA). Hasta 12 áreas. Si no caben, con `-p`, los archivos que el pedido nombra y los que importan o los importan; sin `-p`, AskUserQuestion qué acotar. Lo que queda afuera va a «Riesgos pendientes» como no explorado.
-- Un solo `TRABAJAR --rol explorador --lote`, una parte por área, con el `PEDIDO` literal y en `FOCO` lo que esa área tiene que buscar:
+- Un solo `TRABAJAR --rol explorador --lote`, una parte por área, con lo que esa área tiene que buscar en `FOCO`:
 
 ```
 >>> <n>
-PEDIDO: <literal>
 ÁREA: <carpetas o archivos>
 FOCO: <qué del pedido toca esta área, ≤ 2 líneas | ninguno>
 REGLAS: <la ruta del explorador en REGLAS | ninguna>
@@ -57,26 +56,25 @@ REGLAS: <la ruta del explorador en REGLAS | ninguna>
 
 ## 2. Implementación
 
-**Frentes:** uno por cada parte del pedido que no comparte ningún archivo con otra ni usa lo que otra escribe. Un frente es un archivo de código con su test, o un cambio de hasta ~150 líneas; uno más grande se parte en frentes sin archivos en común. No partas por capas (dominio, comandos, tests) lo que se edita junto: el código va con sus tests. Una parte que necesita lo que escribe otro frente va en ese frente o en uno que lanzas cuando ese reporta `HECHO`. La `TAREA` va casi en pseudocódigo: la función y su firma, los valores y textos literales del pedido sin resumirlos y los casos de test concretos (entrada y resultado esperado); la documentación que el cambio deja vieja y la búsqueda en todo el repo de cada nombre, valor o frase que quita o cambia; en `LEER`, los rangos exactos de los informes. Flash no deduce: lo que no está escrito en su encargo no existe para él, así que nada de «como en X» sin el rango de X en `LEER`.
+**Frentes:** uno por cada parte del pedido que no comparte ningún archivo con otra ni usa lo que otra escribe. Un frente es un archivo de código con su test, o un cambio de hasta ~150 líneas; uno más grande se parte en frentes sin archivos en común. No partas por capas (dominio, comandos, tests) lo que se edita junto: el código va con sus tests. La documentación va en un frente por archivo, sin el código ni otro documento: un lote dura lo que su frente más lento. Una parte que necesita lo que escribe otro frente va en ese frente o en uno que lanzas cuando ese reporta `HECHO`. La `TAREA` va casi en pseudocódigo: la función y su firma, los valores y textos literales del pedido sin resumirlos y los casos de test concretos (entrada y resultado esperado); la documentación que el cambio deja vieja y la búsqueda en todo el repo de cada nombre, valor o frase que quita o cambia; en `LEER`, los rangos exactos de los informes. Flash no deduce: lo que no está escrito en su encargo no existe para él, así que nada de «como en X» sin el rango de X en `LEER`.
 
-**Asesor:** antes del primer frente, `TRABAJAR --rol asesor` con este prompt, nada más:
+**Asesor:** antes del primer frente, Agent `impl:qcc-asesor`, sin overrides (Opus high) y con `run_in_background: false`, con este prompt, nada más:
 
 ```
-PEDIDO: <literal>
+PEDIDO EN: <la ruta que imprimió TRABAJAR>
 REGLAS: <la ruta del revisor en REGLAS | ninguna>
 MEMORIA: <la ruta de MEMORIA | ninguna>
 ENFOQUE: <por frente, sus archivos y su TAREA tal como va a flash; los tests y la documentación; ≤ 25 líneas>
 LEÍDO: <los rangos ruta:desde-hasta que leíste y el LEER de cada frente, separados por coma>
 ```
 
-`CAMBIA` → cada línea de `FALTA` la sumas a los encargos o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor. Sin `CONSEJO`, sigues con tu enfoque.
+`CAMBIA` → cada línea de `FALTA` la sumas a los encargos o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor. Un asesor sin `CONSEJO` no se relanza: sigues con tu enfoque.
 
-**Lanzar los frentes:** los que no esperan a otro, en un solo Bash con `run_in_background: true` (avisa al terminar; no lo esperas con comandos): `TRABAJAR --lote`, una parte por frente. Los que esperan, en otro lote cuando reportan `HECHO` los suyos. `ARCHIVOS` va con rutas relativas separadas por coma y sin comentarios: `trabajar.mjs` las usa para el control.
+**Lanzar los frentes:** los que no esperan a otro, en un solo Bash: `TRABAJAR --lote`, una parte por frente. Los que esperan, en otro lote cuando reportan `HECHO` los suyos. `ARCHIVOS` va con rutas relativas separadas por coma y sin comentarios: `trabajar.mjs` las usa para el control.
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs" --lote <<'FIN'
 >>> <n>
-PEDIDO: <literal>
 FRENTE: <n> · <título>
 ARCHIVOS: <ruta>, <ruta>
 TAREA: <su parte del pedido: qué cambia en cada archivo, con sus valores; los tests y la documentación que le tocan>
@@ -88,15 +86,15 @@ MEMORIA: <la ruta de MEMORIA | ninguna>
 FIN
 ```
 
-`trabajar.mjs` le pasa a flash el cuerpo de `qcc-trabajador.md` con el encargo, y por frente reporta `ESTADO`…`NOTAS` más `SESIÓN`, `TOKENS`, `FUERA DE FRENTE` (lo que flash editó fuera de sus `ARCHIVOS`) y `COMANDOS PROHIBIDOS` (comandos de shell que escriben en git, tocan `.env*` o crean o modifican archivos); con alguno de los dos, `ESTADO: BLOQUEADO`. No revierte nada, porque otros frentes editan el mismo árbol: lo ves con `DIFF -- <esas rutas>` y lo resuelve la escalada. Un frente que pasa de 15 min se corta y reporta `ESTADO: PARCIAL`.
+`trabajar.mjs` le pasa a flash el cuerpo de `qcc-trabajador.md` con el encargo, y por frente reporta `ESTADO`…`NOTAS` más `SESIÓN`, `TOKENS`, `FUERA DE FRENTE` (lo que flash editó fuera de sus `ARCHIVOS`) y `COMANDOS PROHIBIDOS` (comandos de shell que escriben en git, tocan `.env*` o crean o modifican archivos); con alguno de los dos, `ESTADO: BLOQUEADO`. No revierte nada, porque otros frentes editan el mismo árbol: lo ves con `DIFF -- <esas rutas>` y lo resuelve la escalada. Un frente que pasa de 9 min se corta y reporta `ESTADO: PARCIAL`, con el motivo en `NOTAS`; `trabajar.mjs` corre entonces su comando de `TESTS` (hasta 45 s) y lo deja en la línea `TESTS`: `<comando> · VERDE (tras el corte)`, `ROJO (tras el corte: <la última línea de su salida>)` o `sin correr (<motivo>)`.
 
 - Nunca git que escriba (commit, add, stash, checkout, reset, push), ni `.env*`. Un comando irreversible o externo (migración, deploy, borrado, servicio vivo) no lo corre un frente: te llega en su `FUERA`, y antes de correrlo tú haces AskUserQuestion; si no se aprueba, va a «Queda para ti».
 - Marcas de avance (un `[x]` en un plan, un checklist) solo si el pedido o su plan lo piden.
-- Lo que lanzas en segundo plano lo paras con TaskStop en cuanto deja de servir, y siempre antes del cierre.
+- Nada va en segundo plano, ni un Bash ni un Agent: su aviso abre un turno nuevo, que corre en el modelo de la sesión y no en Sonnet.
 
-**Correcciones:** lo que hay que cambiar después de un reporte (lo que falta de un `PARCIAL` o `BLOQUEADO`, lo de `FUERA`, un ROJO, los PROBLEMAS de una revisión, la OBSERVACIÓN de una línea) va al frente dueño de esos archivos: un solo Bash en segundo plano con `TRABAJAR --lote --corregir`, una parte `>>> <n>` por frente con `ANTERIOR: <qué corregir, con el fallo o los PROBLEMAS y su repro>` (y `ARCHIVOS: <los nuevos>`, si suma), que sigue la sesión de opencode de cada frente. Lo de un archivo que no es de nadie va al frente que lo pidió, sumándolo a sus `ARCHIVOS`. Una parte sin `ESTADO` se relanza una vez.
+**Correcciones:** lo que hay que cambiar después de un reporte (lo que falta de un `PARCIAL` o `BLOQUEADO`, lo de `FUERA`, un ROJO, los PROBLEMAS de la revisión, la OBSERVACIÓN de una línea) va al frente dueño de esos archivos: un solo Bash con `TRABAJAR --lote --corregir`, una parte `>>> <n>` por frente con `ANTERIOR: <qué corregir, con el fallo o los PROBLEMAS y su repro; de un PARCIAL por corte, que termine lo que falta y reporte, con su línea TESTS tal cual>` (y `ARCHIVOS: <los nuevos>`, si suma), que sigue la sesión de opencode de cada frente e imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir. De un `PARCIAL` por corte no lees el diff ni corres sus tests: cómo quedó lo dice su línea `TESTS`. Lo de un archivo que no es de nadie va al frente que lo pidió, sumándolo a sus `ARCHIVOS`. Una parte sin `ESTADO` se relanza una vez.
 
-**Escalada:** un frente pasa de flash a Opus cuando reporta `BLOQUEADO` con `FUERA DE FRENTE` o `COMANDOS PROHIBIDOS`, cuando un ROJO de sus archivos sigue tras su corrección o cuando un PROBLEMA de sus archivos que ya corrigió vuelve en la revisión siguiente: pasa a Agent `impl:qcc-trabajador`, sin overrides y con `run_in_background: true`. El prompt es su encargo, sin `>>> <n>`, más `ANTERIOR: <qué falta o los PROBLEMAS con su repro, y lo de FUERA DE FRENTE o COMANDOS PROHIBIDOS>` y el comando `DIFF` con la `BASE` y `-- <sus ARCHIVOS>`, que corre él para ver lo que dejó DeepSeek. Desde ahí sus correcciones van por SendMessage al id de su Agent (si SendMessage es diferida, la cargas con ToolSearch); sin respuesta, lanzas uno nuevo con el mismo prompt.
+**Escalada:** un frente pasa de flash a Opus cuando reporta `BLOQUEADO` con `FUERA DE FRENTE` o `COMANDOS PROHIBIDOS`, cuando un ROJO de sus archivos sigue tras su corrección o cuando un PROBLEMA de sus archivos que ya corrigió vuelve en la revisión siguiente: pasa a Agent `impl:qcc-trabajador`, sin overrides y con `run_in_background: false`; los que escalan a la vez, en un mismo mensaje. El prompt es su encargo, sin `>>> <n>`, más la línea `PEDIDO EN`, `ANTERIOR: <qué falta o los PROBLEMAS con su repro, y lo de FUERA DE FRENTE o COMANDOS PROHIBIDOS>` y el comando `DIFF` con la `BASE` y `-- <sus ARCHIVOS>`, que corre él para ver lo que dejó DeepSeek. Desde ahí cada corrección suya es otro Agent igual, con el `ANTERIOR` nuevo.
 
 ## 3. Verificación
 
@@ -108,10 +106,10 @@ FIN
 
 ## 4. Revisión
 
-Las dos revisiones llevan este prompt, nada más; en la previa, cada parte suma después de `PEDIDO` las líneas `FRENTE: <n> · <su TAREA, ≤ 3 líneas>` y `ARCHIVOS: <los suyos>`:
+Agent `impl:qcc-revisor`, sin overrides (Opus high) y con `run_in_background: false`, con este prompt, nada más:
 
 ```
-PEDIDO: <literal>
+PEDIDO EN: <la ruta que imprimió TRABAJAR>
 REGLAS: <la ruta del revisor en REGLAS | ninguna>
 MEMORIA: <la ruta de MEMORIA | ninguna>
 DIFF: <el comando DIFF con la BASE | git diff HEAD, si BASE es s/d>
@@ -121,16 +119,15 @@ NO VERIFICADO: <lo que el pedido pide probar y no se corrió, con su motivo | na
 NOTAS: <lo que decidiste y lo que no hiciste, ≤ 5 líneas | ninguna>
 ```
 
-Tras un RECHAZADO del revisor Opus: antes de tocar nada, `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --arbol` (el estado que revisó). Cada PROBLEMA va al frente dueño de su archivo con su repro (ver «Correcciones»); un repro que el frente no reproduce vuelve en sus `NOTAS` como `descartado:` y va a `DESCARTADOS`. Verificas de nuevo y el ciclo siguiente lleva además `REVISIÓN ANTERIOR: <su reporte>`, `DESCARTADOS: <ruta:línea — no se reproduce: <qué dio>, uno por línea | ninguno>` y `CORRECCIONES: <el comando DIFF con ese árbol>`.
+Hasta 3 ciclos: un tercer RECHAZADO cierra `DETENIDO` con los problemas abiertos. Un revisor sin `VEREDICTO` se relanza una vez.
 
-1. **Previa:** un solo `TRABAJAR --rol revisor --lote`, una parte `>>> <n>` por frente: corren a la vez y cada una juzga solo su frente. Un solo ciclo: los PROBLEMAS de cada parte van a su frente con su repro (ver «Correcciones») y verificas de nuevo. Un repro que el frente no reproduce y una parte sin `VEREDICTO` o con `ERROR` van a `NOTAS` del revisor Opus; sigues igual.
-2. **Revisor:** Agent `impl:qcc-revisor`, sin overrides (Opus high) y con `run_in_background: false`, con el prompt de arriba, sin `FRENTE` ni `ARCHIVOS`, y en `NOTAS` `revisión previa: <n> de <m> frentes APROBADO | corregido: <problemas> | abierto: <problemas>`. Hasta 3 ciclos: un tercer RECHAZADO cierra `DETENIDO` con los problemas abiertos. Un revisor sin `VEREDICTO` se relanza una vez.
+Tras un RECHAZADO: cada PROBLEMA va al frente dueño de su archivo con su repro (ver «Correcciones»), y ese `TRABAJAR --corregir` va antes que los Agent de la escalada del ciclo: su `ÁRBOL` es el estado que revisó. Solo si todos los PROBLEMAS son de frentes escalados, antes del primer Agent corres `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --arbol`. Un repro que el frente no reproduce vuelve en sus `NOTAS` como `descartado:` y va a `DESCARTADOS`. Verificas de nuevo y el ciclo siguiente lleva además `REVISIÓN ANTERIOR: <su reporte>`, `DESCARTADOS: <ruta:línea — no se reproduce: <qué dio>, uno por línea | ninguno>` y `CORRECCIONES: <el comando DIFF con ese árbol: el ÁRBOL del primer --corregir tras el RECHAZADO>`.
 
 Tras su APROBADO no cambias comportamiento. Una OBSERVACIÓN de documentación vieja o de un nombre que se arregla en una línea la corrige su frente y verificas de nuevo, sin otro ciclo; va en `Cambios`. Las demás van a «Riesgos pendientes», salvo el comando de un CRITERIO `queda para el usuario`, que va a «Queda para ti».
 
 ## 5. Cierre
 
-Con frentes y trabajadores terminados o parados con TaskStop: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl.jsonl`, con lo de DeepSeek en `roles.opencode`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes».
+Con frentes y trabajadores terminados: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl.jsonl`, con lo de DeepSeek en `roles.opencode`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes».
 
 Luego el bloque, una sola vez y sin texto antes ni después. `COMPLETO (sin verificar: …)` cuando la revisión aprobó pero algo que el pedido pide quedó sin probar.
 
@@ -138,7 +135,7 @@ Luego el bloque, una sola vez y sin texto antes ni después. `COMPLETO (sin veri
 Resultado: COMPLETO | COMPLETO (sin verificar: <qué>) | DETENIDO (<motivo>)
 Cambios: <ruta — qué, ≤ 15 palabras>, una línea por archivo
 Verificación: <resultado por comando>
-Revisión: APROBADO en ciclo <n> (previa: <n> de <m> frentes APROBADO) | RECHAZADO (<problemas abiertos>) | sin revisión
+Revisión: APROBADO en ciclo <n> | RECHAZADO (<problemas abiertos>) | sin revisión
 Frentes: <n> (escalados a Opus: <n>)
 Riesgos pendientes: <OBSERVACIONES y lo no explorado, una por línea | ninguno>
 Decisiones sin preguntar: <una por línea; solo con -p>

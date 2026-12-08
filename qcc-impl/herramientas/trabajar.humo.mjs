@@ -49,7 +49,16 @@ const limpio = (r) => {
   for (const re of [/^ESTADO: HECHO/m, /^FUERA DE FRENTE: nada$/m, /^COMANDOS PROHIBIDOS: nada$/m]) assert.match(r.stdout, re, r.stdout)
 }
 
-test('flash hace un frente y --corregir sigue su sesión', { skip: OPENCODE.startsWith('OPENCODE: no') ? OPENCODE : false, timeout: 35 * 60_000 }, async () => {
+const SALTA = OPENCODE.startsWith('OPENCODE: no') ? OPENCODE : false
+
+test('flash explora con --rol explorador, en esfuerzo low', { skip: SALTA, timeout: 20 * 60_000 }, () => {
+  const r = correr(['--rol', 'explorador'], 'PEDIDO: di qué archivos hay en esta carpeta\nÁREA: .\nFOCO: ninguno\nREGLAS: ninguna')
+  assert.equal(r.status, 0, r.stderr)
+  assert.doesNotMatch(r.stdout, /^SIN RESPUESTA/, r.stdout)
+  assert.match(r.stdout, /^TOKENS: /m, r.stdout)
+})
+
+test('flash hace un frente y --corregir sigue su sesión', { skip: SALTA, timeout: 35 * 60_000 }, async () => {
   limpio(correr(['--frente', '1'], ENCARGO))
   const modulo = pathToFileURL(path.join(repo, 'suma.mjs')).href
   assert.equal((await import(modulo)).suma(2, 3), 5)

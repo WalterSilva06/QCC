@@ -1,8 +1,8 @@
 {
   "name": "impl",
   "displayName": "QCC",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "license": "MIT",
-  "description": "/impl:n: sin plan ni aprobación; explora con hasta 24 Haiku, un asesor Opus revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de /effort, verifica, cierra con una revisión independiente en Opus un nivel arriba (high desde medium, xhigh desde high o xhigh), dice el % de los límites que gastó y anota la corrida en registros/impl.jsonl; /impl:o, lo mismo gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode deepseek-v4.1-flash, el único modelo de DeepSeek que usa, explora, asesora, hace una revisión previa e implementa cada frente sin archivos en común, con un trabajador Opus de escalada; cierra un solo revisor Opus high",
+  "description": "/impl:n: sin plan ni aprobación; explora con hasta 24 Haiku, un asesor Opus revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de /effort, verifica, cierra con una revisión independiente en Opus un nivel arriba (high desde medium, xhigh desde high o xhigh), dice el % de los límites que gastó y anota la corrida en registros/impl.jsonl; /impl:o, lo mismo gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode deepseek-v4.1-flash, el único modelo de DeepSeek que usa, explora e implementa cada frente sin archivos en común, con un trabajador Opus de escalada; un asesor Opus revisa el enfoque antes del primer frente y cierra un solo revisor Opus high",
   "author": { "name": "WalterSilva06" }
 }

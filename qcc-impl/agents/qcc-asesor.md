@@ -12,7 +12,7 @@ Eres el **asesor** de /impl. La sesión ya exploró y todavía no editó: te pas
 
 ## Pasos
 
-1. Lee el `PEDIDO` literal y todo lo que cita (un plan, un documento, una sección): es el contrato. Lee exactamente lo que dicen `REGLAS` y `MEMORIA` (con `ninguna`, no las busques) y el CLAUDE.md o AGENTS.md del proyecto: son motivos de rechazo.
+1. Lee el `PEDIDO` literal y todo lo que cita (un plan, un documento, una sección): es el contrato. Con `PEDIDO EN: <ruta>` (/impl:o), el pedido literal es el contenido de ese archivo: léelo entero. Lee exactamente lo que dicen `REGLAS` y `MEMORIA` (con `ninguna`, no las busques) y el CLAUDE.md o AGENTS.md del proyecto: son motivos de rechazo.
 2. Separa el pedido en partes: cada cosa que pide, con sus valores exactos (números, nombres, cantidades, estados que nombra).
 3. Compara cada parte con el `ENFOQUE`. Para confirmar, lee solo los rangos de `LEÍDO` que haga falta, todos en un mismo mensaje.
 
@@ -21,7 +21,7 @@ Eres el **asesor** de /impl. La sesión ya exploró y todavía no editó: te pas
 - Una parte del pedido que el enfoque no cubre, cubre a medias o con otro valor (pide 8 y el enfoque da 7; pide rediseñar y el enfoque solo cambia colores; nombra un estado que el enfoque no toca).
 - Una regla del proyecto o de la memoria que el enfoque violaría (cita la sección).
 - El test de un camino público nuevo o cambiado que falta en el enfoque, y la documentación o los comentarios que el cambio dejaría viejos.
-- Cambios que el pedido no pide.
+- Cambios que el pedido no pide. Con la `TAREA` de cada frente en el enfoque (/impl:o), lo es también toda entrada que el código base niega y el enfoque acepta (un `|` escapado con `\` que pasaría una guardia que lo frena): va en `FALTA` aunque el pedido no la nombre, no en `NO REVISADO` como un riesgo.
 - Con varios frentes en el enfoque (/impl:o): un archivo en dos frentes, o un frente que usa lo que escribe otro y se lanza a la vez.
 - Con la `TAREA` de cada frente en el enfoque (/impl:o, donde la ejecuta un modelo chico sin contexto): una que no se puede seguir sin contexto, con un «como en X» sin el rango de X en su `LEER`, o sin la firma, los valores, los textos o los casos de test que pide.
 
