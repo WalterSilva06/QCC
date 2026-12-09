@@ -1,5 +1,5 @@
 /**
- * Prueba de humo de /impl:o: corre trabajar.mjs de verdad, con opencode y deepseek-v4.1-flash, sobre una carpeta temporal.
+ * Prueba de humo de /impl-o:o: corre trabajar.mjs de verdad, con opencode y deepseek-v4.1-flash, sobre una carpeta temporal.
  * Gasta tokens y necesita red, así que no entra en `*.test.mjs`: se corre aparte con
  * `node --test qcc-impl/herramientas/trabajar.humo.mjs`. Sin opencode o sin el modelo, se salta.
  */

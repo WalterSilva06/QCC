@@ -40,7 +40,7 @@ const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir
 const dirInicio = () => process.env.QCC_IMPL_TMP || path.join(os.tmpdir(), 'qcc-impl')
 const sesionId = () => (/^[\w-]+$/.test(process.env.CLAUDE_CODE_SESSION_ID ?? '') ? process.env.CLAUDE_CODE_SESSION_ID : 'sin-sesion')
 const rutaInicio = () => path.join(dirInicio(), `${sesionId()}.json`)
-/** El comienzo de los archivos de estado de `trabajar.mjs` (`/impl:o`): `<prefijo><frente>.json` y el mensaje `<prefijo><frente>.md`. */
+/** El comienzo de los archivos de estado de `trabajar.mjs` (`/impl-o:o`): `<prefijo><frente>.json` y el mensaje `<prefijo><frente>.md`. */
 export const prefijoOpencode = () => path.join(dirInicio(), `${sesionId()}.opencode-`)
 /** Carpeta de `projects/` de un directorio: Claude Code la nombra con la ruta, cada carácter no alfanumérico como `-`. */
 const carpetaProyecto = (cwd) => path.join(configDe(), 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
@@ -215,11 +215,11 @@ const leerJsonl = (archivo) => {
   }
 }
 
-/** El comando que abre la corrida: `/impl:n`, el modo opencode `/impl:o` o el de solo opencode `/impl:d`. */
-const RE_COMANDO = /<command-name>\/(impl:[nod])<\/command-name>/
+/** El comando que abre la corrida: `/impl-n:n`, el modo opencode `/impl-o:o` o el de solo opencode `/impl-d:d`. */
+const RE_COMANDO = /<command-name>\/(impl-([nod]):\2)<\/command-name>/
 
-/** El `modo` de la fila según la skill; `/impl:n` es `normal`. */
-const MODOS = { 'impl:o': 'opencode', 'impl:d': 'solo-opencode' }
+/** El `modo` de la fila según la skill; `/impl-n:n` es `normal`. */
+const MODOS = { 'impl-o:o': 'opencode', 'impl-d:d': 'solo-opencode' }
 
 /**
  * Las aperturas de la corrida en el transcript, `[{ t, skill, args }]`: el comando escrito al principio del mensaje o,
@@ -234,7 +234,7 @@ function invocacionesDe(eventos) {
     }
     if (e.type !== 'assistant' || !Array.isArray(c)) return []
     return c
-      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[nod]$/.test(b.input?.skill ?? ''))
+      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl-([nod]):\1$/.test(b.input?.skill ?? ''))
       .map((b) => ({ t: e.timestamp, skill: b.input.skill.replace(/^\//, ''), args: b.input.args ?? '' }))
   })
 }
@@ -246,7 +246,7 @@ const comandoDe = (eventos, desde) => {
 }
 
 /**
- * El pedido literal de la corrida en curso, para `trabajar.mjs` (`/impl:o` y `/impl:d`): los argumentos de su comando en el
+ * El pedido literal de la corrida en curso, para `trabajar.mjs` (`/impl-o:o` y `/impl-d:d`): los argumentos de su comando en el
  * transcript, sin el `-p` inicial. `''` sin lectura inicial, sin transcript o sin comando.
  */
 export function pedidoDe() {
@@ -280,8 +280,8 @@ function tokensDe(eventos, desde, hasta) {
 /**
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
- * en orden y el `pedido` (los argumentos del último `/impl:n`, `/impl:o` o `/impl:d`, escrito o lanzado con Skill, hasta
- * un minuto después de `desde`) y su `modo` (`normal`, `opencode` con `/impl:o`, `solo-opencode` con `/impl:d`, `s/d`
+ * en orden y el `pedido` (los argumentos del último `/impl-n:n`, `/impl-o:o` o `/impl-d:d`, escrito o lanzado con Skill, hasta
+ * un minuto después de `desde`) y su `modo` (`normal`, `opencode` con `/impl-o:o`, `solo-opencode` con `/impl-d:d`, `s/d`
  * sin comando).
  */
 export function consumoDe(sesion, desde, hasta) {
@@ -321,9 +321,12 @@ export function consumoDe(sesion, desde, hasta) {
   return { roles, veredictos, pedido, modo }
 }
 
+/** La versión de los plugins `impl-*`: la de su entrada en el marketplace del repo. */
 function version() {
   try {
-    return JSON.parse(fs.readFileSync(fileURLToPath(new URL('../.claude-plugin/plugin.json', import.meta.url)), 'utf8')).version
+    // shortcut: lee el marketplace de la carpeta de arriba, así que da 's/d' si Claude Code corre la copia de la caché (`~/.claude/plugins/cache/qcc/impl-n/<versión>`, p. ej. instalado desde git); si pasa, guardar la versión dentro de qcc-impl.
+    const { plugins } = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../.claude-plugin/marketplace.json', import.meta.url)), 'utf8'))
+    return plugins.find((p) => p.source === './qcc-impl').version
   } catch {
     return 's/d'
   }
@@ -370,8 +373,8 @@ function inicio() {
 }
 
 /**
- * Lo que gastaron los frentes, los roles y el flujo de `/impl:d` de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
- * estado (`/impl:n`). Con los subagentes de `/impl:d`, además `roles` (por rol, agentes, pedidos y tokens) y
+ * Lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
+ * estado (`/impl-n:n`). Con los subagentes de `/impl-d:d`, además `roles` (por rol, agentes, pedidos y tokens) y
  * `veredictos`, o `subagentes: 's/d'` si no se pudieron leer. Borra sus archivos.
  */
 function opencodeDe() {
@@ -431,7 +434,7 @@ function fin(argv) {
   try {
     const sesion = path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)
     const { roles, veredictos, pedido, modo } = consumoDe(sesion, ini.t, lectura.t)
-    // En /impl:o los trabajadores Opus salen solo de la escalada.
+    // En /impl-o:o los trabajadores Opus salen solo de la escalada.
     if (opencode) roles.opencode = { ...opencode, escalados: roles.trabajador?.agentes ?? 0 }
     const fila = {
       v: 1,
@@ -450,7 +453,7 @@ function fin(argv) {
       // Segundos del snapshot en cada lectura, para ver de dónde salen los `s/d` (falta sin snapshot o roto).
       edad: { inicio: ini.lectura?.edad, fin: lectura.edad },
       roles,
-      // En /impl:d el revisor corre en opencode: sus veredictos salen del export de la sesión `impl`.
+      // En /impl-d:d el revisor corre en opencode: sus veredictos salen del export de la sesión `impl`.
       veredictos: veredictos.length ? veredictos : opencode?.veredictos ?? [],
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })

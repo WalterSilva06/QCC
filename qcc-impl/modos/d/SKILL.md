@@ -1,0 +1,42 @@
+---
+name: d
+description: "Flujo /impl-d:d, el flujo /impl entero en opencode, todo en deepseek-v4.1-flash y sin Claude: la sesión, Haiku low, no explora, no edita ni revisa: lanza el agente impl de opencode (trabajar.mjs --impl), que explora, recibe al asesor, implementa, verifica y cierra con el revisor, todos en flash; la sesión muestra su cierre, el diff y el % de los límites, y anota la corrida en registros/impl.jsonl. Manda el código del repo a OpenCode Go. Solo cuando el usuario escribe /impl-d:d; nunca por iniciativa propia."
+argument-hint: "[-p] <qué cambiar>"
+model: haiku
+effort: low
+allowed-tools:
+  - Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*)
+  - Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs*)
+---
+
+# /impl-d:d
+
+No exploras, no lees el repo, no editas ni revisas: el flujo /impl entero corre en opencode, en el agente `impl` de `${CLAUDE_PLUGIN_ROOT}/opencode/`, todo en deepseek-v4.1-flash, y no pregunta nada. Tú lo lanzas, esperas su fin y cierras. Todo lo que escribes va en español.
+
+## 0. Preflight
+
+- Pedido vacío → responde `Uso: /impl-d:d [-p] <qué cambiar>` y termina. Si no pide cambios (revisar, analizar, auditar), dilo y termina.
+- Con `OPENCODE: no (…)` abajo, lo dices y terminas, recomendando `/impl-n:n`.
+- `-p` no cambia nada: el flujo de opencode nunca pregunta.
+
+## 1. Lanzar y esperar
+
+Un Bash en primer plano, con `timeout: 600000`, sin stdin ni heredoc, exactamente: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs" --impl`. Lanza el agente `impl` en un proceso aparte, que sigue vivo entre un Bash y otro, y espera hasta 9 min su fin. Mientras imprima `SIGUE (<n> min)`, otro Bash igual con `--esperar` en vez de `--impl`. Entre una llamada y otra no escribes nada ni lanzas otra cosa.
+
+## 2. Cierre
+
+La salida del último Bash, el que no imprime `SIGUE`, es el bloque de cierre de opencode (`Resultado:`…`Queda para ti:`), más `TOKENS` y, si los hubo, `EDITÓ`, `COMANDOS PROHIBIDOS` y `EDITÓ SIN HERRAMIENTA`. Un código de salida 2 (sin el pedido) o `SIN RESPUESTA: <motivo>` es `DETENIDO (<motivo>)`.
+
+En un mismo mensaje: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO, según su Resultado>"` y `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --diff <la BASE de abajo> --stat`. Luego, sin texto antes ni después:
+
+- el bloque de cierre de opencode tal cual, sin envolver en ``` (sin bloque: `Resultado: DETENIDO (<motivo>)`);
+- `Diff: <la salida de --stat>`;
+- `Comandos prohibidos: <los de su salida>` y `Editó sin herramienta: <los de su salida>`, cada uno solo si los hubo, y `REGISTRO: no (…)` de `--fin`, si salió;
+- `Opencode: <su línea TOKENS, sin «TOKENS: »>`;
+- `Límites: <lo que imprimió --fin tras «LÍMITES: »>`.
+
+**Pedido:** $ARGUMENTS
+
+**Al empezar:** !`node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --inicio || echo "s/d (no corrió corrida.mjs)"`
+
+**Opencode:** !`node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs" --preflight || echo "OPENCODE: no (no corrió trabajar.mjs)"`

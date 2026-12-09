@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { leer, resumen, lineaLimites, mapa, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
+/** Las entradas `impl-*` del marketplace del repo. */
+const IMPL = JSON.parse(fs.readFileSync(new URL('../../.claude-plugin/marketplace.json', import.meta.url), 'utf8')).plugins.filter((p) => p.source === './qcc-impl')
 const RESET_5H = '2026-11-14T05:00:00.000Z'
 const RESET_SEM = '2026-11-16T09:00:00.000Z'
 const lectura = (t, pct5, pctSem, reset5 = RESET_5H, resetSem = RESET_SEM) => ({ t, five_hour: { pct: pct5, resetsAt: reset5 }, seven_day: { pct: pctSem, resetsAt: resetSem } })
@@ -138,7 +140,7 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
   const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
   fs.writeFileSync(sesion, lineas([
     uso('viejo', '2026-11-14T00:00:00Z', 999),
-    { type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:n</command-name>\n<command-args>-p arregla el login</command-args>' } },
+    { type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p arregla el login</command-args>' } },
     uso('m1', '2026-11-14T01:00:05Z', 5),
     uso('m1', '2026-11-14T01:00:05Z', 5),
     uso('m2', '2026-11-14T01:01:00Z', 7),
@@ -150,13 +152,13 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
     fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: tipo }))
     fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), lineas([uso(`${id}-1`, t, 3, { content: [{ type: 'text', text: texto }] })]))
   }
-  agente('e1', 'impl:qcc-explorador', '2026-11-14T01:00:10Z', 'ARCHIVOS')
-  agente('r2', 'impl:qcc-revisor', '2026-11-14T01:05:00Z', 'VEREDICTO: APROBADO\nCRITERIOS:')
-  agente('r1', 'impl:qcc-revisor', '2026-11-14T01:03:00Z', 'VEREDICTO: RECHAZADO')
-  agente('viejo', 'impl:qcc-revisor', '2026-11-13T23:00:00Z', 'VEREDICTO: APROBADO')
-  agente('a1', 'impl:qcc-asesor', '2026-11-14T01:02:00Z', 'CONSEJO: SIGUE')
-  agente('t1', 'impl:qcc-trabajador', '2026-11-14T01:02:30Z', 'ESTADO: HECHO')
-  agente('t2', 'impl:qcc-trabajador', '2026-11-14T01:02:31Z', 'ESTADO: HECHO')
+  agente('e1', 'impl-n:qcc-explorador', '2026-11-14T01:00:10Z', 'ARCHIVOS')
+  agente('r2', 'impl-n:qcc-revisor', '2026-11-14T01:05:00Z', 'VEREDICTO: APROBADO\nCRITERIOS:')
+  agente('r1', 'impl-n:qcc-revisor', '2026-11-14T01:03:00Z', 'VEREDICTO: RECHAZADO')
+  agente('viejo', 'impl-n:qcc-revisor', '2026-11-13T23:00:00Z', 'VEREDICTO: APROBADO')
+  agente('a1', 'impl-n:qcc-asesor', '2026-11-14T01:02:00Z', 'CONSEJO: SIGUE')
+  agente('t1', 'impl-o:qcc-trabajador', '2026-11-14T01:02:30Z', 'ESTADO: HECHO')
+  agente('t2', 'impl-o:qcc-trabajador', '2026-11-14T01:02:31Z', 'ESTADO: HECHO')
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, '-p arregla el login')
   assert.equal(r.modo, 'normal')
@@ -169,12 +171,12 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
   assert.equal(r.roles.otros, undefined)
 })
 
-test('consumoDe anota el modo opencode de /impl:o, escrito o lanzado con Skill', () => {
+test('consumoDe anota el modo opencode de /impl-o:o, escrito o lanzado con Skill', () => {
   const dir = temporal('consumo-opencode')
   const escrito = path.join(dir, 'a.jsonl')
-  fs.writeFileSync(escrito, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
+  fs.writeFileSync(escrito, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-o:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
   const skill = path.join(dir, 'b.jsonl')
-  fs.writeFileSync(skill, JSON.stringify({ type: 'assistant', timestamp: '2026-11-14T01:00:00Z', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: '/impl:o', args: 'aplica plan.md' } }], usage: { output_tokens: 1 } } }))
+  fs.writeFileSync(skill, JSON.stringify({ type: 'assistant', timestamp: '2026-11-14T01:00:00Z', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: '/impl-o:o', args: 'aplica plan.md' } }], usage: { output_tokens: 1 } } }))
   for (const sesion of [escrito, skill]) {
     const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
     assert.equal(r.pedido, 'aplica plan.md')
@@ -182,12 +184,12 @@ test('consumoDe anota el modo opencode de /impl:o, escrito o lanzado con Skill',
   }
 })
 
-test('consumoDe anota el modo solo-opencode de /impl:d, escrito o lanzado con Skill', () => {
+test('consumoDe anota el modo solo-opencode de /impl-d:d, escrito o lanzado con Skill', () => {
   const dir = temporal('consumo-solo-opencode')
   const escrito = path.join(dir, 'a.jsonl')
-  fs.writeFileSync(escrito, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:d</command-name>\n<command-args>-p aplica plan.md</command-args>' } }))
+  fs.writeFileSync(escrito, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-d:d</command-name>\n<command-args>-p aplica plan.md</command-args>' } }))
   const skill = path.join(dir, 'b.jsonl')
-  fs.writeFileSync(skill, JSON.stringify({ type: 'assistant', timestamp: '2026-11-14T01:00:00Z', message: { id: 'm1', model: 'claude-haiku-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl:d', args: '-p aplica plan.md' } }], usage: { output_tokens: 1 } } }))
+  fs.writeFileSync(skill, JSON.stringify({ type: 'assistant', timestamp: '2026-11-14T01:00:00Z', message: { id: 'm1', model: 'claude-haiku-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl-d:d', args: '-p aplica plan.md' } }], usage: { output_tokens: 1 } } }))
   for (const sesion of [escrito, skill]) {
     const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
     assert.equal(r.pedido, '-p aplica plan.md')
@@ -195,12 +197,31 @@ test('consumoDe anota el modo solo-opencode de /impl:d, escrito o lanzado con Sk
   }
 })
 
+test('las tres entradas de qcc-impl en el marketplace llevan la misma version', () => {
+  assert.deepEqual(IMPL.map((p) => p.name), ['impl-n', 'impl-o', 'impl-d'])
+  assert.match(IMPL[0].version, /^\d+\.\d+\.\d+$/)
+  for (const p of IMPL) assert.equal(p.version, IMPL[0].version, p.name)
+})
+
+test('consumoDe no abre corrida con /impl:n ni con un comando cruzado', () => {
+  const sesion = path.join(temporal('consumo-ajeno'), 's.jsonl')
+  const t = '2026-11-14T01:00:00Z'
+  fs.writeFileSync(sesion, [
+    { type: 'user', timestamp: t, message: { content: '<command-name>/impl:n</command-name>\n<command-args>viejo</command-args>' } },
+    { type: 'user', timestamp: t, message: { content: '<command-name>/impl-n:o</command-name>\n<command-args>cruzado</command-args>' } },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl:o', args: 'viejo' } }], usage: { output_tokens: 1 } } },
+  ].map((e) => JSON.stringify(e)).join('\n'))
+  const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+  assert.equal(r.pedido, '')
+  assert.equal(r.modo, 's/d')
+})
+
 test('consumoDe lee el pedido y el modo cuando la sesión lanza la skill con Skill', () => {
   const sesion = path.join(temporal('consumo-skill'), 's.jsonl')
   const t = '2026-11-14T01:00:00Z'
   fs.writeFileSync(sesion, [
-    { type: 'user', timestamp: t, message: { content: 'texto pegado… /impl:n aplica 1 y 2' } },
-    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl:n', args: ' aplica 1 y 2 ' } }], usage: { output_tokens: 1 } } },
+    { type: 'user', timestamp: t, message: { content: 'texto pegado… /impl-n:n aplica 1 y 2' } },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl-n:n', args: ' aplica 1 y 2 ' } }], usage: { output_tokens: 1 } } },
   ].map((e) => JSON.stringify(e)).join('\n'))
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, 'aplica 1 y 2')
@@ -221,11 +242,11 @@ test('pedidoDe lee del transcript el pedido de la corrida en curso, sin el -p in
     assert.equal(pedidoDe(), '')
     const comando = (cuando, skill, args) => ({ type: 'user', timestamp: cuando, message: { content: `<command-name>/${skill}</command-name>\n<command-args>${args}</command-args>` } })
     const transcript = (...eventos) => fs.writeFileSync(path.join(proyecto, 'sesion-p.jsonl'), eventos.map((e) => JSON.stringify(e)).join('\n'))
-    transcript(comando('2026-11-14T00:00:00Z', 'impl:n', 'el de antes'), comando(t, 'impl:o', ' -p cambia a.mjs:\n- el caso vacío\n'), comando('2026-11-14T01:30:00Z', 'impl:o', 'el de después'))
+    transcript(comando('2026-11-14T00:00:00Z', 'impl-n:n', 'el de antes'), comando(t, 'impl-o:o', ' -p cambia a.mjs:\n- el caso vacío\n'), comando('2026-11-14T01:30:00Z', 'impl-o:o', 'el de después'))
     assert.equal(pedidoDe(), 'cambia a.mjs:\n- el caso vacío')
-    transcript(comando(t, 'impl:o', '-preparar el login'))
+    transcript(comando(t, 'impl-o:o', '-preparar el login'))
     assert.equal(pedidoDe(), '-preparar el login')
-    transcript(comando(t, 'impl:o', '-p'))
+    transcript(comando(t, 'impl-o:o', '-p'))
     assert.equal(pedidoDe(), '')
   } finally {
     for (const [k, v] of Object.entries(previo)) {
@@ -266,13 +287,14 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   assert.equal(fs.existsSync(huerfana), false)
   const t = new Date().toISOString()
   fs.writeFileSync(path.join(proyecto, 'sesion-1.jsonl'), [
-    { type: 'user', timestamp: t, message: { content: '<command-name>/impl:n</command-name>\n<command-args>-p cambia algo</command-args>' } },
+    { type: 'user', timestamp: t, message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p cambia algo</command-args>' } },
     { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 9 } } },
   ].map((e) => JSON.stringify(e)).join('\n'))
   fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
   assert.equal(correr('--fin', '--resultado', 'COMPLETO'), 'LÍMITES: 5h +4 % · sem +0 %')
   assert.deepEqual(fs.readdirSync(tmp), [])
   const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.version, IMPL[0].version)
   assert.equal(fila.pedido, '-p cambia algo')
   assert.equal(fila.modo, 'normal')
   assert.equal(fila.esfuerzo, 'high')
@@ -300,8 +322,8 @@ test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo 
   const t = new Date().toISOString()
   const sub = path.join(proyecto, 'sesion-o', 'subagents')
   fs.mkdirSync(sub, { recursive: true })
-  fs.writeFileSync(path.join(proyecto, 'sesion-o.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: '<command-name>/impl:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
-  fs.writeFileSync(path.join(sub, 'agent-t.meta.json'), JSON.stringify({ agentType: 'impl:qcc-trabajador' }))
+  fs.writeFileSync(path.join(proyecto, 'sesion-o.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: '<command-name>/impl-o:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
+  fs.writeFileSync(path.join(sub, 'agent-t.meta.json'), JSON.stringify({ agentType: 'impl-o:qcc-trabajador' }))
   fs.writeFileSync(path.join(sub, 'agent-t.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: 'PEDIDO: x\nFRENTE: 2 · b' } }))
   estado('1', 3, { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, 0.001)
   estado('2', 2, { entrada: 1, leidos: 0, escritos: 0, salida: 3 }, 0.0005)
@@ -315,7 +337,7 @@ test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo 
   assert.deepEqual(fs.readdirSync(tmp), ['otra.opencode-1.json'])
 })
 
-test('--fin de /impl:d lleva en roles.opencode los subagentes de opencode y sus veredictos en la fila', () => {
+test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y sus veredictos en la fila', () => {
   const dir = repo()
   const carpeta = temporal('e2e-solo-opencode')
   const config = path.join(carpeta, 'config')
@@ -333,7 +355,7 @@ test('--fin de /impl:d lleva en roles.opencode los subagentes de opencode y sus 
   }
   const estado = (extra) => fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.json'), JSON.stringify({ frente: 'impl', sesion: 'ses_abc', archivos: ['a.txt'], correcciones: 0, agentes: 5, pedidos: 11, tokens: { entrada: 310, leidos: 3100, escritos: 0, salida: 61 }, costo: 0, ...extra }))
   correr('--inicio')
-  fs.writeFileSync(path.join(proyecto, 'sesion-d.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: '<command-name>/impl:d</command-name>\n<command-args>cambia a</command-args>' } }))
+  fs.writeFileSync(path.join(proyecto, 'sesion-d.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: '<command-name>/impl-d:d</command-name>\n<command-args>cambia a</command-args>' } }))
   estado({ roles, veredictos: ['RECHAZADO', 'APROBADO'] })
   fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.salida'), 'Resultado: COMPLETO')
   fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.fin'), '0')

@@ -1,8 +1,9 @@
 {
   "verificar": [
+    { "nombre": "validate marketplace", "cmd": "claude plugin validate ." },
     { "nombre": "validate", "cmd": "claude plugin validate qcc-panel" },
     { "nombre": "test", "cmd": "claude plugin test qcc-panel", "rutas": ["qcc-panel/**"] },
     { "nombre": "test qcc-commit", "cmd": "node --test \"qcc-commit/herramientas/*.test.mjs\"", "rutas": ["qcc-commit/**"], "paralelo": true },
-    { "nombre": "test impl", "cmd": "node --test \"qcc-impl/herramientas/*.test.mjs\"", "rutas": ["qcc-impl/**"], "paralelo": true }
+    { "nombre": "test impl", "cmd": "node --test \"qcc-impl/herramientas/*.test.mjs\"", "rutas": ["qcc-impl/**", ".claude-plugin/**"], "paralelo": true }
   ]
 }

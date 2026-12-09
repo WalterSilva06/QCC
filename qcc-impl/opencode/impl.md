@@ -4,7 +4,7 @@ Los subagentes se lanzan con la herramienta `subagent`, solo estos tres: `qcc-ex
 
 ## 0. Al empezar
 
-- El mensaje trae `PEDIDO: <literal>`: es el contrato. Si lo lanzó `/impl:d` desde Claude Code, trae además `DIFF`, `VERIFICAR`, `REGLAS` y `MEMORIA`. Si falta alguno, lo armas tú:
+- El mensaje trae `PEDIDO: <literal>`: es el contrato. Si lo lanzó `/impl-d:d` desde Claude Code, trae además `DIFF`, `VERIFICAR`, `REGLAS` y `MEMORIA`. Si falta alguno, lo armas tú:
   - `DIFF`: `git diff HEAD`, más los archivos nuevos de `git status --short`.
   - `VERIFICAR`: los pasos de `verificar` en `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`), cada uno con su `cmd`, sus `rutas` (corre solo si el cambio toca alguna) y `paralelo`; sin ese archivo, los comandos de verificación del CLAUDE.md o AGENTS.md del proyecto; sin ninguno, solo revisión.
   - `REGLAS`: `.claude/qcc-implementador.md` (para todos) o la carpeta `.claude/qcc-implementador/` (la sesión `planificar.md` y `ejecutor.md`, el explorador `buscar.md`, el asesor y el revisor `revisor.md`), con el respaldo `.claude/implementador*`; sin ninguno, `ninguna`.

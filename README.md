@@ -18,12 +18,12 @@ Un cambio no se da por hecho hasta que varios agentes lo aprueban: el quórum.
 
 ## Plugins
 
-Son herramientas personales, en tres plugins del marketplace `qcc` (`.claude-plugin/marketplace.json`). Las carpetas conservan el nombre largo.
+Son herramientas personales, en cinco plugins del marketplace `qcc` (`.claude-plugin/marketplace.json`). Las carpetas conservan el nombre largo.
 
 | Plugin | Carpeta | Qué es | Documentación |
 |---|---|---|---|
 | 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo y los subagentes. | [MODS.md](MODS.md) |
-| ⚡ `impl` | `qcc-impl/` | `/impl:n`, el flujo principal y el recomendado, y `:p` y `:o` (experimentales): sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl) |
+| ⚡ `impl-n`, `impl-o`, `impl-d` | `qcc-impl/` | `/impl-n:n`, el flujo principal y el recomendado, y `/impl-o:o` y `/impl-d:d` (experimentales), cada uno en su plugin: sin plan ni aprobación; la sesión implementa, verifica y cierra con una revisión independiente. | [FLUJOS.md](FLUJOS.md#impl) |
 | 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios, con push opcional; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
 ## Panel
@@ -45,15 +45,15 @@ Todo el detalle está en [MODS.md](MODS.md).
 
 ## Flujos
 
-![Pasos de /impl:n y /commit con el modelo de cada uno](docs/img/flujos.svg)
+![Pasos de /impl-n:n y /commit con el modelo de cada uno](docs/img/flujos.svg)
 
-Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el comando, nunca por iniciativa del modelo. `/impl:n` es el flujo principal y el recomendado; `/impl:o` y `/impl:d` son experimentales.
+Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el comando, nunca por iniciativa del modelo. `/impl-n:n` es el flujo principal y el recomendado; `/impl-o:o` y `/impl-d:d` son experimentales.
 
 | Comando | Para qué |
 |---|---|
-| `/impl:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó. Con `-p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). Cada corrida queda en `registros/impl.jsonl`. |
-| `/impl:o <qué cambiar>` | Como `/impl:n`, pero gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode `deepseek-v4.1-flash`, el único modelo de DeepSeek que usa, explora e implementa cada parte del pedido, en frentes sin archivos en común; un asesor Opus revisa el enfoque antes del primer frente, el frente que flash no saca sube a Opus, y cierra un revisor Opus. Manda el código del repo a OpenCode Go: para repos privados, `/impl:n`. |
-| `/impl:d <qué cambiar>` | El flujo `/impl` entero en opencode, todo en `deepseek-v4.1-flash` y sin Claude: la sesión, en Haiku, solo lanza el agente `impl` de opencode, que explora, pasa por un asesor, implementa, verifica y cierra con un revisor, y muestra su cierre, el diff y el % de los límites. También corre desde opencode, con `/impl`: ver [FLUJOS.md](FLUJOS.md#impl). Manda el código del repo a OpenCode Go: para repos privados, `/impl:n`. |
+| `/impl-n:n <qué cambiar>` | Cambios sin plan ni aprobación: exploración con Haiku, un asesor Opus que revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verificación y revisión independiente en Opus un nivel arriba (high desde low o medium, xhigh desde high o xhigh, max desde max). El cierre dice el % de la ventana de 5 h y de la semanal que gastó. Con `-p` no pregunta nada (sirve con `claude -p`): ver [FLUJOS.md](FLUJOS.md#comandos). Cada corrida queda en `registros/impl.jsonl`. |
+| `/impl-o:o <qué cambiar>` | Como `/impl-n:n`, pero gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode `deepseek-v4.1-flash`, el único modelo de DeepSeek que usa, explora e implementa cada parte del pedido, en frentes sin archivos en común; un asesor Opus revisa el enfoque antes del primer frente, el frente que flash no saca sube a Opus, y cierra un revisor Opus. Manda el código del repo a OpenCode Go: para repos privados, `/impl-n:n`. |
+| `/impl-d:d <qué cambiar>` | El flujo `/impl` entero en opencode, todo en `deepseek-v4.1-flash` y sin Claude: la sesión, en Haiku, solo lanza el agente `impl` de opencode, que explora, pasa por un asesor, implementa, verifica y cierra con un revisor, y muestra su cierre, el diff y el % de los límites. También corre desde opencode, con `/impl`: ver [FLUJOS.md](FLUJOS.md#impl). Manda el código del repo a OpenCode Go: para repos privados, `/impl-n:n`. |
 | `/commit [--solo \| --rama] [por qué]` | Separa los cambios sin commit en grupos lógicos, hace un commit en español por grupo y los sube con push, sin preguntar. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
 
 > [!TIP]
@@ -84,7 +84,9 @@ Desde la raíz del repo:
 ```
 claude plugin marketplace add <ruta del repo>
 claude plugin install panel@qcc
-claude plugin install impl@qcc
+claude plugin install impl-n@qcc
+claude plugin install impl-o@qcc
+claude plugin install impl-d@qcc
 claude plugin install commit@qcc
 ```
 
@@ -93,13 +95,14 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` lo 
 ## Verificar
 
 ```
+claude plugin validate .
 claude plugin validate qcc-panel
 claude plugin test qcc-panel
 node --test "qcc-commit/herramientas/*.test.mjs"
 node --test "qcc-impl/herramientas/*.test.mjs"
 ```
 
-Los cuatro comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)).
+Los cinco comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)).
 
 ## Documentación
 

@@ -42,7 +42,7 @@
       "description": "Explorador de solo lectura de /impl: ubica archivos, tests y acoplamientos de un pedido en su área",
       "model": "opencode-go/deepseek-v4.1-flash",
       "variant": "low",
-      "prompt": "{file:../agents/qcc-explorador.md}",
+      "prompt": "{file:../roles/qcc-explorador.md}",
       "permission": {
         "edit": "deny",
         "bash": { "*": "deny", "git status*": "allow", "git diff*": "allow", "git log*": "allow", "git show*": "allow" }
@@ -53,7 +53,7 @@
       "description": "Asesor de solo lectura de /impl: antes de editar, compara el enfoque con el pedido literal y responde SIGUE o CAMBIA",
       "model": "opencode-go/deepseek-v4.1-flash",
       "variant": "low",
-      "prompt": "{file:../agents/qcc-asesor.md}",
+      "prompt": "{file:../roles/qcc-asesor.md}",
       "permission": {
         "edit": "deny",
         "bash": { "*": "deny", "git status*": "allow", "git diff*": "allow", "git log*": "allow", "git show*": "allow" }
@@ -64,7 +64,7 @@
       "description": "Revisor de solo lectura de /impl: revisa el cambio contra el pedido literal y responde APROBADO o RECHAZADO",
       "model": "opencode-go/deepseek-v4.1-flash",
       "variant": "high",
-      "prompt": "{file:../agents/qcc-revisor.md}",
+      "prompt": "{file:../roles/qcc-revisor.md}",
       "permission": { "edit": "deny" }
     }
   }

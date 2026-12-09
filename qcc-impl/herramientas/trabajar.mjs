@@ -1,12 +1,12 @@
 /**
- * El brazo DeepSeek de /impl:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente (con esfuerzo max) y
- * reporta como `impl:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el
+ * El brazo DeepSeek de /impl-o:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente (con esfuerzo max) y
+ * reporta como `impl-o:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el
  * explorador, con esfuerzo low) con el cuerpo de su agente. `--lote` corre varios a la vez.
  * La sesión lo lanza con Bash y el encargo por stdin. Una entrada corrige (`corrige`) con `--corregir` o, en un frente,
  * con una línea `ANTERIOR:` y ninguna `FRENTE:`, así que un lote junta correcciones y frentes nuevos. Con alguna que
  * corrige, imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir; con alguna nueva, le antepone el pedido
  * literal de la corrida e imprime `PEDIDO EN: <archivo>`.
- * `--impl` es /impl:d: lanza en un proceso aparte (`--impl-correr`) el flujo entero en el agente `impl` de `../opencode/`,
+ * `--impl` es /impl-d:d: lanza en un proceso aparte (`--impl-correr`) el flujo entero en el agente `impl` de `../opencode/`,
  * sin entrada, y lo espera como `--esperar`, hasta 9 min: imprime su reporte o, si sigue, `SIGUE (<n> min)`.
  *
  *   trabajar.mjs --frente <n> [--corregir] < encargo
@@ -21,7 +21,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { arbolActual, memoriaDe, pedidoDe, prefijoOpencode, reglasDe, verificacionDe } from './corrida.mjs'
 
-/** El único modelo que corre /impl:o, en frentes y roles: DeepSeek V4.1 Flash por la suscripción OpenCode Go. */
+/** El único modelo que corre /impl-o:o, en frentes y roles: DeepSeek V4.1 Flash por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
 /** Los roles de solo lectura. */
 const ROLES = ['explorador']
@@ -32,7 +32,7 @@ const TOPE_ROL_MS = 8 * 60 * 1000
 const TOPE_TESTS_MS = 45 * 1000
 /** Corridas de opencode a la vez en un `--lote`: cada una levanta su propio servidor. */
 export const LOTE_MAX = 12
-/** El corte del flujo entero de /impl:d: corre en un proceso desacoplado, sin el tope de 10 min de un Bash. */
+/** El corte del flujo entero de /impl-d:d: corre en un proceso desacoplado, sin el tope de 10 min de un Bash. */
 const TOPE_IMPL_MS = 60 * 60 * 1000
 /** Lo que `--impl` y `--esperar` esperan al corredor: bajo los 10 min de un Bash en primer plano. */
 const TOPE_ESPERA_MS = 9 * 60 * 1000
@@ -48,10 +48,10 @@ const SCRIPT = fileURLToPath(import.meta.url)
  */
 const CONFIG = fileURLToPath(new URL('./opencode.json', import.meta.url))
 const CONFIG_LECTURA = fileURLToPath(new URL('./opencode.lectura.json', import.meta.url))
-/** La carpeta de config de /impl:d (`OPENCODE_CONFIG_DIR`): permisos, el agente `impl`, sus subagentes y el comando `/impl`. */
+/** La carpeta de config de /impl-d:d (`OPENCODE_CONFIG_DIR`): permisos, el agente `impl`, sus subagentes y el comando `/impl`. */
 const CONFIG_IMPL = fileURLToPath(new URL('../opencode', import.meta.url))
 const CORRIDA = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
-const agente = (nombre) => fileURLToPath(new URL(`../agents/qcc-${nombre}.md`, import.meta.url))
+const agente = (nombre) => fileURLToPath(new URL(`../roles/qcc-${nombre}.md`, import.meta.url))
 const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
 const SHELL = /^(bash|shell)$/
 /**
@@ -93,7 +93,7 @@ const envuelto = (tramo, textos) => textos[tramo.match(RE_ENVUELTO)?.[1]]?.slice
 const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?=[\s|;&)]|$)/gi, '').replace(/[-=]>|>=/g, ''))
 
 /**
- * Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos. Con `soloGit` (/impl:d,
+ * Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos. Con `soloGit` (/impl-d:d,
  * que mide las escrituras por su efecto en el árbol), solo lo de git y `.env*`.
  */
 export const prohibido = (cmd, soloGit = false) => {
@@ -507,8 +507,8 @@ function sinHerramienta(base, editados, cwd) {
 }
 
 /**
- * /impl:d: corre el flujo entero en el agente `impl` de `CONFIG_IMPL` con el `pedido` de la corrida (`pedidoLiteral`, si
- * no llega) más lo que /impl:n recibe al empezar: `DIFF` (desde el árbol actual), `VERIFICAR`, `REGLAS` y `MEMORIA`.
+ * /impl-d:d: corre el flujo entero en el agente `impl` de `CONFIG_IMPL` con el `pedido` de la corrida (`pedidoLiteral`, si
+ * no llega) más lo que /impl-n:n recibe al empezar: `DIFF` (desde el árbol actual), `VERIFICAR`, `REGLAS` y `MEMORIA`.
  * Después lee con `exportarSesion` (`opencode session export`) sus subagentes y lo que gastaron. Su estado (con
  * `agentes`, `pedidos`, `tokens` y `costo` de `impl` y sus subagentes, `roles` y `veredictos`, o `subagentes: 's/d'`)
  * queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en `roles.opencode`. Devuelve su última respuesta
@@ -577,7 +577,7 @@ export function lanzar(spawnear = spawn) {
  */
 export async function esperar({ tope = TOPE_ESPERA_MS, paso = 2000, ahora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const ruta = `${prefijoOpencode()}impl`
-  if (!fs.existsSync(`${ruta}.salida`)) throw new Error('sin corrida de /impl:d en esta sesión: lánzala con --impl')
+  if (!fs.existsSync(`${ruta}.salida`)) throw new Error('sin corrida de /impl-d:d en esta sesión: lánzala con --impl')
   const desde = ahora()
   // `lanzar` la vacía al lanzar y el corredor escribe en ella solo al terminar: su mtime es la hora del lanzamiento.
   const lanzado = fs.statSync(`${ruta}.salida`).mtimeMs

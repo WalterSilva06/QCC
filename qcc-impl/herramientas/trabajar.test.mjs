@@ -29,7 +29,7 @@ const paso = (input, output, reasoning, read, write, cost) => ({ type: 'step_fin
 const BLOQUE = 'ESTADO: HECHO\nARCHIVOS:\nsrc/a.mjs — suma el caso vacío\nTESTS: node --test · VERDE\nFUERA: nada\nNOTAS: ninguna'
 
 /**
- * El entorno de una corrida `sesion` de /impl:o con su lectura inicial y, con `args`, su comando en el transcript:
+ * El entorno de una corrida `sesion` de /impl-o:o con su lectura inicial y, con `args`, su comando en el transcript:
  * `{ QCC_IMPL_TMP, CLAUDE_CODE_SESSION_ID, CLAUDE_CONFIG_DIR }`.
  */
 function corrida(sesion, args) {
@@ -40,7 +40,7 @@ function corrida(sesion, args) {
   fs.writeFileSync(path.join(tmp, `${sesion}.json`), JSON.stringify({ t, cwd }))
   const proyecto = path.join(config, 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
   fs.mkdirSync(proyecto, { recursive: true })
-  if (args !== undefined) fs.writeFileSync(path.join(proyecto, `${sesion}.jsonl`), JSON.stringify({ type: 'user', timestamp: t, message: { content: `<command-name>/impl:o</command-name>\n<command-args>${args}</command-args>` } }) + '\n')
+  if (args !== undefined) fs.writeFileSync(path.join(proyecto, `${sesion}.jsonl`), JSON.stringify({ type: 'user', timestamp: t, message: { content: `<command-name>/impl-o:o</command-name>\n<command-args>${args}</command-args>` } }) + '\n')
   return { QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: sesion, CLAUDE_CONFIG_DIR: config }
 }
 
@@ -523,7 +523,7 @@ test('lanzar no relanza un corredor vivo y esperar da su reporte, SIGUE o SIN RE
   process.env.QCC_IMPL_TMP = tmp
   process.env.CLAUDE_CODE_SESSION_ID = 'sesion-e'
   const ruta = path.join(tmp, 'sesion-e.opencode-impl')
-  await assert.rejects(esperar(), /sin corrida de \/impl:d en esta sesión/)
+  await assert.rejects(esperar(), /sin corrida de \/impl-d:d en esta sesión/)
   fs.writeFileSync(path.join(tmp, 'sesion-e.opencode-pedido.txt'), 'arregla x')
   const lanzados = []
   const spawnear = (cmd, args, opciones) => {
