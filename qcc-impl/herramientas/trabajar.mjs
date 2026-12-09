@@ -6,17 +6,20 @@
  * con una línea `ANTERIOR:` y ninguna `FRENTE:`, así que un lote junta correcciones y frentes nuevos. Con alguna que
  * corrige, imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir; con alguna nueva, le antepone el pedido
  * literal de la corrida e imprime `PEDIDO EN: <archivo>`.
+ * `--impl` es /impl:d: lanza en un proceso aparte (`--impl-correr`) el flujo entero en el agente `impl` de `../opencode/`,
+ * sin entrada, y lo espera como `--esperar`, hasta 9 min: imprime su reporte o, si sigue, `SIGUE (<n> min)`.
  *
  *   trabajar.mjs --frente <n> [--corregir] < encargo
  *   trabajar.mjs --rol explorador [--frente <n>] [--corregir] < prompt
  *   trabajar.mjs --lote [--rol <rol>] [--corregir] < partes, cada una abierta por una línea «>>> <id>»
+ *   trabajar.mjs --impl | --esperar
  *   trabajar.mjs --preflight
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { arbolActual, pedidoDe, prefijoOpencode } from './corrida.mjs'
+import { arbolActual, memoriaDe, pedidoDe, prefijoOpencode, reglasDe, verificacionDe } from './corrida.mjs'
 
 /** El único modelo que corre /impl:o, en frentes y roles: DeepSeek V4.1 Flash por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
@@ -29,7 +32,15 @@ const TOPE_ROL_MS = 8 * 60 * 1000
 const TOPE_TESTS_MS = 45 * 1000
 /** Corridas de opencode a la vez en un `--lote`: cada una levanta su propio servidor. */
 export const LOTE_MAX = 12
-const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--frente <n>] [--corregir] | --lote … < encargo | --preflight'
+/** El corte del flujo entero de /impl:d: corre en un proceso desacoplado, sin el tope de 10 min de un Bash. */
+const TOPE_IMPL_MS = 60 * 60 * 1000
+/** Lo que `--impl` y `--esperar` esperan al corredor: bajo los 10 min de un Bash en primer plano. */
+const TOPE_ESPERA_MS = 9 * 60 * 1000
+/** Pasado esto sin `.fin`, el corredor murió sin dejarlo (su propio corte es `TOPE_IMPL_MS`). */
+const TOPE_CORREDOR_MS = TOPE_IMPL_MS + 5 * 60 * 1000
+const TOPE_EXPORT_MS = 60 * 1000
+const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--frente <n>] [--corregir] | --lote … < encargo | --impl | --esperar | --preflight'
+const SCRIPT = fileURLToPath(import.meta.url)
 /**
  * Permisos de opencode: sin web, sin git que escriba y sin leer `.env*`; los roles, además, sin editar y con la shell
  * solo para git de lectura. Las dos declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
@@ -37,6 +48,9 @@ const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--f
  */
 const CONFIG = fileURLToPath(new URL('./opencode.json', import.meta.url))
 const CONFIG_LECTURA = fileURLToPath(new URL('./opencode.lectura.json', import.meta.url))
+/** La carpeta de config de /impl:d (`OPENCODE_CONFIG_DIR`): permisos, el agente `impl`, sus subagentes y el comando `/impl`. */
+const CONFIG_IMPL = fileURLToPath(new URL('../opencode', import.meta.url))
+const CORRIDA = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 const agente = (nombre) => fileURLToPath(new URL(`../agents/qcc-${nombre}.md`, import.meta.url))
 const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
 const SHELL = /^(bash|shell)$/
@@ -45,8 +59,9 @@ const SHELL = /^(bash|shell)$/
  * (tras `|`, `;`, `&&`, `||`, `&`, `(` o un salto de línea, sin los `PREFIJOS`), para que una ruta o un texto con
  * esas palabras no cuente.
  */
+const GIT_ESCRIBE = /^git\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(commit|add|push|reset|checkout|stash|restore|clean|rm|mv)\b/
 const PROHIBIDOS = [
-  /^git\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(commit|add|push|reset|checkout|stash|restore|clean|rm|mv)\b/,
+  GIT_ESCRIBE,
   /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,
   /^sed\b.*\s(-i|--in-place)/,
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
@@ -77,12 +92,17 @@ const envuelto = (tramo, textos) => textos[tramo.match(RE_ENVUELTO)?.[1]]?.slice
 /** Una redirección a archivo: `>` o `>>`, sin contar `2>&1`, `>/dev/null`, `> nul`, `=>`, `->` ni `>=`. */
 const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?=[\s|;&)]|$)/gi, '').replace(/[-=]>|>=/g, ''))
 
-/** Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos. */
-export const prohibido = (cmd) => {
+/**
+ * Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos. Con `soloGit` (/impl:d,
+ * que mide las escrituras por su efecto en el árbol), solo lo de git y `.env*`.
+ */
+export const prohibido = (cmd, soloGit = false) => {
   if (!cmd) return false
   const { limpio, textos } = sinComillas(cmd)
   const tramos = limpio.split(/\|\|?|&&?|;|\n|\(/).map((t) => t.trim().replace(PREFIJOS, ''))
-  return /(^|[^\w.-])\.env/.test(cmd) || redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || NODE_EVAL.test(t) || prohibido(envuelto(t, textos)))
+  if (/(^|[^\w.-])\.env/.test(cmd)) return true
+  if (soloGit) return tramos.some((t) => GIT_ESCRIBE.test(t) || prohibido(envuelto(t, textos), true))
+  return redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || NODE_EVAL.test(t) || prohibido(envuelto(t, textos)))
 }
 
 /** El valor de una etiqueta del encargo (`ARCHIVOS: …`), hasta la etiqueta siguiente. */
@@ -117,16 +137,17 @@ const rutasDe = (input) => [
  * Lo que dejó una corrida de `opencode run --format json` (JSONL, con CRLF en Windows): `sesion`, el último `texto`,
  * los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
  * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas. Lo editado fuera de la raíz
- * del repo (un temporal) no cuenta en `editados` ni en `fuera`: no es parte del cambio.
+ * del repo (un temporal) no cuenta en `editados` ni en `fuera`: no es parte del cambio. `esProhibido` decide qué
+ * comando va a `prohibidos`.
  */
-export function analizar(salida, archivos = [], cwd = process.cwd()) {
+export function analizar(salida, archivos = [], cwd = process.cwd(), esProhibido = prohibido) {
   const r = { sesion: '', texto: '', editados: [], fuera: [], prohibidos: [], pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const propios = new Set(archivos.map((a) => clave(a, cwd)))
   const vistos = new Set()
   const revisar = (uso) => {
     const herramienta = uso.tool ?? uso.name ?? ''
     const input = uso.state?.input ?? uso.input ?? {}
-    if (SHELL.test(herramienta) && typeof input.command === 'string' && prohibido(input.command)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
+    if (SHELL.test(herramienta) && typeof input.command === 'string' && esProhibido(input.command)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
     if (!EDITAN.test(herramienta)) return
     for (const ruta of rutasDe(input)) {
       const k = clave(ruta, cwd)
@@ -255,12 +276,15 @@ function correr(cmd, ms, env = {}) {
   })
 }
 
+/** La variable de entorno de la config de opencode: un `.json` va en `OPENCODE_CONFIG`; una carpeta, en `OPENCODE_CONFIG_DIR`. */
+export const entornoDe = (config) => (config.endsWith('.json') ? { OPENCODE_CONFIG: config } : { OPENCODE_CONFIG_DIR: config })
+
 /**
  * Corre `opencode` con `args` y junta su salida, con la última línea de su stderr como `error`. Va por la shell porque
  * en Windows `opencode` es un shim `.cmd`: por eso el mensaje viaja en un archivo (`--file`) y no como argumento.
  */
 async function opencode(args, ms = TOPE_MS, config = CONFIG) {
-  const { salida, error, codigo, vencida } = await correr(['opencode', ...args.map(cita)].join(' '), ms, { OPENCODE_CONFIG: config })
+  const { salida, error, codigo, vencida } = await correr(['opencode', ...args.map(cita)].join(' '), ms, entornoDe(config))
   return { salida, error: ultima(error), codigo, vencida }
 }
 
@@ -406,6 +430,178 @@ export async function lote(argv, entrada, ejecutar = opencode) {
   return salidas.join('\n\n')
 }
 
+/**
+ * Los subagentes de un `opencode session export` (`{ info, messages }`): `subagentes`, `{ sesion, tipo }` de cada parte
+ * `tool` `subagent`, una vez por sesión (una llamada que sigue a un subagente repite su sesión), y `veredictos`, el del
+ * revisor en cada resultado suyo (mensaje `synthetic` de `qcc-revisor`), en orden.
+ */
+export function subagentesDe(exportJson) {
+  const subagentes = []
+  const veredictos = []
+  for (const m of exportJson?.messages ?? []) {
+    for (const p of m.content ?? []) {
+      const sesion = p.state?.metadata?.sessionID
+      if (p.type === 'tool' && p.name === 'subagent' && sesion && !subagentes.some((s) => s.sesion === sesion)) subagentes.push({ sesion, tipo: p.state.input?.agent ?? '' })
+    }
+    if (m.type === 'synthetic' && m.metadata?.agent === 'qcc-revisor') veredictos.push(String(m.text ?? '').match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto')
+  }
+  return { subagentes, veredictos }
+}
+
+/** El export de la sesión `id` de opencode, ya leído. */
+async function exportar(id) {
+  const { salida, error, codigo } = await opencode(['session', 'export', id], TOPE_EXPORT_MS, CONFIG_IMPL)
+  if (codigo !== 0) throw new Error(`opencode session export ${id} salió con código ${codigo}${error ? `: ${error}` : ''}`)
+  return JSON.parse(salida.slice(salida.indexOf('{')))
+}
+
+const tokensVacios = () => ({ entrada: 0, leidos: 0, escritos: 0, salida: 0 })
+
+/**
+ * Lo que gastaron los subagentes de la sesión `sesion` de `impl`: `roles` (explorador, asesor, revisor y otros, cada uno
+ * con agentes, pedidos y tokens de su `info.tokens`), `veredictos`, `agentes`, `pedidos`, `tokens` y `costo` sumados; si
+ * falla un export, `{ subagentes: 's/d' }`.
+ */
+async function hijasDe(sesion, exportarSesion) {
+  try {
+    if (!sesion) throw new Error('sin sesión')
+    const { subagentes, veredictos } = subagentesDe(await exportarSesion(sesion))
+    const r = { roles: {}, veredictos, agentes: 0, pedidos: 0, tokens: tokensVacios(), costo: 0 }
+    for (const { sesion: id, tipo } of subagentes) {
+      const { info, messages } = await exportarSesion(id)
+      const t = info?.tokens ?? {}
+      const tokens = { entrada: t.input ?? 0, leidos: t.cache?.read ?? 0, escritos: t.cache?.write ?? 0, salida: (t.output ?? 0) + (t.reasoning ?? 0) }
+      const pedidos = (messages ?? []).filter((m) => m.type === 'assistant').length
+      const rol = /explorador/.test(tipo) ? 'explorador' : /asesor/.test(tipo) ? 'asesor' : /revisor/.test(tipo) ? 'revisor' : 'otros'
+      const acc = (r.roles[rol] ??= { agentes: 0, pedidos: 0, tokens: tokensVacios() })
+      acc.agentes++
+      acc.pedidos += pedidos
+      r.agentes++
+      r.pedidos += pedidos
+      for (const k of Object.keys(tokens)) {
+        acc.tokens[k] += tokens[k]
+        r.tokens[k] += tokens[k]
+      }
+      r.costo += info?.cost ?? 0
+    }
+    return r
+  } catch {
+    return { subagentes: 's/d' }
+  }
+}
+
+/**
+ * Los archivos que cambiaron desde el árbol `base` hasta el estado actual de `cwd` sin estar en `editados`: los que se
+ * escribieron sin una herramienta de edición. Sin git, ninguno.
+ */
+function sinHerramienta(base, editados, cwd) {
+  try {
+    const ahora = arbolActual(cwd)
+    if (!base || !ahora) return []
+    const propios = new Set(editados.map((a) => clave(a, cwd)))
+    return execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '--relative', base, ahora], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .split(/\r?\n/).filter((f) => f && !propios.has(clave(f, cwd)))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * /impl:d: corre el flujo entero en el agente `impl` de `CONFIG_IMPL` con el `pedido` de la corrida (`pedidoLiteral`, si
+ * no llega) más lo que /impl:n recibe al empezar: `DIFF` (desde el árbol actual), `VERIFICAR`, `REGLAS` y `MEMORIA`.
+ * Después lee con `exportarSesion` (`opencode session export`) sus subagentes y lo que gastaron. Su estado (con
+ * `agentes`, `pedidos`, `tokens` y `costo` de `impl` y sus subagentes, `roles` y `veredictos`, o `subagentes: 's/d'`)
+ * queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en `roles.opencode`. Devuelve su última respuesta
+ * (el bloque de cierre) como un rol: con `TOKENS` de todos y, si los hubo, lo que `EDITÓ`, los `COMANDOS PROHIBIDOS`
+ * (solo git que escribe y `.env*`) y lo que `EDITÓ SIN HERRAMIENTA`.
+ */
+export async function impl(ejecutar = opencode, pedido, exportarSesion = exportar) {
+  const literal = pedido ?? pedidoLiteral().texto
+  if (!literal) throw new Error('sin el pedido de la corrida (no está en el transcript)')
+  const cwd = process.cwd()
+  let raiz = cwd
+  try {
+    raiz = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {}
+  const base = arbolActual(cwd)
+  const ruta = `${prefijoOpencode()}impl`
+  fs.mkdirSync(path.dirname(ruta), { recursive: true })
+  fs.writeFileSync(`${ruta}.md`, [
+    `PEDIDO: ${literal}`,
+    `DIFF: ${base ? `node "${CORRIDA.split(path.sep).join('/')}" --diff ${base}` : 'git diff HEAD'}`,
+    ...verificacionDe(raiz),
+    reglasDe(raiz),
+    `MEMORIA: ${memoriaDe(cwd) ?? 'ninguna'}`,
+  ].join('\n'))
+  const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--agent', 'impl', '--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.']
+  const { salida, error, codigo, vencida } = await ejecutar(args, TOPE_IMPL_MS, CONFIG_IMPL)
+  const r = analizar(salida, [], cwd, (cmd) => prohibido(cmd, true))
+  const motivo = vencida ? `se pasó de ${TOPE_IMPL_MS / 60_000} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
+  const hijas = await hijasDe(r.sesion, exportarSesion)
+  const total = {
+    agentes: 1 + (hijas.agentes ?? 0),
+    pedidos: r.pedidos + (hijas.pedidos ?? 0),
+    tokens: Object.fromEntries(Object.entries(r.tokens).map(([k, v]) => [k, v + (hijas.tokens?.[k] ?? 0)])),
+    costo: r.costo + (hijas.costo ?? 0),
+  }
+  const extra = hijas.subagentes ? { subagentes: hijas.subagentes } : { roles: hijas.roles, veredictos: hijas.veredictos }
+  fs.writeFileSync(`${ruta}.json`, JSON.stringify({ frente: 'impl', sesion: r.sesion, archivos: r.editados, correcciones: 0, ...total, ...extra }))
+  const escritos = sinHerramienta(base, r.editados, cwd)
+  return [reporteRol({ ...r, ...total }, motivo), ...(escritos.length ? [`EDITÓ SIN HERRAMIENTA:${lista(escritos)}`] : [])].join('\n')
+}
+
+/**
+ * `--impl`: lanza `--impl-correr` en un proceso desacoplado, que sigue vivo cuando termina el Bash que lo lanzó y hereda
+ * el entorno (con `CLAUDE_CODE_SESSION_ID`). Su salida va a `<prefijo>impl.salida` y, al terminar, deja su código en
+ * `<prefijo>impl.fin`. Con un corredor vivo de la sesión (`.salida` sin `.fin`) no lanza otro y devuelve `false`.
+ */
+export function lanzar(spawnear = spawn) {
+  const ruta = `${prefijoOpencode()}impl`
+  if (fs.existsSync(`${ruta}.salida`) && !fs.existsSync(`${ruta}.fin`)) return false
+  if (!pedidoLiteral().texto) throw new Error('sin el pedido de la corrida (no está en el transcript)')
+  fs.mkdirSync(path.dirname(ruta), { recursive: true })
+  fs.rmSync(`${ruta}.fin`, { force: true })
+  const fd = fs.openSync(`${ruta}.salida`, 'w')
+  try {
+    spawnear(process.execPath, [SCRIPT, '--impl-correr'], { detached: true, windowsHide: true, stdio: ['ignore', fd, fd] }).unref()
+  } finally {
+    fs.closeSync(fd)
+  }
+  return true
+}
+
+/**
+ * `--esperar`: espera hasta `tope` a que el corredor deje `<prefijo>impl.fin` y devuelve `{ texto, codigo }`: su salida
+ * y su código; si no terminó, `SIGUE (<n> min)` (los minutos desde que se lanzó) con 0; si pasó de `TOPE_CORREDOR_MS`
+ * sin `.fin`, `SIN RESPUESTA` con 1. Sin corredor de la sesión, falla.
+ */
+export async function esperar({ tope = TOPE_ESPERA_MS, paso = 2000, ahora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const ruta = `${prefijoOpencode()}impl`
+  if (!fs.existsSync(`${ruta}.salida`)) throw new Error('sin corrida de /impl:d en esta sesión: lánzala con --impl')
+  const desde = ahora()
+  // `lanzar` la vacía al lanzar y el corredor escribe en ella solo al terminar: su mtime es la hora del lanzamiento.
+  const lanzado = fs.statSync(`${ruta}.salida`).mtimeMs
+  while (!fs.existsSync(`${ruta}.fin`)) {
+    if (ahora() - lanzado > TOPE_CORREDOR_MS) return { texto: `SIN RESPUESTA: el corredor no terminó en ${TOPE_CORREDOR_MS / 60_000} min`, codigo: 1 }
+    if (ahora() - desde >= tope) return { texto: `SIGUE (${Math.round((ahora() - lanzado) / 60_000)} min)`, codigo: 0 }
+    await dormir(paso)
+  }
+  return { texto: fs.readFileSync(`${ruta}.salida`, 'utf8').trim(), codigo: Number(fs.readFileSync(`${ruta}.fin`, 'utf8').trim()) || 0 }
+}
+
+/** `--impl-correr`: corre `impl` con su salida en la de este proceso y deja el código en `<prefijo>impl.fin`, también si falla. */
+async function correrImpl() {
+  let codigo = 0
+  try {
+    console.log(await impl())
+  } catch (e) {
+    console.error(e.message)
+    codigo = 2
+  } finally {
+    fs.writeFileSync(`${prefijoOpencode()}impl.fin`, String(codigo))
+  }
+}
+
 /** `OPENCODE: <versión> · <modelo>` si opencode corre y lista `MODELO`; si no, `OPENCODE: no (<motivo>)`. */
 export function preflight(correr = (arg) => spawnSync(`opencode ${arg}`, { shell: true, encoding: 'utf8', timeout: 60_000, windowsHide: true })) {
   const v = correr('--version')
@@ -420,7 +616,18 @@ async function main(argv) {
     console.log(preflight())
     return
   }
+  if (argv[0] === '--impl-correr') {
+    await correrImpl()
+    return
+  }
   try {
+    if (argv[0] === '--impl' || argv[0] === '--esperar') {
+      if (argv[0] === '--impl') lanzar()
+      const { texto, codigo } = await esperar()
+      console.log(texto)
+      process.exitCode = codigo
+      return
+    }
     const entrada = fs.readFileSync(0, 'utf8')
     const textos = argv.includes('--lote') ? partesDe(entrada).map((p) => p.texto) : [entrada]
     const nuevas = textos.filter((t) => !corrige(argv, t))

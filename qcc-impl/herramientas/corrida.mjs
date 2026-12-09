@@ -215,11 +215,11 @@ const leerJsonl = (archivo) => {
   }
 }
 
-/** El comando que abre la corrida: `/impl:n` o el modo opencode `/impl:o`. */
-const RE_COMANDO = /<command-name>\/(impl:[no])<\/command-name>/
+/** El comando que abre la corrida: `/impl:n`, el modo opencode `/impl:o` o el de solo opencode `/impl:d`. */
+const RE_COMANDO = /<command-name>\/(impl:[nod])<\/command-name>/
 
 /** El `modo` de la fila según la skill; `/impl:n` es `normal`. */
-const MODOS = { 'impl:o': 'opencode' }
+const MODOS = { 'impl:o': 'opencode', 'impl:d': 'solo-opencode' }
 
 /**
  * Las aperturas de la corrida en el transcript, `[{ t, skill, args }]`: el comando escrito al principio del mensaje o,
@@ -234,7 +234,7 @@ function invocacionesDe(eventos) {
     }
     if (e.type !== 'assistant' || !Array.isArray(c)) return []
     return c
-      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[no]$/.test(b.input?.skill ?? ''))
+      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl:[nod]$/.test(b.input?.skill ?? ''))
       .map((b) => ({ t: e.timestamp, skill: b.input.skill.replace(/^\//, ''), args: b.input.args ?? '' }))
   })
 }
@@ -246,7 +246,7 @@ const comandoDe = (eventos, desde) => {
 }
 
 /**
- * El pedido literal de la corrida en curso, para `trabajar.mjs` (`/impl:o`): los argumentos de su comando en el
+ * El pedido literal de la corrida en curso, para `trabajar.mjs` (`/impl:o` y `/impl:d`): los argumentos de su comando en el
  * transcript, sin el `-p` inicial. `''` sin lectura inicial, sin transcript o sin comando.
  */
 export function pedidoDe() {
@@ -280,8 +280,9 @@ function tokensDe(eventos, desde, hasta) {
 /**
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
- * en orden y el `pedido` (los argumentos del último `/impl:n` u `/impl:o`, escrito o lanzado con Skill, hasta un minuto
- * después de `desde`) y su `modo` (`normal`, `opencode` con `/impl:o`, `s/d` sin comando).
+ * en orden y el `pedido` (los argumentos del último `/impl:n`, `/impl:o` o `/impl:d`, escrito o lanzado con Skill, hasta
+ * un minuto después de `desde`) y su `modo` (`normal`, `opencode` con `/impl:o`, `solo-opencode` con `/impl:d`, `s/d`
+ * sin comando).
  */
 export function consumoDe(sesion, desde, hasta) {
   const principal = leerJsonl(sesion)
@@ -369,8 +370,9 @@ function inicio() {
 }
 
 /**
- * Lo que gastaron los frentes y los roles de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
- * estado (`/impl:n`). Borra sus archivos.
+ * Lo que gastaron los frentes, los roles y el flujo de `/impl:d` de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
+ * estado (`/impl:n`). Con los subagentes de `/impl:d`, además `roles` (por rol, agentes, pedidos y tokens) y
+ * `veredictos`, o `subagentes: 's/d'` si no se pudieron leer. Borra sus archivos.
  */
 function opencodeDe() {
   const prefijo = path.basename(prefijoOpencode())
@@ -389,13 +391,26 @@ function opencodeDe() {
     fs.rmSync(archivo, { force: true })
   }
   if (!estados.length) return undefined
-  const r = { agentes: estados.length, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
+  const r = { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
+  const roles = {}
+  const veredictos = []
   for (const e of estados) {
+    r.agentes += e.agentes ?? 1
     r.pedidos += e.pedidos ?? 0
     for (const k of Object.keys(r.tokens)) r.tokens[k] += e.tokens?.[k] ?? 0
     r.costo += e.costo ?? 0
+    for (const [rol, x] of Object.entries(e.roles ?? {})) {
+      const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
+      acc.agentes += x.agentes ?? 0
+      acc.pedidos += x.pedidos ?? 0
+      for (const k of Object.keys(acc.tokens)) acc.tokens[k] += x.tokens?.[k] ?? 0
+    }
+    veredictos.push(...(e.veredictos ?? []))
+    if (e.subagentes === 's/d') r.subagentes = 's/d'
   }
   r.costo = Math.round(r.costo * 1e6) / 1e6
+  if (Object.keys(roles).length) r.roles = roles
+  if (veredictos.length) r.veredictos = veredictos
   return r
 }
 
@@ -435,7 +450,8 @@ function fin(argv) {
       // Segundos del snapshot en cada lectura, para ver de dónde salen los `s/d` (falta sin snapshot o roto).
       edad: { inicio: ini.lectura?.edad, fin: lectura.edad },
       roles,
-      veredictos,
+      // En /impl:d el revisor corre en opencode: sus veredictos salen del export de la sesión `impl`.
+      veredictos: veredictos.length ? veredictos : opencode?.veredictos ?? [],
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
     fs.appendFileSync(path.join(rutaRegistros(), 'impl.jsonl'), JSON.stringify(fila) + '\n')

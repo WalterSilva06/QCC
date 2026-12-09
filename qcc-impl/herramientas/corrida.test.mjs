@@ -182,6 +182,19 @@ test('consumoDe anota el modo opencode de /impl:o, escrito o lanzado con Skill',
   }
 })
 
+test('consumoDe anota el modo solo-opencode de /impl:d, escrito o lanzado con Skill', () => {
+  const dir = temporal('consumo-solo-opencode')
+  const escrito = path.join(dir, 'a.jsonl')
+  fs.writeFileSync(escrito, JSON.stringify({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl:d</command-name>\n<command-args>-p aplica plan.md</command-args>' } }))
+  const skill = path.join(dir, 'b.jsonl')
+  fs.writeFileSync(skill, JSON.stringify({ type: 'assistant', timestamp: '2026-11-14T01:00:00Z', message: { id: 'm1', model: 'claude-haiku-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'impl:d', args: '-p aplica plan.md' } }], usage: { output_tokens: 1 } } }))
+  for (const sesion of [escrito, skill]) {
+    const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+    assert.equal(r.pedido, '-p aplica plan.md')
+    assert.equal(r.modo, 'solo-opencode')
+  }
+})
+
 test('consumoDe lee el pedido y el modo cuando la sesión lanza la skill con Skill', () => {
   const sesion = path.join(temporal('consumo-skill'), 's.jsonl')
   const t = '2026-11-14T01:00:00Z'
@@ -300,4 +313,42 @@ test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo 
   assert.equal(fila.modo, 'opencode')
   assert.deepEqual(fila.roles.opencode, { agentes: 2, pedidos: 5, tokens: { entrada: 11, leidos: 100, escritos: 5, salida: 10 }, costo: 0.0015, escalados: 1 })
   assert.deepEqual(fs.readdirSync(tmp), ['otra.opencode-1.json'])
+})
+
+test('--fin de /impl:d lleva en roles.opencode los subagentes de opencode y sus veredictos en la fila', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-solo-opencode')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  const tmp = path.join(carpeta, 'tmp')
+  const registros = path.join(carpeta, 'registros')
+  fs.mkdirSync(tmp)
+  fs.mkdirSync(proyecto, { recursive: true })
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-d', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const filas = () => fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  const roles = {
+    explorador: { agentes: 2, pedidos: 6, tokens: { entrada: 100, leidos: 1000, escritos: 0, salida: 15 } },
+    revisor: { agentes: 2, pedidos: 4, tokens: { entrada: 200, leidos: 2000, escritos: 0, salida: 40 } },
+  }
+  const estado = (extra) => fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.json'), JSON.stringify({ frente: 'impl', sesion: 'ses_abc', archivos: ['a.txt'], correcciones: 0, agentes: 5, pedidos: 11, tokens: { entrada: 310, leidos: 3100, escritos: 0, salida: 61 }, costo: 0, ...extra }))
+  correr('--inicio')
+  fs.writeFileSync(path.join(proyecto, 'sesion-d.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: '<command-name>/impl:d</command-name>\n<command-args>cambia a</command-args>' } }))
+  estado({ roles, veredictos: ['RECHAZADO', 'APROBADO'] })
+  fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.salida'), 'Resultado: COMPLETO')
+  fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.fin'), '0')
+  correr('--fin', '--resultado', 'COMPLETO')
+  const [fila] = filas()
+  assert.equal(fila.modo, 'solo-opencode')
+  assert.deepEqual(fila.roles.opencode, { agentes: 5, pedidos: 11, tokens: { entrada: 310, leidos: 3100, escritos: 0, salida: 61 }, costo: 0, roles, veredictos: ['RECHAZADO', 'APROBADO'], escalados: 0 })
+  assert.deepEqual(fila.veredictos, ['RECHAZADO', 'APROBADO'])
+  assert.deepEqual(fs.readdirSync(tmp), [])
+  correr('--inicio')
+  estado({ agentes: 1, subagentes: 's/d' })
+  correr('--fin', '--resultado', 'COMPLETO')
+  const sinExport = filas()[1]
+  assert.equal(sinExport.roles.opencode.subagentes, 's/d')
+  assert.equal(sinExport.roles.opencode.agentes, 1)
+  assert.equal(sinExport.roles.opencode.roles, undefined)
+  assert.deepEqual(sinExport.veredictos, [])
 })
