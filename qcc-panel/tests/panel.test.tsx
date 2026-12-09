@@ -3701,7 +3701,7 @@ describe('caché y contexto en el panel', () => {
 })
 
 describe('agentes (puro)', () => {
-  const nuevo = (id: unknown, t: number, extra: Partial<Parameters<typeof anotarAgente>[1]> = {}) => ({ id, tipo: 'impl:qcc-trabajador', descripcion: 'trabajo', t, ...extra })
+  const nuevo = (id: unknown, t: number, extra: Partial<Parameters<typeof anotarAgente>[1]> = {}) => ({ id, tipo: 'impl-o:qcc-trabajador', descripcion: 'trabajo', t, ...extra })
 
   /** Congela la lista y sus elementos: una función que los mutara lanzaría. */
   const congelar = <T extends object>(lista: T[]): T[] => Object.freeze(lista.map(x => Object.freeze({ ...x }))) as T[]
@@ -3711,7 +3711,8 @@ describe('agentes (puro)', () => {
     expect(rolDeAgente(' qcc-explorador ')).toBe('explorador')
     expect(rolDeAgente('explorador')).toBe('explorador')
     expect(rolDeAgente('commit:qcc-generador-commit')).toBe('generador-commit')
-    expect(rolDeAgente('impl:qcc-revisor')).toBe('revisor')
+    expect(rolDeAgente('impl-n:qcc-revisor')).toBe('revisor')
+    expect(rolDeAgente('impl-o:qcc-trabajador')).toBe('trabajador')
     expect(rolDeAgente('qcc-panel:qcc-revisor')).toBe('revisor')
     expect(rolDeAgente('otro:qcc-explorador')).toBe('explorador')
     expect(rolDeAgente('caveman:cavecrew-builder')).toBe('caveman:cavecrew-builder')
@@ -3727,7 +3728,7 @@ describe('agentes (puro)', () => {
   test('anotarAgente: agrega en curso y sin herramientas; un id repetido o inválido no cambia nada; nunca muta', () => {
     const a = anotarAgente(undefined, nuevo('a1', 1_000, { llamada: 'tu-1' }))
     expect(a).toEqual([
-      { id: 'a1', tipo: 'impl:qcc-trabajador', descripcion: 'trabajo', desde: 1_000, estado: 'corriendo', herramientas: 0, llamada: 'tu-1' },
+      { id: 'a1', tipo: 'impl-o:qcc-trabajador', descripcion: 'trabajo', desde: 1_000, estado: 'corriendo', herramientas: 0, llamada: 'tu-1' },
     ])
 
     const base = congelar(a)
@@ -3749,7 +3750,7 @@ describe('agentes (puro)', () => {
   test('agentesEnCurso: cuenta solo los que corren con ese modelo·esfuerzo', () => {
     const agente = (id: string, extra: Partial<AgenteVisto> = {}): AgenteVisto => ({
       id,
-      tipo: 'impl:qcc-trabajador',
+      tipo: 'impl-o:qcc-trabajador',
       descripcion: 'trabajo',
       desde: 1_000,
       estado: 'corriendo',
@@ -3869,7 +3870,7 @@ describe('agentes (puro)', () => {
 
   test('resumenAgentes: resumen, líneas del más reciente al más viejo, tiempos y rutas recortadas', () => {
     const agentes: AgenteVisto[] = [
-      { id: 'a1', tipo: 'impl:qcc-trabajador', descripcion: 'Editar API', desde: 1_000, estado: 'listo', fin: 66_000, herramientas: 7 },
+      { id: 'a1', tipo: 'impl-o:qcc-trabajador', descripcion: 'Editar API', desde: 1_000, estado: 'listo', fin: 66_000, herramientas: 7 },
       { id: 'a2', tipo: '', descripcion: '', desde: 2_000, estado: 'corriendo', herramientas: 0 },
       { id: 'a3', tipo: 'Explore', descripcion: 'Buscar', desde: 3_000, estado: 'fallo', fin: 3_500, herramientas: 5 },
     ]
@@ -4017,7 +4018,7 @@ describe('agentes en el panel', () => {
     await editar($, 'src/z.ts', 'ag-desconocido')
     expect(await ui.find({ type: 'Button', key: 'pestana-agentes' })).toBeUndefined()
 
-    await spawn($, 'Revisar API', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Revisar API', 'impl-o:qcc-trabajador', 'tu-1')
     const boton = await ui.find({ type: 'Button', key: 'pestana-agentes' })
     expect(boton?.props.hotkey).toBe('a')
     expect(boton?.props.label).toBe('Agentes')
@@ -4033,9 +4034,9 @@ describe('agentes en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
 
     const abrir = m.detener('Editar API')
-    const vuelo = lanzarAgente($, 'Editar API', 'impl:qcc-trabajador', 'tu-1')
+    const vuelo = lanzarAgente($, 'Editar API', 'impl-o:qcc-trabajador', 'tu-1')
     await esperar()
-    await spawn($, 'Editar API', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Editar API', 'impl-o:qcc-trabajador', 'tu-1')
     // Dos ediciones y una lectura del agente, y una edición del hilo principal.
     await editar($, 'src/a.ts', 'ag-1')
     await editar($, 'src/a.ts', 'ag-1')
@@ -4201,7 +4202,7 @@ describe('agentes en el panel', () => {
     m.fallan.add('src/roto.ts')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Editar', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Editar', 'impl-o:qcc-trabajador', 'tu-1')
 
     const error = await editar($, 'src/roto.ts', 'ag-1').then(
       () => null,
@@ -4225,7 +4226,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Algo', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Algo', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Algo', 'impl-o:qcc-trabajador', 'tu-1')
     expect(await $.tool.call({ tool: 'Edit', file_path: 42 })).toEqual({ result: 'listo' })
     expect(await $.tool.call({ tool: 'Edit' })).toEqual({ result: 'listo' })
     await $.tool.call({ tool: 'Write', file_path: 'nuevo.md', agentId: 'ag-1' })
@@ -4261,7 +4262,7 @@ describe('agentes en el panel', () => {
     expect(await textosDe(ui)).toContain('ctx   ')
     expect(m.guardados.get('prefs:pestana')).toBe('agentes')
 
-    await spawn($, 'Algo', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Algo', 'impl-o:qcc-trabajador', 'tu-1')
     expect((await deAgentes(ui))[0]).toBe('1 agente · 1 corriendo · 0 herramientas')
     await ui.unmount()
   })
@@ -4271,7 +4272,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Algo', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Algo', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Algo', 'impl-o:qcc-trabajador', 'tu-1')
     await editar($, 'src/a.ts', 'ag-1')
     await ui.press({ key: 'pestana-agentes' })
     expect((await deAgentes(ui)).slice(0, 1)).toEqual(['1 agente · 1 corriendo · 1 herramienta'])
@@ -4285,7 +4286,7 @@ describe('agentes en el panel', () => {
     expect(m.guardados.get('prefs:pestana')).toBe('agentes')
 
     // Un agente nuevo tras /clear empieza de cero, sin archivos.
-    await spawn($, 'Algo', 'impl:qcc-trabajador', 'tu-2')
+    await spawn($, 'Algo', 'impl-o:qcc-trabajador', 'tu-2')
     expect(await deAgentes(ui)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ ', 'trabajador', ' 0 s · 0 herr.', '  Algo'])
     await ui.unmount()
   })
@@ -4297,7 +4298,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Editar API', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Editar API', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Editar API', 'impl-o:qcc-trabajador', 'tu-1')
     await ui.press({ key: 'pestana-agentes' })
 
     // Sin respuestas todavía: no hay tercera línea.
@@ -4329,7 +4330,7 @@ describe('agentes en el panel', () => {
     m.agentIds.set('Editar API', 'ag-1')
     await $.session.measure(MEDIDA)
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await spawn($, 'Editar API', 'impl:qcc-trabajador', 'tu-1')
+    await spawn($, 'Editar API', 'impl-o:qcc-trabajador', 'tu-1')
     await ui.press({ key: 'pestana-agentes' })
     const antes = await deAgentes(ui)
 

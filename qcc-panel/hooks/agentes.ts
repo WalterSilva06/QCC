@@ -32,7 +32,7 @@ type UsoAgente = {
 export type LineaArchivo = { ruta: string; cola: string }
 
 /**
- * El rol corto de un agente: su nombre sin espacios, sin el prefijo de su plugin ni `qcc-` (`impl:qcc-revisor` → `revisor`,
+ * El rol corto de un agente: su nombre sin espacios, sin el prefijo de su plugin ni `qcc-` (`impl-n:qcc-revisor` → `revisor`,
  * `qcc-generador-commit` → `generador-commit`). Un nombre sin `qcc-` queda tal cual, con su prefijo (`caveman:cavecrew-builder`).
  */
 export function rolDeAgente(nombre: string): string {
