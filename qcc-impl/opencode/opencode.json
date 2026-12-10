@@ -32,9 +32,8 @@
   "agent": {
     "impl": {
       "mode": "primary",
-      "description": "Flujo /impl entero en deepseek-v4.1-flash: explora, implementa, verifica y revisa sin preguntar",
-      "model": "opencode-go/deepseek-v4.1-flash",
-      "variant": "max",
+      "description": "Flujo /impl entero en hy4-flash: explora, implementa, verifica y revisa sin preguntar",
+      "model": "opencode-go/hy4-flash",
       "prompt": "{file:./impl.md}"
     },
     "qcc-explorador": {

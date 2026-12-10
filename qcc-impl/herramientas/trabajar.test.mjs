@@ -488,7 +488,7 @@ test('impl suma sus subagentes, marca lo escrito sin herramienta y solo prohíbe
     fs.writeFileSync(path.join(dir, 'b.txt'), 'por la shell\n')
     fs.writeFileSync(path.join(dir, 'canción.txt'), 'con la herramienta\n')
     fs.writeFileSync(path.join(dir, 'añadido.txt'), 'por la shell\n')
-    return { salida: jsonl(herramienta('edit', { filePath: 'a.txt' }), herramienta('write', { filePath: 'canción.txt' }), ...comandos.map((command) => herramienta('bash', { command })), texto(cierre), paso(10, 4, 2, 100, 0, 0)), error: '', codigo: 0, vencida: false }
+    return { salida: jsonl(herramienta('edit', { filePath: 'a.txt' }), herramienta('write', { filePath: 'canción.txt' }), ...comandos.map((command) => herramienta('bash', { command })), texto(cierre), paso(10, 4, 2, 100, 0, 0), texto('Cerrado arriba.')), error: '', codigo: 0, vencida: false }
   }
   const exportes = {
     ses_abc: EXPORT_IMPL,
@@ -581,24 +581,28 @@ test('--impl-correr deja su código en .fin también si falla, y --esperar lo de
   assert.match(r.stdout, /^sin el pedido de la corrida/)
 })
 
-test('entornoDe pasa un .json en OPENCODE_CONFIG y una carpeta en OPENCODE_CONFIG_DIR', () => {
-  assert.deepEqual(entornoDe('/x/opencode.lectura.json'), { OPENCODE_CONFIG: '/x/opencode.lectura.json' })
-  assert.deepEqual(entornoDe('/x/opencode'), { OPENCODE_CONFIG_DIR: '/x/opencode' })
+test('entornoDe pasa un .json en OPENCODE_CONFIG y una carpeta en OPENCODE_CONFIG_DIR, y quita CLAUDE_CODE_SESSION_ID', () => {
+  assert.deepEqual(entornoDe('/x/opencode.lectura.json'), { OPENCODE_CONFIG: '/x/opencode.lectura.json', CLAUDE_CODE_SESSION_ID: undefined })
+  assert.deepEqual(entornoDe('/x/opencode'), { OPENCODE_CONFIG_DIR: '/x/opencode', CLAUDE_CODE_SESSION_ID: undefined })
+  const env = { ...process.env, CLAUDE_CODE_SESSION_ID: 'sesion-e', ...entornoDe('/x/opencode') }
+  const r = spawnSync(process.execPath, ['-e', 'console.log(process.env.CLAUDE_CODE_SESSION_ID ?? "sin", process.env.OPENCODE_CONFIG_DIR)'], { env, encoding: 'utf8' })
+  assert.equal(r.stdout.trim(), 'sin /x/opencode')
 })
 
-test('opencode/ define el agente impl y sus subagentes en MODELO, con los permisos de opencode.json y el comando /impl', () => {
+test('opencode/ define el agente impl en hy4-flash y sus subagentes en MODELO, con los permisos de opencode.json y el comando /impl', () => {
   const dir = new URL('../opencode/', import.meta.url)
   const config = JSON.parse(fs.readFileSync(new URL('opencode.json', dir), 'utf8'))
   assert.deepEqual(config.permission, JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission)
   const [proveedor, modelo] = MODELO.split('/')
   const esfuerzos = config.providers[proveedor].models[modelo].capabilities.reasoning.effort
-  const variantes = { impl: 'max', 'qcc-explorador': 'low', 'qcc-asesor': 'low', 'qcc-revisor': 'high' }
+  // impl va sin variante.
+  const variantes = { impl: undefined, 'qcc-explorador': 'low', 'qcc-asesor': 'low', 'qcc-revisor': 'high' }
   assert.deepEqual(Object.keys(config.agent).sort(), Object.keys(variantes).sort())
   for (const [nombre, variante] of Object.entries(variantes)) {
     const a = config.agent[nombre]
-    assert.equal(a.model, MODELO, nombre)
+    assert.equal(a.model, nombre === 'impl' ? 'opencode-go/hy4-flash' : MODELO, nombre)
     assert.equal(a.variant, variante, nombre)
-    assert.ok(esfuerzos.includes(variante), nombre)
+    if (variante) assert.ok(esfuerzos.includes(variante), nombre)
     assert.equal(a.mode, nombre === 'impl' ? 'primary' : 'subagent', nombre)
     const archivo = a.prompt.match(/^\{file:(.+)\}$/)?.[1]
     assert.ok(archivo && fs.existsSync(new URL(archivo, dir)), nombre)

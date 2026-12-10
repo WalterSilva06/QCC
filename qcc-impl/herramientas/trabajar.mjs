@@ -135,13 +135,13 @@ const rutasDe = (input) => [
 
 /**
  * Lo que dejó una corrida de `opencode run --format json` (JSONL, con CRLF en Windows): `sesion`, el último `texto`,
- * los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
+ * el último texto con una línea `Resultado:` (`cierre`, o `''`), los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
  * de cada `step_finish`. Los `toolCalls` de `execute` cuentan como herramientas sueltas. Lo editado fuera de la raíz
  * del repo (un temporal) no cuenta en `editados` ni en `fuera`: no es parte del cambio. `esProhibido` decide qué
  * comando va a `prohibidos`.
  */
 export function analizar(salida, archivos = [], cwd = process.cwd(), esProhibido = prohibido) {
-  const r = { sesion: '', texto: '', editados: [], fuera: [], prohibidos: [], pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
+  const r = { sesion: '', texto: '', cierre: '', editados: [], fuera: [], prohibidos: [], pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const propios = new Set(archivos.map((a) => clave(a, cwd)))
   const vistos = new Set()
   const revisar = (uso) => {
@@ -166,8 +166,10 @@ export function analizar(salida, archivos = [], cwd = process.cwd(), esProhibido
     }
     r.sesion ||= e.sessionID ?? ''
     const p = e.part ?? {}
-    if (e.type === 'text' && p.text) r.texto = p.text
-    else if (e.type === 'tool_use') for (const uso of [p, ...(p.state?.metadata?.toolCalls ?? [])]) revisar(uso)
+    if (e.type === 'text' && p.text) {
+      r.texto = p.text
+      if (/^Resultado:/m.test(p.text)) r.cierre = p.text
+    } else if (e.type === 'tool_use') for (const uso of [p, ...(p.state?.metadata?.toolCalls ?? [])]) revisar(uso)
     else if (e.type === 'step_finish') {
       const t = p.tokens ?? {}
       r.pedidos++
@@ -276,8 +278,12 @@ function correr(cmd, ms, env = {}) {
   })
 }
 
-/** La variable de entorno de la config de opencode: un `.json` va en `OPENCODE_CONFIG`; una carpeta, en `OPENCODE_CONFIG_DIR`. */
-export const entornoDe = (config) => (config.endsWith('.json') ? { OPENCODE_CONFIG: config } : { OPENCODE_CONFIG_DIR: config })
+/**
+ * Lo que se suma al entorno de opencode: la config (un `.json` va en `OPENCODE_CONFIG`; una carpeta, en
+ * `OPENCODE_CONFIG_DIR`) y `CLAUDE_CODE_SESSION_ID` en `undefined`, que `spawn` omite: así un `corrida.mjs --inicio` o
+ * `--fin` que corra el modelo no toca los archivos de estado de la corrida de la sesión.
+ */
+export const entornoDe = (config) => ({ ...(config.endsWith('.json') ? { OPENCODE_CONFIG: config } : { OPENCODE_CONFIG_DIR: config }), CLAUDE_CODE_SESSION_ID: undefined })
 
 /**
  * Corre `opencode` con `args` y junta su salida, con la última línea de su stderr como `error`. Va por la shell porque
@@ -511,8 +517,8 @@ function sinHerramienta(base, editados, cwd) {
  * no llega) más lo que /impl-n:n recibe al empezar: `DIFF` (desde el árbol actual), `VERIFICAR`, `REGLAS` y `MEMORIA`.
  * Después lee con `exportarSesion` (`opencode session export`) sus subagentes y lo que gastaron. Su estado (con
  * `agentes`, `pedidos`, `tokens` y `costo` de `impl` y sus subagentes, `roles` y `veredictos`, o `subagentes: 's/d'`)
- * queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en `roles.opencode`. Devuelve su última respuesta
- * (el bloque de cierre) como un rol: con `TOKENS` de todos y, si los hubo, lo que `EDITÓ`, los `COMANDOS PROHIBIDOS`
+ * queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en `roles.opencode`. Devuelve su último texto con
+ * `Resultado:` (el bloque de cierre; sin él, su última respuesta) como un rol: con `TOKENS` de todos y, si los hubo, lo que `EDITÓ`, los `COMANDOS PROHIBIDOS`
  * (solo git que escribe y `.env*`) y lo que `EDITÓ SIN HERRAMIENTA`.
  */
 export async function impl(ejecutar = opencode, pedido, exportarSesion = exportar) {
@@ -547,7 +553,8 @@ export async function impl(ejecutar = opencode, pedido, exportarSesion = exporta
   const extra = hijas.subagentes ? { subagentes: hijas.subagentes } : { roles: hijas.roles, veredictos: hijas.veredictos }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({ frente: 'impl', sesion: r.sesion, archivos: r.editados, correcciones: 0, ...total, ...extra }))
   const escritos = sinHerramienta(base, r.editados, cwd)
-  return [reporteRol({ ...r, ...total }, motivo), ...(escritos.length ? [`EDITÓ SIN HERRAMIENTA:${lista(escritos)}`] : [])].join('\n')
+  // Un subagente que vuelve después del cierre abre otra respuesta: el bloque es el último `Resultado:`.
+  return [reporteRol({ ...r, ...total, texto: r.cierre || r.texto }, motivo), ...(escritos.length ? [`EDITÓ SIN HERRAMIENTA:${lista(escritos)}`] : [])].join('\n')
 }
 
 /**
