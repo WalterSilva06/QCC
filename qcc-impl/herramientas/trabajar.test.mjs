@@ -482,7 +482,7 @@ test('fallasDe saca la sección del cierre hasta otra etiqueta, una línea en bl
   assert.equal(fallasDe('```\nResultado: COMPLETO\nFallas del flujo: falta x\n- falta y\n```\nListo.'), 'falta x\n- falta y')
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\n- falta x\n\nOtro texto'), '- falta x')
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo: falta x\nQueda para ti: nada'), 'falta x')
-  // hy4-flash suele repetir la etiqueta por ítem.
+  // El modelo de impl puede repetir la etiqueta por ítem.
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo: grep no está: usé rg\nFallas del flujo: corrí corrida.mjs --inicio'), 'grep no está: usé rg\ncorrí corrida.mjs --inicio')
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\nFallas del flujo: falta x\n- falta y\n\nFallas del flujo: falta z\nQueda para ti: nada'), 'falta x\n- falta y\nfalta z')
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\nQueda para ti: nada'), '')
@@ -639,7 +639,7 @@ test('entornoDe pasa un .json en OPENCODE_CONFIG y una carpeta en OPENCODE_CONFI
   assert.equal(r.stdout.trim(), 'sin /x/opencode')
 })
 
-test('opencode/ define el agente impl en hy4-flash y sus subagentes en MODELO, con los permisos de opencode.json y el comando /impl', () => {
+test('opencode/ define el agente impl en glm-5.3-flash y sus subagentes en MODELO, con los permisos de opencode.json y el comando /impl', () => {
   const dir = new URL('../opencode/', import.meta.url)
   const config = JSON.parse(fs.readFileSync(new URL('opencode.json', dir), 'utf8'))
   assert.deepEqual(config.permission, JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission)
@@ -650,7 +650,7 @@ test('opencode/ define el agente impl en hy4-flash y sus subagentes en MODELO, c
   assert.deepEqual(Object.keys(config.agent).sort(), Object.keys(variantes).sort())
   for (const [nombre, variante] of Object.entries(variantes)) {
     const a = config.agent[nombre]
-    assert.equal(a.model, nombre === 'impl' ? 'opencode-go/hy4-flash' : MODELO, nombre)
+    assert.equal(a.model, nombre === 'impl' ? 'opencode-go/glm-5.3-flash' : MODELO, nombre)
     assert.equal(a.variant, variante, nombre)
     if (variante) assert.ok(esfuerzos.includes(variante), nombre)
     assert.equal(a.mode, nombre === 'impl' ? 'primary' : 'subagent', nombre)

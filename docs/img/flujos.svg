@@ -90,7 +90,7 @@
   <line x1="266" y1="416" x2="277" y2="416" class="linea" marker-end="url(#flecha)"/>
   <rect x="280" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
   <text x="336" y="412" text-anchor="middle" class="b">Implementa</text>
-  <text x="336" y="430" text-anchor="middle" class="dim chico">hy4-flash</text>
+  <text x="336" y="430" text-anchor="middle" class="dim chico">glm-5.3-flash</text>
   <line x1="394" y1="416" x2="405" y2="416" class="linea" marker-end="url(#flecha)"/>
   <rect x="408" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
   <text x="464" y="412" text-anchor="middle" class="b">Verificación</text>

@@ -53,7 +53,7 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 |---|---|
 | `/impl-n:n [-p] <qué cambiar>` | El flujo principal y el recomendado, sin plan ni aprobación: explora con Haiku, un asesor Opus revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verifica y cierra un revisor Opus independiente (high, o xhigh si la sesión va en high o xhigh y max si va en max). |
 | `/impl-o:o [-p] <qué cambiar>` | Experimental. Gasta menos de Claude: la sesión, en Sonnet high, no explora ni edita; `deepseek-v4.1-flash` explora e implementa en opencode, en frentes sin archivos en común. De Claude quedan además el asesor, el revisor y un trabajador Opus para el frente que flash no saca. |
-| `/impl-d:d [-p] <qué cambiar>` | Experimental. El flujo entero en opencode: el agente `impl`, en `hy4-flash`, implementa y verifica, y sus subagentes, en `deepseek-v4.1-flash`, exploran, asesoran y revisan. La sesión, en Haiku low, solo lo lanza y muestra su cierre y el diff. También corre desde opencode, con `/impl`: ver [FLUJOS.md](FLUJOS.md#impl). |
+| `/impl-d:d [-p] <qué cambiar>` | Experimental. El flujo entero en opencode: el agente `impl`, en `glm-5.3-flash`, implementa y verifica, y sus subagentes, en `deepseek-v4.1-flash`, exploran, asesoran y revisan. La sesión, en Haiku low, solo lo lanza y muestra su cierre y el diff. También corre desde opencode, con `/impl`: ver [FLUJOS.md](FLUJOS.md#impl). |
 | `/commit [--solo \| --rama] [por qué]` | Separa los cambios sin commit en grupos lógicos, hace un commit en español por grupo y los sube con push, sin preguntar. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
 
 Los tres modos de `/impl` comparten:

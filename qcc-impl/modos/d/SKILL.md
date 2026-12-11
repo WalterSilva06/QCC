@@ -1,6 +1,6 @@
 ---
 name: d
-description: "Flujo /impl-d:d (experimental), el flujo /impl entero en opencode, en hy4-flash con subagentes en deepseek-v4.1-flash, y sin Claude: la sesión, Haiku low, no explora, no edita ni revisa: lanza el agente impl de opencode (trabajar.mjs --impl), que explora, recibe al asesor, implementa, verifica y cierra con el revisor, estos tres en deepseek-v4.1-flash; la sesión muestra su cierre, el diff y el % de los límites, y anota la corrida en registros/impl.jsonl. Manda el código del repo a OpenCode Go. Solo cuando el usuario escribe /impl-d:d; nunca por iniciativa propia."
+description: "Flujo /impl-d:d (experimental), el flujo /impl entero en opencode, en glm-5.3-flash con subagentes en deepseek-v4.1-flash, y sin Claude: la sesión, Haiku low, no explora, no edita ni revisa: lanza el agente impl de opencode (trabajar.mjs --impl), que explora, recibe al asesor, implementa, verifica y cierra con el revisor, estos tres en deepseek-v4.1-flash; la sesión muestra su cierre, el diff y el % de los límites, y anota la corrida en registros/impl.jsonl. Manda el código del repo a OpenCode Go. Solo cuando el usuario escribe /impl-d:d; nunca por iniciativa propia."
 argument-hint: "[-p] <qué cambiar>"
 model: haiku
 effort: low
@@ -11,7 +11,7 @@ allowed-tools:
 
 # /impl-d:d
 
-No exploras, no lees el repo, no editas ni revisas: el flujo /impl entero corre en opencode, en el agente `impl` de `${CLAUDE_PLUGIN_ROOT}/opencode/`, en hy4-flash con sus subagentes en deepseek-v4.1-flash, y no pregunta nada. Tú lo lanzas, esperas su fin y cierras. Todo lo que escribes va en español.
+No exploras, no lees el repo, no editas ni revisas: el flujo /impl entero corre en opencode, en el agente `impl` de `${CLAUDE_PLUGIN_ROOT}/opencode/`, en glm-5.3-flash con sus subagentes en deepseek-v4.1-flash, y no pregunta nada. Tú lo lanzas, esperas su fin y cierras. Todo lo que escribes va en español.
 
 ## 0. Preflight
 

@@ -45,8 +45,8 @@
   "agent": {
     "impl": {
       "mode": "primary",
-      "description": "Flujo /impl entero en hy4-flash: explora, implementa, verifica y revisa sin preguntar",
-      "model": "opencode-go/hy4-flash",
+      "description": "Flujo /impl entero en glm-5.3-flash: explora, implementa, verifica y revisa sin preguntar",
+      "model": "opencode-go/glm-5.3-flash",
       "prompt": "{file:./impl.md}"
     },
     "qcc-explorador": {
