@@ -10,8 +10,10 @@
 //   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %`, anota la corrida
 //                                                                   en `registros/impl.jsonl` y borra la lectura inicial
 //
-// Límites: una lectura sin snapshot, rota o de más de 10 minutos es «sin dato» (`s/d`, nunca ceros) y un reinicio
-// de la ventana en medio da la cota mínima, el % de la lectura final (`≥+`).
+// Límites: una lectura sin snapshot o rota es «sin dato» (`s/d`, nunca ceros); una de más de 10 minutos sale `s/d` al
+// empezar, pero guarda su % y el gasto sale aproximado (`≈+`). Un reinicio de la ventana dentro de la corrida da la cota
+// mínima, el % de la lectura final (`≥+`). Con un snapshot final anterior al inicio de la corrida que es viejo o cuyo
+// reinicio pasó al cerrar, o con un reinicio anterior a la corrida, el gasto es `s/d`.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -46,8 +48,9 @@ export const prefijoOpencode = () => path.join(dirInicio(), `${sesionId()}.openc
 const carpetaProyecto = (cwd) => path.join(configDe(), 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
 
 /**
- * Lectura del snapshot: `{ t, edad, five_hour?: { pct, resetsAt }, seven_day?: … }`, con `edad` los segundos del snapshot;
- * sin snapshot, roto o con más de `LIMITES_MAX_SEG`, `{ t, sinDato: <motivo> }` (con `edad` si es viejo).
+ * Lectura del snapshot: `{ t, edad, five_hour?: { pct, resetsAt }, seven_day?: … }`, con `edad` los segundos del snapshot
+ * (con sus milésimas: la hora del snapshot es `t` menos `edad`); sin snapshot, roto o con más de `LIMITES_MAX_SEG`,
+ * `{ t, sinDato: <motivo> }`. Un snapshot viejo lleva además `edad` y su %, que `resumen` usa marcándolo con `≈`.
  */
 export function leer(archivo = rutaLimites(), ahora = Date.now()) {
   const t = new Date(ahora).toISOString()
@@ -57,26 +60,37 @@ export function leer(archivo = rutaLimites(), ahora = Date.now()) {
   } catch {
     return { t, sinDato: 'sin snapshot del panel' }
   }
-  const edad = Math.round((ahora - Date.parse(s?.t)) / 1000)
+  const edad = (ahora - Date.parse(s?.t)) / 1000
   if (!Number.isFinite(edad)) return { t, sinDato: 'snapshot roto' }
-  if (edad > LIMITES_MAX_SEG) return { t, edad, sinDato: 'snapshot viejo' }
-  const lectura = { t, edad }
+  const lectura = edad > LIMITES_MAX_SEG ? { t, edad, sinDato: 'snapshot viejo' } : { t, edad }
   for (const [, k] of VENTANAS) if (Number.isFinite(s[k]?.pct)) lectura[k] = { pct: s[k].pct, resetsAt: s[k].resetsAt }
   return lectura
 }
 
-/** «5h +7 % · sem +1,5 %» entre dos lecturas: `≥+<% final>` si la ventana se reinició en medio, `s/d` si falta alguna. */
+/**
+ * «5h +7 % · sem +1,5 %» entre dos lecturas: `≈+` si alguna es de un snapshot viejo; si la ventana se reinició en medio,
+ * `≥+<% final>`, la cota mínima, cuando el reinicio cae dentro de la corrida y antes del snapshot final (sin `resetsAt`,
+ * cuando el % inicial es fresco). `s/d` si falta el % de alguna, si el snapshot final no es posterior al inicio de la
+ * corrida y es viejo o su reinicio pasó al cerrar (no la midió) o si el reinicio no cumple lo anterior (el % final puede
+ * ser de antes de la corrida).
+ */
 export function resumen(inicio, fin) {
+  const t0 = Date.parse(inicio?.t)
+  const tf = Date.parse(fin?.t)
+  const tb = tf - (fin?.edad ?? 0) * 1000
   return VENTANAS.map(([nombre, k]) => {
     const a = inicio?.[k]
     const b = fin?.[k]
-    if (!a || !b) return `${nombre} s/d`
-    const ra = Date.parse(a.resetsAt)
+    const ra = Date.parse(a?.resetsAt)
+    // Un snapshot final fresco anterior a la corrida la mide igual (el panel no lo reescribe hasta que una ventana sube un
+    // punto), salvo que el reinicio haya pasado al cerrar: su % es de antes del reinicio.
+    if (!a || !b || (!(tb > t0) && (fin.sinDato || tf >= ra))) return `${nombre} s/d`
     const rb = Date.parse(b.resetsAt)
-    // Se reinició si bajó el %, si la lectura final es posterior al reinicio previsto o si cambió la hora de reinicio.
-    const reinicio = b.pct < a.pct || (Number.isFinite(ra) && Date.parse(fin.t) >= ra) || (Number.isFinite(ra) && Number.isFinite(rb) && Math.abs(ra - rb) > 60_000)
-    const gasto = reinicio ? b.pct : Math.round((b.pct - a.pct) * 10) / 10
-    return `${nombre} ${reinicio ? '≥' : ''}+${String(gasto).replace('.', ',')} %`
+    // Se reinició si bajó el %, si el snapshot final es posterior al reinicio previsto o si cambió la hora de reinicio.
+    const reinicio = b.pct < a.pct || tb >= ra || Math.abs(ra - rb) > 60_000
+    if (!reinicio) return `${nombre} ${inicio.sinDato || fin.sinDato ? '≈' : ''}+${String(Math.round((b.pct - a.pct) * 10) / 10).replace('.', ',')} %`
+    const dentro = Number.isFinite(ra) ? ra >= t0 && tb >= ra : !inicio.sinDato
+    return dentro ? `${nombre} ≥+${String(b.pct).replace('.', ',')} %` : `${nombre} s/d`
   }).join(' · ')
 }
 
@@ -280,9 +294,10 @@ function tokensDe(eventos, desde, hasta) {
 /**
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
- * en orden y el `pedido` (los argumentos del último `/impl-n:n`, `/impl-o:o` o `/impl-d:d`, escrito o lanzado con Skill, hasta
- * un minuto después de `desde`) y su `modo` (`normal`, `opencode` con `/impl-o:o`, `solo-opencode` con `/impl-d:d`, `s/d`
- * sin comando).
+ * en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
+ * sin ella cuenta solo), el `pedido` (los argumentos del último `/impl-n:n`, `/impl-o:o` o `/impl-d:d`, escrito o lanzado
+ * con Skill, hasta un minuto después de `desde`) y su `modo` (`normal`, `opencode` con `/impl-o:o`, `solo-opencode` con
+ * `/impl-d:d`, `s/d` sin comando).
  */
 export function consumoDe(sesion, desde, hasta) {
   const principal = leerJsonl(sesion)
@@ -303,13 +318,20 @@ export function consumoDe(sesion, desde, hasta) {
     }
   } catch {}
   agentes.sort((a, b) => (a.t0 < b.t0 ? -1 : 1))
-  for (const { tipo, eventos } of agentes) {
+  const frentes = new Set()
+  for (const [i, { tipo, eventos }] of agentes.entries()) {
     const rol = /explorador/.test(tipo) ? 'explorador' : /revisor/.test(tipo) ? 'revisor' : /asesor/.test(tipo) ? 'asesor' : /trabajador/.test(tipo) ? 'trabajador' : 'otros'
     const t = tokensDe(eventos, desde, hasta)
     const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
     acc.agentes++
     acc.pedidos += t.pedidos
     for (const k of Object.keys(acc.tokens)) acc.tokens[k] += t.tokens[k]
+    if (rol === 'trabajador') {
+      // Cada corrección de un frente escalado es otro trabajador con el mismo `FRENTE:`.
+      const c = eventos.find((e) => e.type === 'user')?.message?.content
+      const texto = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : ''
+      frentes.add(texto.match(/^FRENTE:\s*(\w+)/m)?.[1] ?? `sin-frente-${i}`)
+    }
     if (rol === 'revisor') {
       const textos = eventos.filter((e) => e.type === 'assistant').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])).filter((b) => b.type === 'text')
       veredictos.push((textos.at(-1)?.text.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto'))
@@ -318,7 +340,7 @@ export function consumoDe(sesion, desde, hasta) {
   const comando = comandoDe(principal, desde)
   const pedido = comando?.args.trim() ?? ''
   const modo = comando ? (MODOS[comando.skill] ?? 'normal') : 's/d'
-  return { roles, veredictos, pedido, modo }
+  return { roles, veredictos, escalados: frentes.size, pedido, modo }
 }
 
 /** La versión de los plugins `impl-*`: la de su entrada en el marketplace del repo. */
@@ -374,8 +396,9 @@ function inicio() {
 
 /**
  * Lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
- * estado (`/impl-n:n`). Con los subagentes de `/impl-d:d`, además `roles` (por rol, agentes, pedidos y tokens) y
- * `veredictos`, o `subagentes: 's/d'` si no se pudieron leer. Borra sus archivos.
+ * estado (`/impl-n:n`). Además `roles` (por rol, agentes, pedidos, tokens y costo): en `/impl-o:o`, por el `rol` de cada estado
+ * (`frente` o `explorador`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o `subagentes: 's/d'` si no se
+ * pudieron leer. Borra sus archivos.
  */
 function opencodeDe() {
   const prefijo = path.basename(prefijoOpencode())
@@ -402,16 +425,20 @@ function opencodeDe() {
     r.pedidos += e.pedidos ?? 0
     for (const k of Object.keys(r.tokens)) r.tokens[k] += e.tokens?.[k] ?? 0
     r.costo += e.costo ?? 0
-    for (const [rol, x] of Object.entries(e.roles ?? {})) {
-      const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
+    const porRol = e.roles ?? (e.rol ? { [e.rol]: { agentes: 1, pedidos: e.pedidos, tokens: e.tokens, costo: e.costo } } : {})
+    for (const [rol, x] of Object.entries(porRol)) {
+      const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 })
       acc.agentes += x.agentes ?? 0
       acc.pedidos += x.pedidos ?? 0
       for (const k of Object.keys(acc.tokens)) acc.tokens[k] += x.tokens?.[k] ?? 0
+      acc.costo += x.costo ?? 0
     }
     veredictos.push(...(e.veredictos ?? []))
     if (e.subagentes === 's/d') r.subagentes = 's/d'
   }
-  r.costo = Math.round(r.costo * 1e6) / 1e6
+  const redondeo = (costo) => Math.round(costo * 1e6) / 1e6
+  r.costo = redondeo(r.costo)
+  for (const acc of Object.values(roles)) acc.costo = redondeo(acc.costo)
   if (Object.keys(roles).length) r.roles = roles
   if (veredictos.length) r.veredictos = veredictos
   return r
@@ -433,9 +460,9 @@ function fin(argv) {
   if (!ini) return
   try {
     const sesion = path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)
-    const { roles, veredictos, pedido, modo } = consumoDe(sesion, ini.t, lectura.t)
-    // En /impl-o:o los trabajadores Opus salen solo de la escalada.
-    if (opencode) roles.opencode = { ...opencode, escalados: roles.trabajador?.agentes ?? 0 }
+    const { roles, veredictos, escalados, pedido, modo } = consumoDe(sesion, ini.t, lectura.t)
+    // En /impl-o:o los trabajadores Opus salen solo de la escalada: cuenta los frentes distintos que escalaron.
+    if (opencode) roles.opencode = { ...opencode, escalados }
     const fila = {
       v: 1,
       t: lectura.t,

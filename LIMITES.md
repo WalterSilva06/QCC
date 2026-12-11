@@ -51,9 +51,11 @@ El dato no sale de la status line (la de la cuenta es un script propio fuera del
 1. **`corrida.mjs --inicio`** (al cargar la skill): lee el snapshot, imprime `LÍMITES: 5h 62 % · sem 30 %` (con `MARGEN BAJO` desde 85 % de 5 h) y guarda la lectura inicial en el temporal del sistema (`qcc-impl/<sesión>.json`).
 2. **`corrida.mjs --fin`** (en el cierre): toma la lectura final, imprime `LÍMITES: 5h +7 % · sem +1 %` (lo que subió cada ventana) y lo anota en la fila. Sin lectura inicial (otra sesión, o borrada), imprime el resumen con `(sin lectura inicial)` y no anota fila.
 
-Una lectura es **«sin dato»** si no hay snapshot, si está roto o si tiene más de 10 minutos (el panel no corrió, o la sesión no tuvo respuesta todavía): al empezar sale `LÍMITES: s/d (<motivo>)`. Nunca se rellena con ceros: una ventana que falta en alguna de las dos lecturas sale `s/d` solo en esa ventana.
+Una lectura es **«sin dato»** si no hay snapshot, si está roto o si tiene más de 10 minutos (el panel no corrió, o la sesión no tuvo respuesta todavía): al empezar sale `LÍMITES: s/d (<motivo>)`. Nunca se rellena con ceros: una ventana que falta en alguna de las dos lecturas sale `s/d` solo en esa ventana. Del snapshot viejo se guarda igual su %: si una de las dos lecturas lo es, el gasto sale con `≈+` (aproximado, porque ese snapshot puede no reflejar lo último), salvo que la ventana se haya reiniciado.
 
-**Reinicio de ventana:** la resta no vale para una ventana si el % bajó, si la lectura final es posterior al `resetsAt` de la inicial o si el `resetsAt` cambió más de un minuto. En ese caso no se inventa un número negativo: sale la cota mínima, el % de la lectura final (tras el reinicio se gastó al menos eso), con `≥+`.
+**Hora del snapshot:** la de cada lectura es su `t` menos su `edad`. Si el snapshot final no es posterior al inicio de la corrida y es viejo (p. ej., el mismo snapshot viejo en las dos lecturas), la corrida no se midió y las dos ventanas salen `s/d`. Si es fresco, vale: el panel no lo reescribió porque ninguna ventana subió un punto entero, y el gasto sale `+0 %`; salvo en la ventana cuyo `resetsAt` pasó al cerrar, que sale `s/d` (su % es de antes del reinicio).
+
+**Reinicio de ventana:** la resta no vale para una ventana si el % bajó, si el snapshot final es posterior al `resetsAt` de la inicial o si el `resetsAt` cambió más de un minuto. En ese caso no se inventa un número negativo: si el reinicio cae dentro de la corrida y antes del snapshot final, sale la cota mínima, el % de la lectura final (tras el reinicio se gastó al menos eso), con `≥+`; si cayó antes de empezar, ese % puede ser gasto anterior a la corrida y sale `s/d`. Sin `resetsAt`, la cota mínima vale solo con la lectura inicial fresca.
 
 Límites conocidos: cada lectura es el último snapshot, que puede no reflejar todavía hasta casi un punto ya gastado, y el mensaje final del cierre no entra. El % llega con a lo sumo un decimal (a veces entero): una corrida chica puede salir `+0 %` o `+1 %`.
 
@@ -65,7 +67,7 @@ Límites conocidos: cada lectura es el último snapshot, que puede no reflejar t
 
 ### La fila de `impl.jsonl`
 
-`limites` es el mismo texto que imprime `--fin` (`"5h +7 % · sem ≥+1 %"`, con `s/d` en la ventana sin dato), y `edad: { inicio, fin }`, los segundos del snapshot en cada lectura, para ver de dónde sale un `s/d` (falta la de una lectura sin snapshot o rota). El resto de la fila está en [FLUJOS.md](FLUJOS.md#impl).
+`limites` es el mismo texto que imprime `--fin` (`"5h +7 % · sem ≥+1 %"`, con `≈+` si una lectura es de un snapshot viejo y `s/d` en la ventana sin dato o sin medir), y `edad: { inicio, fin }`, los segundos (con milésimas) del snapshot en cada lectura, para ver de dónde sale un `s/d` (falta la de una lectura sin snapshot o rota). El resto de la fila está en [FLUJOS.md](FLUJOS.md#impl).
 
 ## 4. Cómo medir qué rol consume más límite en tu cuenta
 

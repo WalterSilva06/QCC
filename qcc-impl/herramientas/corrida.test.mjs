@@ -43,11 +43,69 @@ test('resumen resta las lecturas y redondea a 0,1', () => {
 test('resumen da la cota mínima tras un reinicio y s/d sin dato', () => {
   const inicio = lectura('2026-11-14T04:50:00Z', 90, 10)
   assert.equal(resumen(inicio, lectura('2026-11-14T05:10:00Z', 3, 12, '2026-11-14T10:00:00.000Z')), '5h ≥+3 % · sem +2 %')
-  assert.equal(resumen({ t: inicio.t, sinDato: 'snapshot viejo' }, inicio), '5h s/d · sem s/d')
+  assert.equal(resumen({ t: inicio.t, sinDato: 'sin snapshot del panel' }, inicio), '5h s/d · sem s/d')
   assert.equal(resumen(undefined, inicio), '5h s/d · sem s/d')
 })
 
-test('leer marca sin dato al snapshot ausente, roto o viejo', () => {
+test('resumen marca con ≈ el gasto que parte o termina en un snapshot viejo de la misma ventana', () => {
+  const viejo = { ...lectura('2026-11-14T01:00:00Z', 40.5, 10), edad: 900, sinDato: 'snapshot viejo' }
+  assert.equal(resumen(viejo, lectura('2026-11-14T01:30:00Z', 43, 10)), '5h ≈+2,5 % · sem ≈+0 %')
+  assert.equal(resumen(lectura('2026-11-14T01:00:00Z', 40, 10), { ...lectura('2026-11-14T01:30:00Z', 41, 12), sinDato: 'snapshot viejo' }), '5h ≈+1 % · sem ≈+2 %')
+  assert.equal(resumen(viejo, lectura('2026-11-14T05:10:00Z', 3, 11, '2026-11-14T10:00:00.000Z')), '5h ≥+3 % · sem ≈+1 %')
+})
+
+/** El snapshot de `base` leído de nuevo a la hora `t`: su edad crece con el tiempo. */
+const releida = (base, t) => ({ ...base, t, edad: base.edad + (Date.parse(t) - Date.parse(base.t)) / 1000, sinDato: 'snapshot viejo' })
+
+test('resumen da s/d si el snapshot final es viejo y no es posterior al inicio de la corrida', () => {
+  const viejo = { ...lectura('2026-11-14T01:00:00Z', 40, 10), edad: 900, sinDato: 'snapshot viejo' }
+  assert.equal(resumen(viejo, releida(viejo, '2026-11-14T01:30:00Z')), '5h s/d · sem s/d')
+  const fresco = { ...lectura('2026-11-14T01:00:00Z', 40, 10), edad: 60 }
+  assert.equal(resumen(fresco, { ...lectura('2026-11-14T01:30:00Z', 41, 10), edad: 1800, sinDato: 'snapshot viejo' }), '5h s/d · sem s/d')
+})
+
+test('resumen da +0 % con el mismo snapshot fresco en las dos lecturas', () => {
+  // El panel no reescribió el snapshot: ninguna ventana subió un punto entero.
+  const fresco = { ...lectura('2026-11-14T01:00:00Z', 40, 10), edad: 120 }
+  const { sinDato, ...releidoFresco } = releida(fresco, '2026-11-14T01:00:02Z')
+  assert.equal(resumen(fresco, releidoFresco), '5h +0 % · sem +0 %')
+})
+
+test('resumen da s/d con el mismo snapshot fresco y un reinicio dentro de la corrida', () => {
+  // Snapshot de las 04:57 al 40 %, reinicio de 5 h a las 05:00, corrida de 04:59 a 05:01: el % es de antes del reinicio.
+  const fresco = { ...lectura('2026-11-14T04:59:00Z', 40, 10), edad: 120 }
+  const { sinDato, ...releidoFresco } = releida(fresco, '2026-11-14T05:01:00Z')
+  assert.equal(resumen(fresco, releidoFresco), '5h s/d · sem +0 %')
+})
+
+test('resumen da s/d con el mismo snapshot viejo al 90 % y su reinicio ya pasado al cerrar', () => {
+  const viejo = { ...lectura('2026-11-14T04:50:00Z', 90, 10), edad: 900, sinDato: 'snapshot viejo' }
+  assert.equal(resumen(viejo, releida(viejo, '2026-11-14T05:20:00Z')), '5h s/d · sem s/d')
+})
+
+test('resumen da s/d si la ventana se reinició antes de empezar la corrida', () => {
+  // Snapshot de las 03:00 al 80 %, reinicio a las 05:00, corrida de 06:00 a 06:30.
+  const viejo = { ...lectura('2026-11-14T06:00:00Z', 80, 10), edad: 3 * 3600, sinDato: 'snapshot viejo' }
+  assert.equal(resumen(viejo, lectura('2026-11-14T06:30:00Z', 30, 12, '2026-11-14T10:00:00.000Z')), '5h s/d · sem ≈+2 %')
+})
+
+test('resumen con un snapshot final viejo pero posterior al inicio de la corrida', () => {
+  const inicio = { ...lectura('2026-11-14T04:30:00Z', 80, 10), edad: 30 }
+  // Posterior también al reinicio, que cae dentro de la corrida: cota mínima.
+  assert.equal(resumen(inicio, { ...lectura('2026-11-14T05:40:00Z', 3, 12, '2026-11-14T10:00:00.000Z'), edad: 900, sinDato: 'snapshot viejo' }), '5h ≥+3 % · sem ≈+2 %')
+  // Anterior al reinicio, aunque la lectura final sea posterior: el gasto hasta el snapshot, aproximado.
+  assert.equal(resumen(inicio, { ...lectura('2026-11-14T05:20:00Z', 85, 12), edad: 1800, sinDato: 'snapshot viejo' }), '5h ≈+5 % · sem ≈+2 %')
+})
+
+test('resumen sin resetsAt: cota mínima solo si el % inicial es fresco', () => {
+  const sinReinicio = (t, pct, extra) => ({ t, five_hour: { pct }, ...extra })
+  assert.equal(resumen(sinReinicio('2026-11-14T01:00:00Z', 40), sinReinicio('2026-11-14T01:30:00Z', 3)), '5h ≥+3 % · sem s/d')
+  const viejo = sinReinicio('2026-11-14T01:00:00Z', 40, { edad: 900, sinDato: 'snapshot viejo' })
+  assert.equal(resumen(viejo, sinReinicio('2026-11-14T01:30:00Z', 3)), '5h s/d · sem s/d')
+  assert.equal(resumen(viejo, sinReinicio('2026-11-14T01:30:00Z', 45)), '5h ≈+5 % · sem s/d')
+})
+
+test('leer marca sin dato al snapshot ausente, roto o viejo, y del viejo guarda el %', () => {
   const archivo = path.join(temporal('leer'), 'qcc-limites.json')
   const ahora = Date.parse('2026-11-14T01:00:00Z')
   assert.equal(leer(archivo, ahora).sinDato, 'sin snapshot del panel')
@@ -56,9 +114,15 @@ test('leer marca sin dato al snapshot ausente, roto o viejo', () => {
   fs.writeFileSync(archivo, JSON.stringify(lectura('2026-11-14T00:49:00Z', 40, 10)))
   assert.equal(leer(archivo, ahora).sinDato, 'snapshot viejo')
   assert.equal(leer(archivo, ahora).edad, 660)
+  assert.deepEqual(leer(archivo, ahora).five_hour, { pct: 40, resetsAt: RESET_5H })
+  assert.equal(lineaLimites(leer(archivo, ahora)), 'LÍMITES: s/d (snapshot viejo)')
+  fs.writeFileSync(archivo, '{"t":"no es fecha","five_hour":{"pct":40}}')
+  assert.equal(leer(archivo, ahora).five_hour, undefined)
   fs.writeFileSync(archivo, JSON.stringify(lectura('2026-11-14T00:55:00Z', 40, 10)))
   assert.deepEqual(leer(archivo, ahora).five_hour, { pct: 40, resetsAt: RESET_5H })
   assert.equal(leer(archivo, ahora).edad, 300)
+  fs.writeFileSync(archivo, JSON.stringify(lectura('2026-11-14T00:59:59.750Z', 40, 10)))
+  assert.equal(leer(archivo, ahora).edad, 0.25)
 })
 
 test('lineaLimites da el % actual y avisa el margen bajo desde 85 % de 5 h', () => {
@@ -315,7 +379,7 @@ test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo 
   fs.mkdirSync(tmp)
   const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-o', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
   const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
-  const estado = (frente, pedidos, tokens, costo) => fs.writeFileSync(path.join(tmp, `sesion-o.opencode-${frente}.json`), JSON.stringify({ frente, sesion: `ses_${frente}`, archivos: [], correcciones: 0, pedidos, tokens, costo }))
+  const estado = (frente, pedidos, tokens, costo, rol = 'frente') => fs.writeFileSync(path.join(tmp, `sesion-o.opencode-${frente}.json`), JSON.stringify({ frente, rol, sesion: `ses_${frente}`, archivos: [], correcciones: 0, pedidos, tokens, costo }))
   estado('9', 50, { entrada: 50, leidos: 50, escritos: 50, salida: 50 }, 1)
   correr('--inicio')
   assert.equal(fs.existsSync(path.join(tmp, 'sesion-o.opencode-9.json')), false)
@@ -324,16 +388,34 @@ test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo 
   fs.mkdirSync(sub, { recursive: true })
   fs.writeFileSync(path.join(proyecto, 'sesion-o.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: '<command-name>/impl-o:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
   fs.writeFileSync(path.join(sub, 'agent-t.meta.json'), JSON.stringify({ agentType: 'impl-o:qcc-trabajador' }))
-  fs.writeFileSync(path.join(sub, 'agent-t.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: 'PEDIDO: x\nFRENTE: 2 · b' } }))
+  // Tres trabajadores Opus: el frente 2 y su corrección (mismo FRENTE:) y el frente 3, con el texto en bloques.
+  const trabajador = (nombre, content) => {
+    fs.writeFileSync(path.join(sub, `${nombre}.meta.json`), JSON.stringify({ agentType: 'impl-o:qcc-trabajador' }))
+    fs.writeFileSync(path.join(sub, `${nombre}.jsonl`), JSON.stringify({ type: 'user', timestamp: t, message: { content } }))
+  }
+  trabajador('agent-t', 'PEDIDO: x\nFRENTE: 2 · b')
+  trabajador('agent-t2', 'PEDIDO EN: p.txt\nFRENTE: 2 · b\nANTERIOR: falta el caso vacío')
+  trabajador('agent-t3', [{ type: 'text', text: 'PEDIDO: x\nFRENTE: 3 · c' }])
   estado('1', 3, { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, 0.001)
-  estado('2', 2, { entrada: 1, leidos: 0, escritos: 0, salida: 3 }, 0.0005)
+  estado('explorador1', 2, { entrada: 1, leidos: 0, escritos: 0, salida: 3 }, 0.00050000004, 'explorador')
   fs.writeFileSync(path.join(tmp, 'sesion-o.opencode-1.md'), 'encargo')
   fs.writeFileSync(path.join(tmp, 'sesion-o.opencode-pedido.txt'), 'aplica plan.md')
   fs.writeFileSync(path.join(tmp, 'otra.opencode-1.json'), '{}')
   correr('--fin', '--resultado', 'COMPLETO')
   const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'impl.jsonl'), 'utf8'))
   assert.equal(fila.modo, 'opencode')
-  assert.deepEqual(fila.roles.opencode, { agentes: 2, pedidos: 5, tokens: { entrada: 11, leidos: 100, escritos: 5, salida: 10 }, costo: 0.0015, escalados: 1 })
+  assert.deepEqual(fila.roles.opencode, {
+    agentes: 2,
+    pedidos: 5,
+    tokens: { entrada: 11, leidos: 100, escritos: 5, salida: 10 },
+    costo: 0.0015,
+    roles: {
+      frente: { agentes: 1, pedidos: 3, tokens: { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, costo: 0.001 },
+      explorador: { agentes: 1, pedidos: 2, tokens: { entrada: 1, leidos: 0, escritos: 0, salida: 3 }, costo: 0.0005 },
+    },
+    escalados: 2,
+  })
+  assert.equal(fila.roles.trabajador.agentes, 3)
   assert.deepEqual(fs.readdirSync(tmp), ['otra.opencode-1.json'])
 })
 
@@ -350,8 +432,8 @@ test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y su
   const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
   const filas = () => fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   const roles = {
-    explorador: { agentes: 2, pedidos: 6, tokens: { entrada: 100, leidos: 1000, escritos: 0, salida: 15 } },
-    revisor: { agentes: 2, pedidos: 4, tokens: { entrada: 200, leidos: 2000, escritos: 0, salida: 40 } },
+    explorador: { agentes: 2, pedidos: 6, tokens: { entrada: 100, leidos: 1000, escritos: 0, salida: 15 }, costo: 0.0002 },
+    revisor: { agentes: 2, pedidos: 4, tokens: { entrada: 200, leidos: 2000, escritos: 0, salida: 40 }, costo: 0.0003 },
   }
   const estado = (extra) => fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.json'), JSON.stringify({ frente: 'impl', sesion: 'ses_abc', archivos: ['a.txt'], correcciones: 0, agentes: 5, pedidos: 11, tokens: { entrada: 310, leidos: 3100, escritos: 0, salida: 61 }, costo: 0, ...extra }))
   correr('--inicio')
