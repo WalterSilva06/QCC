@@ -31,7 +31,7 @@
       "version": "0.21.0",
       "license": "MIT",
       "author": { "name": "WalterSilva06" },
-      "description": "/impl-d:d, el flujo /impl entero en opencode, en hy4-flash con subagentes en deepseek-v4.1-flash, y sin Claude: la sesión, en Haiku, solo lanza el agente impl de opencode y cierra",
+      "description": "/impl-d:d (experimental), el flujo /impl entero en opencode, en hy4-flash con subagentes en deepseek-v4.1-flash, y sin Claude: la sesión, en Haiku, solo lanza el agente impl de opencode y cierra",
       "skills": ["./modos/d"]
     }
   ]
