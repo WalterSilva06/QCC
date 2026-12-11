@@ -4,7 +4,7 @@ import type { AgenteVisto, ArchivoTocado } from '../types'
 import { duracion, tokens } from './formato'
 import { familia, nombreEsfuerzo } from './semana'
 
-/** Cuántos agentes se guardan: al pasarse se caen primero los terminados más viejos. */
+/** Cuántos agentes se guardan: al pasarse se cae el terminado más viejo o, si ninguno terminó, el más viejo de todos. */
 export const TOPE_AGENTES = 40
 
 /** Cuántos archivos distintos se guardan: se cae el que se tocó hace más. */
