@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas `impl-*` del marketplace del repo. */
@@ -367,7 +367,27 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   assert.ok(fila.edad.inicio >= 0 && fila.edad.inicio < 60 && fila.edad.fin >= 0 && fila.edad.fin < 60, JSON.stringify(fila.edad))
   assert.deepEqual(fila.roles.sesion.tokens, { entrada: 1, leidos: 0, escritos: 0, salida: 9 })
   assert.equal(fila.roles.opencode, undefined)
+  assert.equal('fallas' in fila, false)
   assert.equal(correr('--fin'), 'LÍMITES: 5h s/d · sem s/d (sin lectura inicial)')
+  const ultima = () => JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n').at(-1))
+  // Por stdin: como argumento, Git Bash reescribe como ruta lo que empieza con `/` o trae `=/`.
+  const conFallas = (input, ...args) => spawnSync(process.execPath, [SCRIPT, '--fin', ...args, '--fallas'], { cwd: dir, env, encoding: 'utf8', input })
+  correr('--inicio')
+  conFallas('/commit no existe: usé $HOME "x"\n- ruta=/c/foo no está, \'corrí\' --arbol de más\n', '--resultado', 'DETENIDO')
+  assert.equal(ultima().resultado, 'DETENIDO')
+  assert.equal(ultima().fallas, '/commit no existe: usé $HOME "x" · ruta=/c/foo no está, \'corrí\' --arbol de más')
+  for (const vacia of ['ninguna\n', '']) {
+    correr('--inicio')
+    conFallas(vacia)
+    assert.equal(ultima().resultado, 's/d')
+    assert.equal('fallas' in ultima(), false)
+  }
+})
+
+test('fallasEnLinea une las líneas sin viñetas y da undefined si no hay fallas', () => {
+  assert.equal(fallasEnLinea('- falta x\r\n\r\n  * falta y -1\nfalta z'), 'falta x · falta y -1 · falta z')
+  assert.equal(fallasEnLinea('ninguna herramienta respondió'), 'ninguna herramienta respondió')
+  for (const vacia of [undefined, '', ' \n', 'ninguna', 'Ninguna.', '- ninguna', 'nada', 'ninguna\nninguna']) assert.equal(fallasEnLinea(vacia), undefined, String(vacia))
 })
 
 test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo borra', () => {
@@ -419,7 +439,7 @@ test('--fin suma en roles.opencode el estado de trabajar.mjs de la sesión y lo 
   assert.deepEqual(fs.readdirSync(tmp), ['otra.opencode-1.json'])
 })
 
-test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y sus veredictos en la fila', () => {
+test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y en la fila sus veredictos y las fallas del cierre', () => {
   const dir = repo()
   const carpeta = temporal('e2e-solo-opencode')
   const config = path.join(carpeta, 'config')
@@ -438,7 +458,7 @@ test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y su
   const estado = (extra) => fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.json'), JSON.stringify({ frente: 'impl', sesion: 'ses_abc', archivos: ['a.txt'], correcciones: 0, agentes: 5, pedidos: 11, tokens: { entrada: 310, leidos: 3100, escritos: 0, salida: 61 }, costo: 0, ...extra }))
   correr('--inicio')
   fs.writeFileSync(path.join(proyecto, 'sesion-d.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: '<command-name>/impl-d:d</command-name>\n<command-args>cambia a</command-args>' } }))
-  estado({ roles, veredictos: ['RECHAZADO', 'APROBADO'] })
+  estado({ roles, veredictos: ['RECHAZADO', 'APROBADO'], fallas: '- corrí `corrida.mjs --inicio`\n- grep no está: usé rg' })
   fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.salida'), 'Resultado: COMPLETO')
   fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.fin'), '0')
   correr('--fin', '--resultado', 'COMPLETO')
@@ -446,6 +466,7 @@ test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y su
   assert.equal(fila.modo, 'solo-opencode')
   assert.deepEqual(fila.roles.opencode, { agentes: 5, pedidos: 11, tokens: { entrada: 310, leidos: 3100, escritos: 0, salida: 61 }, costo: 0, roles, veredictos: ['RECHAZADO', 'APROBADO'], escalados: 0 })
   assert.deepEqual(fila.veredictos, ['RECHAZADO', 'APROBADO'])
+  assert.equal(fila.fallas, 'corrí `corrida.mjs --inicio` · grep no está: usé rg')
   assert.deepEqual(fs.readdirSync(tmp), [])
   correr('--inicio')
   estado({ agentes: 1, subagentes: 's/d' })
@@ -455,4 +476,5 @@ test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y su
   assert.equal(sinExport.roles.opencode.agentes, 1)
   assert.equal(sinExport.roles.opencode.roles, undefined)
   assert.deepEqual(sinExport.veredictos, [])
+  assert.equal('fallas' in sinExport, false)
 })

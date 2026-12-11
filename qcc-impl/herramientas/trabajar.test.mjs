@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, impl, subagentesDe, lanzar, esperar, entornoDe, MODELO, LOTE_MAX } from './trabajar.mjs'
+import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, impl, subagentesDe, fallasDe, lanzar, esperar, entornoDe, MODELO, LOTE_MAX } from './trabajar.mjs'
 import { arbolActual } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
@@ -27,6 +27,8 @@ const herramienta = (tool, input, extra = {}) => ({ type: 'tool_use', part: { to
 const texto = (text) => ({ type: 'text', part: { text } })
 const paso = (input, output, reasoning, read, write, cost) => ({ type: 'step_finish', part: { tokens: { input, output, reasoning, cache: { read, write } }, cost } })
 const BLOQUE = 'ESTADO: HECHO\nARCHIVOS:\nsrc/a.mjs — suma el caso vacío\nTESTS: node --test · VERDE\nFUERA: nada\nNOTAS: ninguna'
+/** La línea que lleva todo mensaje de un frente, también el de una corrección. */
+const TIEMPO = 'TIEMPO: esta corrida se corta a los 9 min. Haz primero el código y su test; la documentación, al final.'
 
 /**
  * El entorno de una corrida `sesion` de /impl-o:o con su lectura inicial y, con `args`, su comando en el transcript:
@@ -143,12 +145,12 @@ test('trabajar corre el frente, guarda su estado y --corregir sigue su sesión c
   assert.match(uno, /^ESTADO: HECHO\n/)
   assert.deepEqual(llamadas[0].args, ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#max`, '--file', path.join(tmp, 'sesion-t.opencode-1.md'), 'Sigue las instrucciones del archivo adjunto.'])
   assert.match(llamadas[0].mensaje, /^Eres un \*\*trabajador\*\*/)
-  assert.ok(llamadas[0].mensaje.endsWith(`\n\n${encargo}`))
+  assert.ok(llamadas[0].mensaje.endsWith(`\n\n${TIEMPO}\n\n${encargo}`))
   const anterior = 'ANTERIOR: falta el caso vacío\nARCHIVOS: src/b.mjs'
   const dos = await trabajar(['--frente', '1', '--corregir'], anterior, ejecutar(jsonl(herramienta('edit', { filePath: 'src/b.mjs' }), texto(BLOQUE), paso(1, 1, 0, 0, 0, 0))))
   assert.match(dos, /\nFUERA DE FRENTE: nada\n/)
   assert.deepEqual(llamadas[1].args.slice(-5), ['--session', 'ses_abc', '--file', path.join(tmp, 'sesion-t.opencode-1.md'), 'Sigue las instrucciones del archivo adjunto.'])
-  assert.equal(llamadas[1].mensaje, anterior)
+  assert.equal(llamadas[1].mensaje, `${TIEMPO}\n\n${anterior}`)
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-t.opencode-1.json'), 'utf8')), { frente: '1', rol: 'frente', sesion: 'ses_abc', archivos: ['src/a.mjs', 'src/b.mjs'], correcciones: 1, pedidos: 2, tokens: { entrada: 11, leidos: 100, escritos: 5, salida: 7 }, costo: 0.001 })
   await assert.rejects(trabajar(['--frente', '2', '--corregir'], anterior, ejecutar('')), /sin sesión de opencode de 2/)
   await assert.rejects(trabajar(['--frente', '../x'], encargo, ejecutar('')), /^Error: uso:/)
@@ -250,18 +252,18 @@ async function conPedido(env, pedido) {
   const archivo = path.join(env.QCC_IMPL_TMP, 'sesion-q.opencode-pedido.txt')
   await trabajar(['--frente', '1'], 'ARCHIVOS: src/a.mjs\nTAREA: y', ejecutar)
   assert.match(mensajes[0], /^Eres un \*\*trabajador\*\*/)
-  assert.ok(mensajes[0].endsWith(`\n\nPEDIDO: ${pedido}\nARCHIVOS: src/a.mjs\nTAREA: y`), mensajes[0].slice(-120))
+  assert.ok(mensajes[0].endsWith(`\n\n${TIEMPO}\n\nPEDIDO: ${pedido}\nARCHIVOS: src/a.mjs\nTAREA: y`), mensajes[0].slice(-240))
   assert.equal(fs.readFileSync(archivo, 'utf8'), pedido)
   assert.deepEqual(pedidoLiteral(), { archivo, texto: pedido })
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(env.QCC_IMPL_TMP, 'sesion-q.opencode-1.json'), 'utf8')).archivos, ['src/a.mjs'])
   await trabajar(['--frente', '2'], 'PEDIDO: otro\nARCHIVOS: b.mjs', ejecutar)
   assert.ok(mensajes[1].endsWith('\n\nPEDIDO: otro\nARCHIVOS: b.mjs'), mensajes[1].slice(-120))
   await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: falta x', ejecutar)
-  assert.equal(mensajes[2], 'ANTERIOR: falta x')
+  assert.equal(mensajes[2], `${TIEMPO}\n\nANTERIOR: falta x`)
   await lote(['--rol', 'explorador', '--lote'], '>>> 1\nÁREA: a\n>>> 2\nÁREA: b', ejecutar)
   assert.deepEqual(mensajes.slice(3).map((m) => m.slice(m.lastIndexOf('\n\n') + 2)).sort(), [`PEDIDO: ${pedido}\nÁREA: a`, `PEDIDO: ${pedido}\nÁREA: b`])
   await lote(['--lote', '--corregir'], '>>> 1\nANTERIOR: sigue rojo', ejecutar)
-  assert.equal(mensajes[5], 'ANTERIOR: sigue rojo')
+  assert.equal(mensajes[5], `${TIEMPO}\n\nANTERIOR: sigue rojo`)
   const enMedio = 'FRENTE: 3\nARCHIVOS: c.mjs\nTAREA: copia el texto\nPEDIDO: en medio'
   await lote(['--lote'], `>>> 3\n${enMedio}`, ejecutar)
   assert.ok(mensajes[6].endsWith(`\n\nPEDIDO: ${pedido}\n${enMedio}`), mensajes[6].slice(-160))
@@ -347,7 +349,7 @@ test('lote junta correcciones y frentes nuevos: la corrección sigue su sesión 
     assert.match(salida, /^>>> 1\nESTADO: HECHO\n[\s\S]*\n\n>>> 2\nESTADO: HECHO\n/)
     const correccion = llamadas.slice(1).find((l) => l.args.includes('--session'))
     const nueva = llamadas.slice(1).find((l) => !l.args.includes('--session'))
-    assert.equal(correccion.mensaje, 'ARCHIVOS: b.mjs\nANTERIOR: sigue rojo')
+    assert.equal(correccion.mensaje, `${TIEMPO}\n\nARCHIVOS: b.mjs\nANTERIOR: sigue rojo`)
     assert.deepEqual(correccion.args.slice(-5, -3), ['--session', 'ses_abc'])
     assert.ok(nueva.mensaje.endsWith('\n\nPEDIDO: arregla m.mjs\nFRENTE: 2 · b\nARCHIVOS: c.mjs\nTAREA: z\nANTERIOR: citado en la TAREA'), nueva.mensaje.slice(-160))
     const estado = (id) => JSON.parse(fs.readFileSync(path.join(env.QCC_IMPL_TMP, `sesion-m.opencode-${id}.json`), 'utf8'))
@@ -399,6 +401,7 @@ test('trabajar --rol corre el agente de solo lectura en MODELO con esfuerzo low,
   assert.equal(uno, `${informe}\nTOKENS: entrada 10 · leídos 100 · escritos 0 · salida 4 · costo 0.001`)
   assert.equal(llamadas[0].args[llamadas[0].args.indexOf('--model') + 1], `${MODELO}#low`)
   assert.match(llamadas[0].mensaje, /^Eres el \*\*explorador\*\*/)
+  assert.doesNotMatch(llamadas[0].mensaje, /^TIEMPO:/m)
   assert.match(llamadas[0].config, /opencode\.lectura\.json$/)
   assert.equal(llamadas[0].tope, 8 * 60_000)
   assert.ok(fs.existsSync(path.join(tmp, 'sesion-r.opencode-explorador2.json')))
@@ -442,8 +445,25 @@ test('impl corre el flujo entero en el agente impl con la carpeta opencode, el p
   assert.match(mensaje, /\nMEMORIA: [^\n]+$/)
   const estado = JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-d.opencode-impl.json'), 'utf8'))
   assert.deepEqual({ sesion: estado.sesion, archivos: estado.archivos, agentes: estado.agentes, pedidos: estado.pedidos, costo: estado.costo, subagentes: estado.subagentes }, { sesion: 'ses_abc', archivos: ['a.mjs'], agentes: 1, pedidos: 1, costo: 0.002, subagentes: 's/d' })
+  assert.equal('fallas' in estado, false)
+  const conFallas = `${cierre}\nFallas del flujo:\n- corrí \`corrida.mjs --inicio\`, que no me toca\n- grep no está: usé rg`
+  assert.ok((await impl(ejecutar(jsonl(texto(conFallas), texto('Cerrado arriba.'))), 'x', sinExport)).startsWith(`${conFallas}\nTOKENS: `))
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-d.opencode-impl.json'), 'utf8')).fallas, '- corrí `corrida.mjs --inicio`, que no me toca\n- grep no está: usé rg')
   assert.match(await impl(ejecutar('', { codigo: null, vencida: true }), 'x', sinExport), /^SIN RESPUESTA: se pasó de 60 min y se cortó\nTOKENS: /)
   await assert.rejects(impl(ejecutar(''), '', sinExport), /sin el pedido de la corrida/)
+})
+
+test('fallasDe saca la sección del cierre hasta otra etiqueta, una línea en blanco o el fin del bloque de código', () => {
+  assert.equal(fallasDe('Resultado: COMPLETO\r\nFallas del flujo: ninguna\r\n'), 'ninguna')
+  assert.equal(fallasDe('```\nResultado: COMPLETO\nFallas del flujo: falta x\n- falta y\n```\nListo.'), 'falta x\n- falta y')
+  assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\n- falta x\n\nOtro texto'), '- falta x')
+  assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo: falta x\nQueda para ti: nada'), 'falta x')
+  // hy4-flash suele repetir la etiqueta por ítem.
+  assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo: grep no está: usé rg\nFallas del flujo: corrí corrida.mjs --inicio'), 'grep no está: usé rg\ncorrí corrida.mjs --inicio')
+  assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\nFallas del flujo: falta x\n- falta y\n\nFallas del flujo: falta z\nQueda para ti: nada'), 'falta x\n- falta y\nfalta z')
+  assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\nQueda para ti: nada'), '')
+  assert.equal(fallasDe('Resultado: COMPLETO'), '')
+  assert.equal(fallasDe(''), '')
 })
 
 /** Partes de un `opencode session export` recortado de una corrida real: la llamada a un subagente y su resultado. */

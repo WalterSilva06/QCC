@@ -28,6 +28,11 @@ const ROLES = ['explorador']
 /** Frentes y roles corren en primer plano: sus topes quedan bajo los 10 min de Bash. */
 const TOPE_MS = 9 * 60 * 1000
 const TOPE_ROL_MS = 8 * 60 * 1000
+/**
+ * Lo que lleva el mensaje de un frente y de cada corrección suya: el modelo no ve el corte de `TOPE_MS`. No va en
+ * `qcc-trabajador.md`, que es también el agente Opus de la escalada, sin ese tope.
+ */
+const TIEMPO = `TIEMPO: esta corrida se corta a los ${TOPE_MS / 60_000} min. Haz primero el código y su test; la documentación, al final.`
 /** Lo que pueden durar los tests de un frente cortado por `TOPE_MS`: los dos juntos quedan bajo los 10 min de Bash. */
 const TOPE_TESTS_MS = 45 * 1000
 /** Corridas de opencode a la vez en un `--lote`: cada una levanta su propio servidor. */
@@ -347,7 +352,8 @@ export function pedidoLiteral() {
  * Corre en `MODELO` el frente de `--frente <n>` con el encargo de `entrada` y devuelve el reporte.
  * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. A una `entrada` que no abre
  * con `PEDIDO:` le antepone el `pedido` de la corrida (`pedidoLiteral`, si no llega). Una que `corrige` lleva lo nuevo
- * (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de opencode. El estado de cada id (`rol`, `frente` o el del rol; sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
+ * (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de opencode. Las de un frente llevan además
+ * `TIEMPO`. El estado de cada id (`rol`, `frente` o el del rol; sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
  * su comando) queda en `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en
  * `--fin`. Un frente o una corrección suya que se corta por tiempo corre ese comando con `probar` (por `shell`) y
  * lleva su resultado en la línea `TESTS` del reporte.
@@ -368,7 +374,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   fs.mkdirSync(path.dirname(ruta), { recursive: true })
   // `ARCHIVOS` sale de `entrada` sola: una línea del pedido que empiece igual no cuenta.
   const literal = corregir || traePedido(entrada) ? '' : pedido ?? pedidoLiteral().texto
-  fs.writeFileSync(`${ruta}.md`, corregir ? entrada : `${cuerpo}\n\n${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}`)
+  fs.writeFileSync(`${ruta}.md`, `${corregir ? '' : `${cuerpo}\n\n`}${rol ? '' : `${TIEMPO}\n\n`}${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}`)
   const tope = rol ? TOPE_ROL_MS : TOPE_MS
   // La variante de `--model` es el esfuerzo de razonamiento: los roles exploran en low; los frentes y sus correcciones van en max.
   const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#${rol ? 'low' : 'max'}`]
@@ -517,11 +523,19 @@ function sinHerramienta(base, editados, cwd) {
 }
 
 /**
+ * La sección `Fallas del flujo:` del bloque de cierre de `impl`, sin su etiqueta: hasta otra etiqueta del bloque, una
+ * línea en blanco o el cierre de un bloque de código. Si la etiqueta se repite (una por falla), todas, una tras otra.
+ * Sin ella, `''`.
+ */
+export const fallasDe = (cierre) => [...cierre.replace(/\r\n/g, '\n').matchAll(/^Fallas del flujo:(.*(?:\n(?!\s*$|```|(?:Resultado|Cambios|Verificación|Revisión|Riesgos pendientes|Decisiones sin preguntar|Queda para ti|Fallas del flujo):).*)*)/gm)].map((m) => m[1].trim()).filter(Boolean).join('\n')
+
+/**
  * /impl-d:d: corre el flujo entero en el agente `impl` de `CONFIG_IMPL` con el `pedido` de la corrida (`pedidoLiteral`, si
  * no llega) más lo que /impl-n:n recibe al empezar: `DIFF` (desde el árbol actual), `VERIFICAR`, `REGLAS` y `MEMORIA`.
  * Después lee con `exportarSesion` (`opencode session export`) sus subagentes y lo que gastaron. Su estado (con
- * `agentes`, `pedidos`, `tokens` y `costo` de `impl` y sus subagentes, `roles` y `veredictos`, o `subagentes: 's/d'`)
- * queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en `roles.opencode`. Devuelve su último texto con
+ * `agentes`, `pedidos`, `tokens` y `costo` de `impl` y sus subagentes, `roles` y `veredictos`, o `subagentes: 's/d'`, y las
+ * `fallas` de su cierre, si trae) queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en
+ * `roles.opencode`, con las `fallas` aparte, en la fila. Devuelve su último texto con
  * `Resultado:` (el bloque de cierre; sin él, su última respuesta) como un rol: con `TOKENS` de todos y, si los hubo, lo que `EDITÓ`, los `COMANDOS PROHIBIDOS`
  * (solo git que escribe y `.env*`) y lo que `EDITÓ SIN HERRAMIENTA`.
  */
@@ -555,7 +569,8 @@ export async function impl(ejecutar = opencode, pedido, exportarSesion = exporta
     costo: r.costo + (hijas.costo ?? 0),
   }
   const extra = hijas.subagentes ? { subagentes: hijas.subagentes } : { roles: hijas.roles, veredictos: hijas.veredictos }
-  fs.writeFileSync(`${ruta}.json`, JSON.stringify({ frente: 'impl', sesion: r.sesion, archivos: r.editados, correcciones: 0, ...total, ...extra }))
+  const fallas = fallasDe(r.cierre)
+  fs.writeFileSync(`${ruta}.json`, JSON.stringify({ frente: 'impl', sesion: r.sesion, archivos: r.editados, correcciones: 0, ...total, ...extra, ...(fallas ? { fallas } : {}) }))
   const escritos = sinHerramienta(base, r.editados, cwd)
   // Un subagente que vuelve después del cierre abre otra respuesta: el bloque es el último `Resultado:`.
   return [reporteRol({ ...r, ...total, texto: r.cierre || r.texto }, motivo), ...(escritos.length ? [`EDITÓ SIN HERRAMIENTA:${lista(escritos)}`] : [])].join('\n')

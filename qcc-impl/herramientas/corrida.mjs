@@ -8,7 +8,8 @@
 //                                                                   archivos sin seguimiento (args: `--stat`, `-- <rutas>`);
 //                                                                   el árbol va en cualquier posición antes de `--`
 //   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %`, anota la corrida
-//                                                                   en `registros/impl.jsonl` y borra la lectura inicial
+//                                          [--fallas < fallas]      en `registros/impl.jsonl` (con las fallas del flujo que
+//                                                                   llegan por stdin) y borra la lectura inicial
 //
 // Límites: una lectura sin snapshot o rota es «sin dato» (`s/d`, nunca ceros); una de más de 10 minutos sale `s/d` al
 // empezar, pero guarda su % y el gasto sale aproximado (`≈+`). Un reinicio de la ventana dentro de la corrida da la cota
@@ -398,7 +399,7 @@ function inicio() {
  * Lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
  * estado (`/impl-n:n`). Además `roles` (por rol, agentes, pedidos, tokens y costo): en `/impl-o:o`, por el `rol` de cada estado
  * (`frente` o `explorador`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o `subagentes: 's/d'` si no se
- * pudieron leer. Borra sus archivos.
+ * pudieron leer. Con `/impl-d:d`, también las `fallas` de su cierre, que `fin` pasa a la fila. Borra sus archivos.
  */
 function opencodeDe() {
   const prefijo = path.basename(prefijoOpencode())
@@ -435,6 +436,7 @@ function opencodeDe() {
     }
     veredictos.push(...(e.veredictos ?? []))
     if (e.subagentes === 's/d') r.subagentes = 's/d'
+    if (e.fallas) r.fallas = e.fallas
   }
   const redondeo = (costo) => Math.round(costo * 1e6) / 1e6
   r.costo = redondeo(r.costo)
@@ -442,6 +444,15 @@ function opencodeDe() {
   if (Object.keys(roles).length) r.roles = roles
   if (veredictos.length) r.veredictos = veredictos
   return r
+}
+
+/**
+ * Las fallas del flujo en una línea, para la fila: sin viñetas, sin las líneas que dicen que no hubo («ninguna») y unidas
+ * por « · ». `undefined`, que la fila no lleva, si no queda ninguna.
+ */
+export function fallasEnLinea(texto = '') {
+  const lineas = texto.split(/\r?\n/).map((l) => l.replace(/^\s*[-*]\s+/, '').trim())
+  return lineas.filter((l) => l && !/^(ninguna|ninguno|nada)\.?$/i.test(l)).join(' · ') || undefined
 }
 
 function fin(argv) {
@@ -462,7 +473,7 @@ function fin(argv) {
     const sesion = path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)
     const { roles, veredictos, escalados, pedido, modo } = consumoDe(sesion, ini.t, lectura.t)
     // En /impl-o:o los trabajadores Opus salen solo de la escalada: cuenta los frentes distintos que escalaron.
-    if (opencode) roles.opencode = { ...opencode, escalados }
+    if (opencode) roles.opencode = { ...opencode, fallas: undefined, escalados }
     const fila = {
       v: 1,
       t: lectura.t,
@@ -476,6 +487,9 @@ function fin(argv) {
       // El esfuerzo de la sesión: Claude Code lo pasa a los comandos de Bash en CLAUDE_EFFORT.
       esfuerzo: process.env.CLAUDE_EFFORT || 's/d',
       resultado,
+      // En /impl-n:n y /impl-o:o con `-p`, por stdin: como argumento, Git Bash reescribe como ruta lo que empieza con `/` o
+      // trae `=/`. En /impl-d:d, del cierre de `impl`.
+      fallas: fallasEnLinea(argv.includes('--fallas') ? fs.readFileSync(0, 'utf8') : opencode?.fallas),
       limites,
       // Segundos del snapshot en cada lectura, para ver de dónde salen los `s/d` (falta sin snapshot o roto).
       edad: { inicio: ini.lectura?.edad, fin: lectura.edad },
@@ -507,7 +521,7 @@ function main(argv) {
     }
     process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
   } else {
-    console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>]')
+    console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas]')
     process.exitCode = 2
   }
 }
