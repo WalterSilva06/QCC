@@ -25,6 +25,8 @@
       "git reset*": "deny",
       "git checkout*": "deny",
       "git stash*": "deny",
+      "git stash list*": "allow",
+      "git stash show*": "allow",
       "git restore*": "deny",
       "git clean*": "deny"
     }

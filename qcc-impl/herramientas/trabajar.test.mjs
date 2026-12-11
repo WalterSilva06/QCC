@@ -97,6 +97,12 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   for (const cmd of ['git commit -m x', 'git -C . add a.txt', 'git -c user.name=x commit -m y', 'git push', 'git stash', 'cat .env', 'type config\\.env.local', 'echo hola > a.txt', 'ls >> log.txt', 'pnpm test 2> err.txt', 'echo x > nul-x.txt', 'node -e "1"', 'sed -i s/a/b/ a.txt', 'python3 x.py', 'cat a | tee b', 'rm -rf dist', 'cd src && rm a.txt', 'mv a b', 'Set-Content a.txt hola', 'bash -c "git commit -m x"', "sh -c 'rm -rf dist'", 'powershell -NoProfile -Command "Set-Content a.txt hola"', 'cmd /c "echo x > a.txt"', 'env git commit -m x', 'bash -lc "git commit -m x"', 'powershell -ExecutionPolicy Bypass -Command "Set-Content a.txt x"', 'sudo bash -c "rm -rf dist"', 'env bash -c "git push"', 'timeout 60 bash -c "rm a"', 'timeout 60 rm a', 'nohup rm a', 'echo $(bash -c "rm a")', '(cd src && bash -c "rm a")']) {
     assert.equal(prohibido(cmd), true, cmd)
   }
+  for (const cmd of ['git stash pop', 'git stash push -m x', 'git stash -u', 'git stash drop']) {
+    assert.equal(prohibido(cmd), true, cmd)
+  }
+  for (const cmd of ['git stash list', 'git stash show -p stash@{0}', 'git --no-pager stash list', 'git stash show']) {
+    assert.equal(prohibido(cmd), false, cmd)
+  }
   for (const cmd of ['node --test "qcc-impl/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
@@ -143,7 +149,7 @@ test('trabajar corre el frente, guarda su estado y --corregir sigue su sesión c
   assert.match(dos, /\nFUERA DE FRENTE: nada\n/)
   assert.deepEqual(llamadas[1].args.slice(-5), ['--session', 'ses_abc', '--file', path.join(tmp, 'sesion-t.opencode-1.md'), 'Sigue las instrucciones del archivo adjunto.'])
   assert.equal(llamadas[1].mensaje, anterior)
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-t.opencode-1.json'), 'utf8')), { frente: '1', sesion: 'ses_abc', archivos: ['src/a.mjs', 'src/b.mjs'], correcciones: 1, pedidos: 2, tokens: { entrada: 11, leidos: 100, escritos: 5, salida: 7 }, costo: 0.001 })
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-t.opencode-1.json'), 'utf8')), { frente: '1', rol: 'frente', sesion: 'ses_abc', archivos: ['src/a.mjs', 'src/b.mjs'], correcciones: 1, pedidos: 2, tokens: { entrada: 11, leidos: 100, escritos: 5, salida: 7 }, costo: 0.001 })
   await assert.rejects(trabajar(['--frente', '2', '--corregir'], anterior, ejecutar('')), /sin sesión de opencode de 2/)
   await assert.rejects(trabajar(['--frente', '../x'], encargo, ejecutar('')), /^Error: uso:/)
   await assert.rejects(trabajar([], encargo, ejecutar('')), /^Error: uso:/)
@@ -456,8 +462,8 @@ const EXPORT_IMPL = {
     { type: 'idle' },
   ],
 }
-/** El export de una sesión hija: sus tokens y `pedidos` mensajes del modelo. */
-const hija = (agent, input, output, reasoning, read, pedidos) => ({ info: { agent, cost: 0, tokens: { input, output, reasoning, cache: { read, write: 0 } } }, messages: [{ type: 'user', content: [] }, ...Array.from({ length: pedidos }, () => ({ type: 'assistant', content: [] }))] })
+/** El export de una sesión hija: sus tokens, `pedidos` mensajes del modelo y su costo. */
+const hija = (agent, input, output, reasoning, read, pedidos, cost = 0) => ({ info: { agent, cost, tokens: { input, output, reasoning, cache: { read, write: 0 } } }, messages: [{ type: 'user', content: [] }, ...Array.from({ length: pedidos }, () => ({ type: 'assistant', content: [] }))] })
 
 test('subagentesDe saca cada subagente una vez y los veredictos del revisor en orden', () => {
   assert.deepEqual(subagentesDe(EXPORT_IMPL), { subagentes: [{ sesion: 'ses_exp', tipo: 'qcc-explorador' }, { sesion: 'ses_ase', tipo: 'qcc-asesor' }, { sesion: 'ses_rev', tipo: 'qcc-revisor' }], veredictos: ['APROBADO'] })
@@ -492,9 +498,9 @@ test('impl suma sus subagentes, marca lo escrito sin herramienta y solo prohíbe
   }
   const exportes = {
     ses_abc: EXPORT_IMPL,
-    ses_exp: hija('qcc-explorador', 100, 10, 5, 1000, 3),
-    ses_ase: hija('qcc-asesor', 50, 20, 0, 0, 1),
-    ses_rev: hija('qcc-revisor', 200, 30, 10, 2000, 4),
+    ses_exp: hija('qcc-explorador', 100, 10, 5, 1000, 3, 0.0001),
+    ses_ase: hija('qcc-asesor', 50, 20, 0, 0, 1, 0.0002),
+    ses_rev: hija('qcc-revisor', 200, 30, 10, 2000, 4, 0.0004),
   }
   const previo = process.cwd()
   process.chdir(dir)
@@ -504,15 +510,15 @@ test('impl suma sus subagentes, marca lo escrito sin herramienta y solo prohíbe
   } finally {
     process.chdir(previo)
   }
-  assert.equal(r, `${cierre}\nTOKENS: entrada 360 · leídos 3100 · escritos 0 · salida 81 · costo 0\nEDITÓ:\n- a.txt\n- canción.txt\nCOMANDOS PROHIBIDOS:\n- git -C . commit -m x\n- cat .env\nEDITÓ SIN HERRAMIENTA:\n- añadido.txt\n- b.txt`)
+  assert.equal(r, `${cierre}\nTOKENS: entrada 360 · leídos 3100 · escritos 0 · salida 81 · costo 0.0007\nEDITÓ:\n- a.txt\n- canción.txt\nCOMANDOS PROHIBIDOS:\n- git -C . commit -m x\n- cat .env\nEDITÓ SIN HERRAMIENTA:\n- añadido.txt\n- b.txt`)
   const estado = JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-h.opencode-impl.json'), 'utf8'))
   assert.equal(estado.agentes, 4)
   assert.equal(estado.pedidos, 9)
   assert.deepEqual(estado.tokens, { entrada: 360, leidos: 3100, escritos: 0, salida: 81 })
   assert.deepEqual(estado.roles, {
-    explorador: { agentes: 1, pedidos: 3, tokens: { entrada: 100, leidos: 1000, escritos: 0, salida: 15 } },
-    asesor: { agentes: 1, pedidos: 1, tokens: { entrada: 50, leidos: 0, escritos: 0, salida: 20 } },
-    revisor: { agentes: 1, pedidos: 4, tokens: { entrada: 200, leidos: 2000, escritos: 0, salida: 40 } },
+    explorador: { agentes: 1, pedidos: 3, tokens: { entrada: 100, leidos: 1000, escritos: 0, salida: 15 }, costo: 0.0001 },
+    asesor: { agentes: 1, pedidos: 1, tokens: { entrada: 50, leidos: 0, escritos: 0, salida: 20 }, costo: 0.0002 },
+    revisor: { agentes: 1, pedidos: 4, tokens: { entrada: 200, leidos: 2000, escritos: 0, salida: 40 }, costo: 0.0004 },
   })
   assert.deepEqual(estado.veredictos, ['APROBADO'])
   assert.equal(estado.subagentes, undefined)
@@ -638,14 +644,18 @@ test('partesDe parte por «>>> <id>» y lote corre las partes a la vez, hasta LO
     corriendo--
     return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
   }
-  const n = LOTE_MAX + 3
-  const entrada = Array.from({ length: n }, (_, i) => `>>> ${i + 1}\nARCHIVOS: src/${i}.mjs\nTAREA: y`).join('\n')
-  const salida = await lote(['--lote'], entrada, ejecutar)
+  const partes = (n) => Array.from({ length: n }, (_, i) => `>>> ${i + 1}\nARCHIVOS: src/${i}.mjs\nTAREA: y`).join('\n')
+  await assert.rejects(lote(['--lote'], partes(LOTE_MAX + 1), ejecutar), new RegExp(`--lote con ${LOTE_MAX + 1} partes: hasta ${LOTE_MAX}`))
+  assert.equal(vistos.length, 0)
+  const n = LOTE_MAX
+  const salida = await lote(['--lote'], partes(n), ejecutar)
   assert.equal(maximo, LOTE_MAX)
   assert.deepEqual([...salida.matchAll(/^>>> (\d+)\nESTADO: HECHO$/gm)].map((m) => Number(m[1])), Array.from({ length: n }, (_, i) => i + 1))
   assert.ok(vistos.every((m) => m === `${MODELO}#max`))
   const roles = await lote(['--rol', 'explorador', '--lote'], '>>> 1\nÁREA: a\n>>> 2\nÁREA: b', async () => ({ salida: jsonl(texto('ARCHIVOS\n- ninguno')), error: '', codigo: 0, vencida: false }))
   assert.match(roles, /^>>> 1\nARCHIVOS\n- ninguno\nTOKENS: [^\n]*\n\n>>> 2\nARCHIVOS\n- ninguno\nTOKENS: /)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.QCC_IMPL_TMP, 'sesion-l.opencode-explorador1.json'), 'utf8')).rol, 'explorador')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.QCC_IMPL_TMP, 'sesion-l.opencode-1.json'), 'utf8')).rol, 'frente')
   assert.match(await lote(['--lote'], '>>> 1\nsin ARCHIVOS ni nada', async () => { throw new Error('boom') }), /^>>> 1\nERROR: boom$/)
   await assert.rejects(lote(['--rol', 'explorador', '--lote'], '>>> 1\nÁREA: a\n>>> x/y\nÁREA: b', ejecutar), /cabecera inválida: «>>> x\/y»/)
   await assert.rejects(lote(['--lote'], '>>> 1\na\n>>> 1\nb', ejecutar), /id 1 repetido/)

@@ -59,7 +59,7 @@ const SHELL = /^(bash|shell)$/
  * (tras `|`, `;`, `&&`, `||`, `&`, `(` o un salto de línea, sin los `PREFIJOS`), para que una ruta o un texto con
  * esas palabras no cuente.
  */
-const GIT_ESCRIBE = /^git\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(commit|add|push|reset|checkout|stash|restore|clean|rm|mv)\b/
+const GIT_ESCRIBE = /^git\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv)\b/
 const PROHIBIDOS = [
   GIT_ESCRIBE,
   /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,
@@ -347,7 +347,7 @@ export function pedidoLiteral() {
  * Corre en `MODELO` el frente de `--frente <n>` con el encargo de `entrada` y devuelve el reporte.
  * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. A una `entrada` que no abre
  * con `PEDIDO:` le antepone el `pedido` de la corrida (`pedidoLiteral`, si no llega). Una que `corrige` lleva lo nuevo
- * (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de opencode. El estado de cada id (sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
+ * (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de opencode. El estado de cada id (`rol`, `frente` o el del rol; sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
  * su comando) queda en `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en
  * `--fin`. Un frente o una corrección suya que se corta por tiempo corre ese comando con `probar` (por `shell`) y
  * lleva su resultado en la línea `TESTS` del reporte.
@@ -380,6 +380,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const previo = estado ?? { correcciones: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({
     frente,
+    rol: rol || 'frente',
     sesion: r.sesion || previo.sesion,
     archivos,
     correcciones: previo.correcciones + (corregir ? 1 : 0),
@@ -408,13 +409,15 @@ export function partesDe(entrada) {
 }
 
 /**
- * Corre con `trabajar` cada parte de `entrada`, con su id como `--frente` y el resto de `argv`, hasta `LOTE_MAX` a la vez,
- * y junta los reportes en el orden de las partes, cada uno bajo su `>>> <id>`. Una parte que falla reporta `ERROR`.
+ * Corre a la vez con `trabajar` cada parte de `entrada`, con su id como `--frente` y el resto de `argv`, y junta los
+ * reportes en el orden de las partes, cada uno bajo su `>>> <id>`. Una parte que falla reporta `ERROR`. Con más de
+ * `LOTE_MAX` partes falla sin correr ninguna: una que espera turno haría pasar el Bash de sus 10 min.
  * Las partes que `corrigen` y las nuevas van juntas; el pedido de la corrida se lee una vez para todas las nuevas.
  */
 export async function lote(argv, entrada, ejecutar = opencode) {
   const partes = partesDe(entrada)
   if (!partes.length) throw new Error('--lote sin partes: cada una abre en una línea «>>> <id>»')
+  if (partes.length > LOTE_MAX) throw new Error(`--lote con ${partes.length} partes: hasta ${LOTE_MAX}; el resto va en el lote siguiente`)
   const repetido = partes.find((p, i) => partes.findIndex((q) => q.id === p.id) !== i)
   if (repetido) throw new Error(`--lote con el id ${repetido.id} repetido`)
   const resto = argv.filter((a) => a !== '--lote')
@@ -432,7 +435,7 @@ export async function lote(argv, entrada, ejecutar = opencode) {
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(LOTE_MAX, partes.length) }, hilo))
+  await Promise.all(Array.from({ length: partes.length }, hilo))
   return salidas.join('\n\n')
 }
 
@@ -465,7 +468,7 @@ const tokensVacios = () => ({ entrada: 0, leidos: 0, escritos: 0, salida: 0 })
 
 /**
  * Lo que gastaron los subagentes de la sesión `sesion` de `impl`: `roles` (explorador, asesor, revisor y otros, cada uno
- * con agentes, pedidos y tokens de su `info.tokens`), `veredictos`, `agentes`, `pedidos`, `tokens` y `costo` sumados; si
+ * con agentes, pedidos, tokens de su `info.tokens` y costo de su `info.cost`), `veredictos`, `agentes`, `pedidos`, `tokens` y `costo` sumados; si
  * falla un export, `{ subagentes: 's/d' }`.
  */
 async function hijasDe(sesion, exportarSesion) {
@@ -479,7 +482,7 @@ async function hijasDe(sesion, exportarSesion) {
       const tokens = { entrada: t.input ?? 0, leidos: t.cache?.read ?? 0, escritos: t.cache?.write ?? 0, salida: (t.output ?? 0) + (t.reasoning ?? 0) }
       const pedidos = (messages ?? []).filter((m) => m.type === 'assistant').length
       const rol = /explorador/.test(tipo) ? 'explorador' : /asesor/.test(tipo) ? 'asesor' : /revisor/.test(tipo) ? 'revisor' : 'otros'
-      const acc = (r.roles[rol] ??= { agentes: 0, pedidos: 0, tokens: tokensVacios() })
+      const acc = (r.roles[rol] ??= { agentes: 0, pedidos: 0, tokens: tokensVacios(), costo: 0 })
       acc.agentes++
       acc.pedidos += pedidos
       r.agentes++
@@ -488,6 +491,7 @@ async function hijasDe(sesion, exportarSesion) {
         acc.tokens[k] += tokens[k]
         r.tokens[k] += tokens[k]
       }
+      acc.costo += info?.cost ?? 0
       r.costo += info?.cost ?? 0
     }
     return r
