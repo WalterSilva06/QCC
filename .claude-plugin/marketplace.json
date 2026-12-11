@@ -8,7 +8,7 @@
     {
       "name": "impl-n",
       "source": "./qcc-impl",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "license": "MIT",
       "author": { "name": "WalterSilva06" },
       "description": "/impl-n:n: sin plan ni aprobación; explora con hasta 24 Haiku, un asesor Opus revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de /effort, verifica, cierra con una revisión independiente en Opus (high, o xhigh si la sesión va en high o xhigh y max si va en max), dice el % de los límites que gastó y anota la corrida en registros/impl.jsonl",
@@ -18,7 +18,7 @@
     {
       "name": "impl-o",
       "source": "./qcc-impl",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "license": "MIT",
       "author": { "name": "WalterSilva06" },
       "description": "/impl-o:o, /impl-n:n gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode deepseek-v4.1-flash, el único modelo de DeepSeek que usa, explora e implementa cada frente sin archivos en común, con un trabajador Opus de escalada; un asesor Opus revisa el enfoque antes del primer frente y cierra un solo revisor Opus high",
@@ -28,7 +28,7 @@
     {
       "name": "impl-d",
       "source": "./qcc-impl",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "license": "MIT",
       "author": { "name": "WalterSilva06" },
       "description": "/impl-d:d, el flujo /impl entero en opencode, en hy4-flash con subagentes en deepseek-v4.1-flash, y sin Claude: la sesión, en Haiku, solo lanza el agente impl de opencode y cierra",
