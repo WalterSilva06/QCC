@@ -30,7 +30,7 @@ Implementas el pedido sin planificador, plan ni aprobación, pero no exploras ni
 ## 0. Preflight
 
 - Pedido vacío → responde `Uso: /impl-o:o [-p] <qué cambiar> (un pedido chico o de un solo frente conviene con /impl-n:n)` y termina. Si no pide cambios (revisar, analizar, auditar), dilo y termina. No cambias de modo por tu cuenta.
-- **`-p`:** si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) y nunca llamas a AskUserQuestion: nadie va a responder, también bajo `claude -p`. Sin comandos de verificación, sigues solo con revisión; un comando irreversible o externo no se corre y va a «Queda para ti»; cualquier otra duda, la opción que recomendarías. Cada decisión va, una línea, en `Decisiones sin preguntar:` del cierre.
+- **`-p`:** si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) y nunca llamas a AskUserQuestion: nadie va a responder, también bajo `claude -p`. Sin comandos de verificación, sigues solo con revisión; un comando irreversible o externo no se corre y va a «Queda para ti»; cualquier otra duda, la opción que recomendarías. Cada decisión va, una línea, en `Decisiones sin preguntar:` del cierre. En `Fallas del flujo:` va lo que falló o faltó del propio flujo o del entorno (una herramienta, un permiso, un archivo, una instrucción que no se puede cumplir), aunque lo hayas sorteado, y todo paso o comando tuyo fuera de estas instrucciones (p. ej. otra opción de `corrida.mjs`): qué pasó y qué hiciste, nunca un secreto ni el contenido de un archivo.
 - Con `OPENCODE: no (…)` abajo, lo dices y terminas, recomendando `/impl-n:n`.
 - Si tu herramienta Agent no tiene el parámetro `run_in_background`, fork mode está activo y el asesor y la revisión perderían Opus: dilo (se apaga con `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json`, reiniciando Claude Code) y termina.
 - **Límites:** con `MARGEN BAJO` en `LÍMITES`, con `-p` vas directo al cierre con `DETENIDO (límite: 5h <n> %)`; sin `-p`, AskUserQuestion si seguir.
@@ -86,7 +86,7 @@ MEMORIA: <la ruta de MEMORIA | ninguna>
 FIN
 ```
 
-`trabajar.mjs` le pasa a flash el cuerpo de `qcc-trabajador.md` con el encargo, y por frente reporta `ESTADO`…`NOTAS` más `SESIÓN`, `TOKENS`, `FUERA DE FRENTE` (lo que flash editó en el repo fuera de sus `ARCHIVOS`; un temporal fuera del repo no cuenta) y `COMANDOS PROHIBIDOS` (comandos de shell que escriben en git, tocan `.env*` o crean o modifican archivos); con alguno de los dos, `ESTADO: BLOQUEADO`. No revierte nada, porque otros frentes editan el mismo árbol: lo ves con `DIFF -- <esas rutas>` y lo resuelve la escalada. Un frente que pasa de 9 min se corta y reporta `ESTADO: PARCIAL`, con el motivo en `NOTAS`; `trabajar.mjs` corre entonces su comando de `TESTS` (hasta 45 s) y lo deja en la línea `TESTS`: `<comando> · VERDE (tras el corte)`, `ROJO (tras el corte: <la primera falla y el total de fallas, o la última línea de su salida>)` o `sin correr (<motivo>)`.
+`trabajar.mjs` le pasa a flash el cuerpo de `qcc-trabajador.md` con el encargo y una línea `TIEMPO:` (su tope de 9 min; primero el código y su test, al final la documentación), y por frente reporta `ESTADO`…`NOTAS` más `SESIÓN`, `TOKENS`, `FUERA DE FRENTE` (lo que flash editó en el repo fuera de sus `ARCHIVOS`; un temporal fuera del repo no cuenta) y `COMANDOS PROHIBIDOS` (comandos de shell que escriben en git, tocan `.env*` o crean o modifican archivos); con alguno de los dos, `ESTADO: BLOQUEADO`. No revierte nada, porque otros frentes editan el mismo árbol: lo ves con `DIFF -- <esas rutas>` y lo resuelve la escalada. Un frente que pasa de 9 min se corta y reporta `ESTADO: PARCIAL`, con el motivo en `NOTAS`; `trabajar.mjs` corre entonces su comando de `TESTS` (hasta 45 s) y lo deja en la línea `TESTS`: `<comando> · VERDE (tras el corte)`, `ROJO (tras el corte: <la primera falla y el total de fallas, o la última línea de su salida>)` o `sin correr (<motivo>)`.
 
 - Nunca git que escriba (commit, add, stash, checkout, reset, push), ni `.env*`. Un comando irreversible o externo (migración, deploy, borrado, servicio vivo) no lo corre un frente: te llega en su `FUERA`, y antes de correrlo tú haces AskUserQuestion; si no se aprueba, va a «Queda para ti».
 - Marcas de avance (un `[x]` en un plan, un checklist) solo si el pedido o su plan lo piden.
@@ -127,7 +127,7 @@ Tras su APROBADO no cambias comportamiento. Una OBSERVACIÓN de documentación v
 
 ## 5. Cierre
 
-Con frentes y trabajadores terminados: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl.jsonl`, con lo de DeepSeek en `roles.opencode`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes».
+Con frentes y trabajadores terminados: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl.jsonl`, con lo de DeepSeek en `roles.opencode`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes». Con `-p` y alguna falla del flujo, ese comando termina en `--fallas <<'FIN'` y las recibe por heredoc, las mismas del bloque, una por línea, cerrado por `FIN`: quedan en la fila.
 
 Luego el bloque, una sola vez y sin texto antes ni después. `COMPLETO (sin verificar: …)` cuando la revisión aprobó pero algo que el pedido pide quedó sin probar.
 
@@ -140,6 +140,7 @@ Frentes: <n> (escalados a Opus: <n>)
 Riesgos pendientes: <OBSERVACIONES y lo no explorado, una por línea | ninguno>
 Decisiones sin preguntar: <una por línea; solo con -p>
 Queda para ti: <`! <comando>  # requiere …` o la prueba sin verificar, una por línea | nada>
+Fallas del flujo: <una por línea | ninguna; solo con -p>
 Límites: <lo que imprimió --fin tras «LÍMITES: »: 5h +<n> % · sem +<n> %>
 ```
 

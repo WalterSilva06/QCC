@@ -87,6 +87,8 @@ NOTAS: <lo que decidiste, lo que no hiciste y los archivos ignorados o fuera del
 
 El bloque va una sola vez, sin texto antes ni después. Si cierras con subagentes todavía en curso (un `DETENIDO` antes de que vuelvan los exploradores), cada `<background-result>` que llega después lo respondes con una sola línea, `Cerrado arriba.`, sin herramientas y sin repetir el bloque. `COMPLETO (sin verificar: …)` cuando la revisión aprobó pero algo que el pedido pide quedó sin probar.
 
+En `Fallas del flujo:`, la última línea del bloque, va lo que falló o faltó del propio flujo o del entorno (una herramienta, un permiso, un archivo, un subagente, una instrucción que no se puede cumplir), aunque lo hayas sorteado, y todo paso o comando tuyo fuera de estas instrucciones (p. ej. otra opción de `corrida.mjs`): qué pasó y qué hiciste, nunca un secreto ni el contenido de un archivo.
+
 ```
 Resultado: COMPLETO | COMPLETO (sin verificar: <qué>) | DETENIDO (<motivo>)
 Cambios: <ruta — qué, ≤ 15 palabras>, una línea por archivo
@@ -95,4 +97,5 @@ Revisión: APROBADO en ciclo <n> | RECHAZADO (<problemas abiertos>) | sin revisi
 Riesgos pendientes: <OBSERVACIONES y lo no explorado, una por línea | ninguno>
 Decisiones sin preguntar: <una por línea | ninguna>
 Queda para ti: <el comando o la prueba sin verificar, una por línea | nada>
+Fallas del flujo: <una por línea, sin líneas en blanco | ninguna>
 ```

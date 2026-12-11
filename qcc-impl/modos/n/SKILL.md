@@ -32,7 +32,7 @@ Implementas tú el pedido, sin planificador, plan ni aprobación. La exploració
 
 ## Modo sin preguntas (`-p`)
 
-Si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) y nunca llamas a AskUserQuestion: nadie va a responder, también bajo `claude -p`. Sin comandos de verificación, sigues solo con revisión; un comando irreversible o externo no se corre y va a «Queda para ti»; cualquier otra duda, la opción que recomendarías. Cada decisión va, una línea, en `Decisiones sin preguntar:` del cierre.
+Si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) y nunca llamas a AskUserQuestion: nadie va a responder, también bajo `claude -p`. Sin comandos de verificación, sigues solo con revisión; un comando irreversible o externo no se corre y va a «Queda para ti»; cualquier otra duda, la opción que recomendarías. Cada decisión va, una línea, en `Decisiones sin preguntar:` del cierre. En `Fallas del flujo:` va lo que falló o faltó del propio flujo o del entorno (una herramienta, un permiso, un archivo, una instrucción que no se puede cumplir), aunque lo hayas sorteado, y todo paso o comando tuyo fuera de estas instrucciones (p. ej. otra opción de `corrida.mjs`): qué pasó y qué hiciste, nunca un secreto ni el contenido de un archivo.
 
 ## 0. Preflight
 
@@ -59,7 +59,7 @@ REGLAS: <la ruta del explorador en REGLAS | ninguna>
 ```
 
 - **Con Code Mode:** el script devuelve solo el texto de cada informe (el `content` del resultado de Agent), cada uno en su propia clave: cada clave tiene su propio tope de ~30.000 caracteres.
-- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. Con Code Mode, cada rango es `file(ruta).slice(desde, hasta - desde + 1)` y `file(ruta).text()` cuenta como archivo entero, también al releer lo que editaste: relees solo el tramo editado. Lo que trajeron no lo vuelves a buscar. Un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango, si es sobre un archivo que vas a editar o cuyo símbolo necesitas, lo ubicas con Grep `-n` (y `head_limit`) dentro de ese archivo y lees el tramo que encontró. Glob, `ls` y las búsquedas por carpeta o en todo el repo son de los exploradores, salvo los Grep de «2. Implementación».
+- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. Con Code Mode, cada rango es `file(ruta).slice(desde, hasta - desde + 1)` y `file(ruta).text()` cuenta como archivo entero, también al releer lo que editaste: relees solo el tramo editado. Lo que trajeron no lo vuelves a buscar; lo que falte, búscalo tú (p. ej. un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango) y lee solo el tramo que encontraste.
 
 ## 2. Implementación
 
@@ -116,7 +116,7 @@ NOTAS: <lo que decidiste, lo que no hiciste y los archivos ignorados o fuera del
 
 ## 5. Cierre
 
-Con lo de segundo plano ya parado: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl.jsonl`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes».
+Con lo de segundo plano ya parado: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO>"`. Anota la corrida en `registros/impl.jsonl`; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, va a «Riesgos pendientes». Con `-p` y alguna falla del flujo, ese comando termina en `--fallas <<'FIN'` y las recibe por heredoc, las mismas del bloque, una por línea, cerrado por `FIN`: quedan en la fila.
 
 Luego el bloque, una sola vez y sin texto antes ni después. `COMPLETO (sin verificar: …)` cuando la revisión aprobó pero algo que el pedido pide quedó sin probar.
 
@@ -128,5 +128,6 @@ Revisión: APROBADO en ciclo <n> | RECHAZADO (<problemas abiertos>) | sin revisi
 Riesgos pendientes: <OBSERVACIONES y lo no explorado, una por línea | ninguno>
 Decisiones sin preguntar: <una por línea; solo con -p>
 Queda para ti: <`! <comando>  # requiere …` o la prueba sin verificar, una por línea | nada>
+Fallas del flujo: <una por línea | ninguna; solo con -p>
 Límites: <lo que imprimió --fin tras «LÍMITES: »: 5h +<n> % · sem +<n> %>
 ```

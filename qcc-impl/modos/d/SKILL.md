@@ -25,7 +25,7 @@ Un Bash en primer plano, con `timeout: 600000`, sin stdin ni heredoc, exactament
 
 ## 2. Cierre
 
-La salida del último Bash, el que no imprime `SIGUE`, es el bloque de cierre de opencode (`Resultado:`…`Queda para ti:`), más `TOKENS` y, si los hubo, `EDITÓ`, `COMANDOS PROHIBIDOS` y `EDITÓ SIN HERRAMIENTA`. Un código de salida 2 (sin el pedido) o `SIN RESPUESTA: <motivo>` es `DETENIDO (<motivo>)`.
+La salida del último Bash, el que no imprime `SIGUE`, es el bloque de cierre de opencode (`Resultado:`…`Fallas del flujo:`), más `TOKENS` y, si los hubo, `EDITÓ`, `COMANDOS PROHIBIDOS` y `EDITÓ SIN HERRAMIENTA`. Un código de salida 2 (sin el pedido) o `SIN RESPUESTA: <motivo>` es `DETENIDO (<motivo>)`.
 
 En un mismo mensaje: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<valor>"` y `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --diff <la BASE de abajo> --stat`. `<valor>` es uno de estos tres, tal cual: `COMPLETO`, `COMPLETO (sin verificar)` o `DETENIDO`; nunca lleva el motivo. Su `Resultado: COMPLETO (sin verificar: <qué>)` da `COMPLETO (sin verificar)`, y `Resultado: DETENIDO (<motivo>)` da `DETENIDO`.
 
