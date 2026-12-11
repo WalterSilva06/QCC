@@ -118,9 +118,9 @@ export function tono(porcentaje: number): 'success' | 'warning' | 'error' {
   return 'success'
 }
 
-/** 950 → «950», 96 200 → «96,2k», 200 000 → «200k», 1 000 000 → «1M». */
+/** 950 → «950», 96 200 → «96,2k», 200 000 → «200k», 1 000 000 → «1M» (desde 999 500, que en miles redondea a «1000k»). */
 export function tokens(n: number): string {
-  if (n >= 1_000_000) return `${decimal(n / 1_000_000)}M`
+  if (n >= 999_500) return `${decimal(n / 1_000_000)}M`
   if (n >= 1_000) return `${decimal(n / 1_000)}k`
 
   return String(Math.round(n))
@@ -191,14 +191,6 @@ export function cuando(desde: number, hasta: number): string {
 
 function dos(n: number): string {
   return n < 10 ? `0${n}` : String(n)
-}
-
-export function nombreVentana(kind: string): string {
-  if (kind === 'five_hour') return 'Límite 5 horas'
-  if (kind === 'seven_day') return 'Límite semanal'
-  if (kind === 'spend_limit') return 'Límite de gasto'
-
-  return kind.replace(/_/g, ' ')
 }
 
 export function nombreCorto(kind: string): string {

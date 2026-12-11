@@ -1119,7 +1119,7 @@ export const register: Register = on => {
     )
 
     /**
-     * Leyenda de los tramos de las barras de las dos tablas; se dibuja en «Inicio» y en «Gasto semanal».
+     * Leyenda de los tramos de las barras de las dos tablas; se dibuja en «Inicio» y en «Semana».
      * Va en filas (`repartir`) y ninguna pasa de 32 columnas.
      */
     const entradasLeyenda = [

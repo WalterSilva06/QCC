@@ -1,6 +1,6 @@
 import type { On, SessionContextBreakdown, SessionMeasureInput } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { Engine } from 'claude-code/testing'
+import type { Engine, Mounted } from 'claude-code/testing'
 
 import {
   agentesEnCurso,
@@ -146,6 +146,8 @@ describe('formato', () => {
     expect(tono(90)).toBe('error')
     expect(tokens(96_200)).toBe('96,2k')
     expect(tokens(200_000)).toBe('200k')
+    expect(tokens(999_499)).toBe('999k')
+    expect(tokens(999_500)).toBe('1M')
     expect(tokens(1_000_000)).toBe('1M')
     expect(falta(0, 2 * 3_600_000 + 10 * 60_000)).toBe('en 2 h 10 min')
     expect(falta(0, 27 * 3_600_000)).toBe('en 1 d 3 h')
@@ -864,7 +866,7 @@ describe('semana', () => {
     const s = resumir([r], h - 1, AHORA)
     const u = unirOrigenes(s)
 
-    // Antes de unir Sonnet (16) iba por delante del Opus principal (12); unido, Opus (18) pasa primero.
+    // Sin unir, Sonnet (16) va por delante del Opus principal (12); unido, Opus (18) va primero.
     expect(s.filas[0]?.modelo).toBe('Sonnet 5.5')
     expect(u.filas).toEqual([
       { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 18, salida: 3, sub: 6 },
@@ -976,7 +978,7 @@ describe('semana', () => {
     expect(textos).toContain('   100k')
     expect(textos.indexOf('esf   ')).toBe(-1)
 
-    // Gasto semanal: «Esta semana» sin «Esta sesión».
+    // Pestaña Semana: «Esta semana» sin «Esta sesión».
     await ui.press({ key: 'pestana-semana' })
     const textosSemana = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     expect(textosSemana).toContain('Esta semana')
@@ -1257,7 +1259,7 @@ describe('semana', () => {
     await ui.unmount()
   })
 
-  test('«Esta semana» vive en «Gasto semanal», siempre desplegada; Inicio no la dibuja y la pestaña se guarda', async ($, on) => {
+  test('«Esta semana» vive en «Semana», siempre desplegada; Inicio no la dibuja y la pestaña se guarda', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1297,7 +1299,7 @@ describe('semana', () => {
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.indexOf('Esta semana')
     expect(sem).toBeGreaterThan(-1)
-    // Con 32 columnas «Esta semana» lleva el total con salida: ya no hay botón que le quite sitio.
+    // Con 32 columnas «Esta semana» lleva el total con salida: ningún botón le quita sitio.
     expect(textos[sem + 1]).toBe('500k · sal 2k')
     // Las etiquetas de la semana llevan relleno: se comparan sin él.
     expect(textos.slice(sem).map(t => t.trimEnd())).toContain('Sonnet 5.5 low')
@@ -1486,7 +1488,7 @@ describe('semana', () => {
     }
   })
 
-  test('ninguna fila de encabezado supera el ancho, en Inicio ni en Gasto semanal', async ($, on) => {
+  test('ninguna fila de encabezado supera el ancho, en Inicio ni en Semana', async ($, on) => {
     motorSemana(on)
     motorResponde(on, 'claude-opus-5-5')
     await $.session.measure(MEDIDA)
@@ -2037,7 +2039,7 @@ describe('actividad (puro)', () => {
   })
 })
 
-type Ui = Awaited<ReturnType<Engine['ui']['mount']>>
+type Ui = Mounted<'terminal', 'Pane'>
 
 /** Deja correr las promesas pendientes del motor de prueba (la petición en curso avanza hasta su compuerta). */
 const esperar = () => new Promise<void>(r => setTimeout(r, 25))
@@ -2162,7 +2164,7 @@ describe('leyenda de colores en el panel', () => {
     }
   })
 
-  test('sin respuestas anotadas Inicio no dibuja la leyenda; Gasto semanal la deja igual', async ($, on) => {
+  test('sin respuestas anotadas Inicio no dibuja la leyenda; Semana la deja igual', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -2181,7 +2183,7 @@ describe('leyenda de colores en el panel', () => {
     await ui.unmount()
   })
 
-  test('la leyenda de Inicio cierra el grupo de la sesión, con margen propio; en Gasto semanal va pegada a la regla', async ($, on) => {
+  test('la leyenda de Inicio cierra el grupo de la sesión, con margen propio; en Semana va pegada a la regla', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -2353,7 +2355,7 @@ describe('actividad en el panel', () => {
     expect(inicio.filter(t => t === ' x0')).toHaveLength(1)
     expect(await coloresDe(ui, 'Opus 5.5 high')).toEqual(['subtle'])
 
-    // Gasto semanal: la tabla no lleva cuadrados.
+    // Pestaña Semana: la tabla no lleva cuadrados.
     await ui.press({ key: 'pestana-semana' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.indexOf('Esta semana')
@@ -2911,7 +2913,7 @@ describe('pestañas y agentes en el panel', () => {
     return { motor, ui }
   }
 
-  test('el resultado de Agent vuelve tal cual y su error sigue rechazando con el hook nuevo', async ($, on) => {
+  test('el resultado de Agent vuelve tal cual y su error sigue rechazando', async ($, on) => {
     const { motor, ui } = await conPanel($, on, PANE_ANCHO)
 
     motor.resultados.set('Explorar A', { agentId: 'agente-A', totalDurationMs: 1_000 })
@@ -3657,7 +3659,7 @@ describe('caché y contexto en el panel', () => {
     reloj.t = AHORA + 300_000
     expect(await lineaCache($)).toEqual({ texto: 'caché vencido · aciertos 92 %', color: 'error' })
 
-    // Tras /clear el caché de antes ya no vale.
+    // /clear borra el caché de la sesión que termina.
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
     expect((await lineaCache($)).texto).toBe('caché: tras la 1.ª respuesta')
   })

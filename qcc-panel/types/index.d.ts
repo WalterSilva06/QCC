@@ -98,7 +98,7 @@ export type ActividadFila = {
 /** La actividad por id de fila (`Opus 5.5|high|principal`, igual al de las filas de `Semana`). */
 export type Actividad = Record<string, ActividadFila>
 
-/** Las pestañas del panel: «Inicio», «Gasto semanal» y «Agentes». «Carpeta» es un botón, no una pestaña. «Agentes» solo aparece si hay algún agente anotado. */
+/** Las pestañas del panel: «Inicio», «Semana» y «Agentes». «Carpeta» es un botón, no una pestaña. «Agentes» solo aparece si hay algún agente anotado. */
 export type Pestana = 'inicio' | 'semana' | 'agentes'
 
 /** Un subagente visto en la sesión, tal como lo muestra la pestaña «Agentes». */
