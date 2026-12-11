@@ -27,9 +27,11 @@ Un Bash en primer plano, con `timeout: 600000`, sin stdin ni heredoc, exactament
 
 La salida del último Bash, el que no imprime `SIGUE`, es el bloque de cierre de opencode (`Resultado:`…`Queda para ti:`), más `TOKENS` y, si los hubo, `EDITÓ`, `COMANDOS PROHIBIDOS` y `EDITÓ SIN HERRAMIENTA`. Un código de salida 2 (sin el pedido) o `SIN RESPUESTA: <motivo>` es `DETENIDO (<motivo>)`.
 
-En un mismo mensaje: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | COMPLETO (sin verificar) | DETENIDO, según su Resultado>"` y `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --diff <la BASE de abajo> --stat`. Luego, sin texto antes ni después:
+En un mismo mensaje: `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<valor>"` y `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --diff <la BASE de abajo> --stat`. `<valor>` es uno de estos tres, tal cual: `COMPLETO`, `COMPLETO (sin verificar)` o `DETENIDO`; nunca lleva el motivo. Su `Resultado: COMPLETO (sin verificar: <qué>)` da `COMPLETO (sin verificar)`, y `Resultado: DETENIDO (<motivo>)` da `DETENIDO`.
 
-- el bloque de cierre de opencode tal cual, sin envolver en ``` (sin bloque: `Resultado: DETENIDO (<motivo>)`);
+Luego, sin texto antes ni después, estas líneas, cada una tal cual y en este orden:
+
+- el bloque de cierre de opencode tal cual, línea por línea, sin envolver en ``` y sin resumir (sin bloque: `Resultado: DETENIDO (<motivo>)`); la línea `EDITÓ:` no se muestra (`EDITÓ SIN HERRAMIENTA:` sí, abajo);
 - `Diff: <la salida de --stat>`;
 - `Comandos prohibidos: <los de su salida>` solo si su salida trae la línea `COMANDOS PROHIBIDOS:`, y `Editó sin herramienta: <los de su salida>` solo si trae `EDITÓ SIN HERRAMIENTA:`; sin esa línea no escribes nada sobre ellos. `REGISTRO: no (…)` de `--fin`, si salió;
 - `Opencode: <su línea TOKENS, sin «TOKENS: »>`;
