@@ -103,7 +103,7 @@ DIFF: <el comando DIFF con la BASE | git diff HEAD, si BASE es s/d>
 SUCIOS PREVIOS: <los de arriba | ninguno>
 VERIFICACIÓN: <una línea por comando: VERDE | ROJO (ya fallaba: motivo) | SIN PASOS>
 NO VERIFICADO: <lo que el pedido pide probar y no se corrió, con su motivo | nada>
-NOTAS: <lo que decidiste y lo que no hiciste, ≤ 5 líneas | ninguna>
+NOTAS: <lo que decidiste, lo que no hiciste y los archivos ignorados o fuera del repo que editaste, ≤ 5 líneas | ninguna>
 ```
 
 - RECHAZADO → antes de tocar nada, `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --arbol` (el estado que revisó). Después, por cada PROBLEMA:

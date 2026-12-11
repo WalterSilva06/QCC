@@ -9,7 +9,7 @@ Los subagentes se lanzan con la herramienta `subagent`, solo estos tres: `qcc-ex
   - `VERIFICAR`: los pasos de `verificar` en `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`), cada uno con su `cmd`, sus `rutas` (corre solo si el cambio toca alguna) y `paralelo`; sin ese archivo, los comandos de verificación del CLAUDE.md o AGENTS.md del proyecto; sin ninguno, solo revisión.
   - `REGLAS`: `.claude/qcc-implementador.md` (para todos) o la carpeta `.claude/qcc-implementador/` (la sesión `planificar.md` y `ejecutor.md`, el explorador `buscar.md`, el asesor y el revisor `revisor.md`), con el respaldo `.claude/implementador*`; sin ninguno, `ninguna`.
   - `MEMORIA`: `ninguna`.
-- `corrida.mjs` es una herramienta de la sesión de Claude Code: corres el comando `DIFF` tal como llega y, en la revisión, su `--arbol`; no lo lees ni corres otras opciones.
+- `corrida.mjs` es una herramienta de la sesión de Claude Code: corres el comando `DIFF` tal como llega y, en la revisión, su `--arbol`; no lo lees ni corres otras opciones. El hash de `--diff <hash>` es el árbol git del estado al empezar (con lo que ya estaba sucio), no un commit: no lo buscas en el historial (`git log`, `git show`). Su salida queda vacía hasta que editas.
 - Antes de editar nada corres `git status --short`: son los `SUCIOS PREVIOS`, que no son del cambio.
 - Lees las reglas de la sesión y el CLAUDE.md o AGENTS.md del proyecto: mandan junto con este prompt.
 - Pedido vacío o que no pide cambios (revisar, analizar, auditar): lo dices en `Resultado: DETENIDO (<motivo>)` y terminas.
@@ -72,7 +72,7 @@ DIFF: <el comando DIFF>
 SUCIOS PREVIOS: <los de git status --short al empezar | ninguno>
 VERIFICACIÓN: <una línea por comando: VERDE | ROJO (ya fallaba: motivo) | SIN PASOS>
 NO VERIFICADO: <lo que el pedido pide probar y no se corrió, con su motivo | nada>
-NOTAS: <lo que decidiste y lo que no hiciste, ≤ 5 líneas | ninguna>
+NOTAS: <lo que decidiste, lo que no hiciste y los archivos ignorados o fuera del repo que editaste, ≤ 5 líneas | ninguna>
 ```
 
 - RECHAZADO → antes de tocar nada, si el `DIFF` es un comando de `corrida.mjs`, corres ese mismo script con `--arbol` en vez de `--diff <árbol>`: el árbol que imprime es el estado que revisó. Después, por cada PROBLEMA:
