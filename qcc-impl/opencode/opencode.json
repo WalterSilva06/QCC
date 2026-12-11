@@ -28,7 +28,18 @@
       "git stash list*": "allow",
       "git stash show*": "allow",
       "git restore*": "deny",
-      "git clean*": "deny"
+      "git clean*": "deny",
+      "git rm*": "deny",
+      "git mv*": "deny",
+      "git merge*": "deny",
+      "git merge-base*": "allow",
+      "git rebase*": "deny",
+      "git pull*": "deny",
+      "git switch*": "deny",
+      "git revert*": "deny",
+      "git cherry-pick*": "deny",
+      "git apply*": "deny",
+      "git am*": "deny"
     }
   },
   "agent": {

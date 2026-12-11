@@ -62,9 +62,10 @@ const SHELL = /^(bash|shell)$/
 /**
  * Comandos de shell que escriben en git o crean o modifican archivos, mirados al principio de cada tramo del comando
  * (tras `|`, `;`, `&&`, `||`, `&`, `(` o un salto de línea, sin los `PREFIJOS`), para que una ruta o un texto con
- * esas palabras no cuente.
+ * esas palabras no cuente. La primera alternativa de las opciones de git son las que llevan su valor tras un espacio: lo
+ * que sigue a otra es el subcomando.
  */
-const GIT_ESCRIBE = /^git\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv)\b/
+const GIT_ESCRIBE = /^git\b(?:\s+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\s+\S+|(?!-[Cc]\s|--(?:git-dir|work-tree|namespace|config-env|attr-source)\s)-{1,2}[\w-]+(?:=\S+)?))*\s+(commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv|merge(?!-base)|rebase|pull|switch|revert|cherry-pick|apply|am)\b/
 const PROHIBIDOS = [
   GIT_ESCRIBE,
   /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,

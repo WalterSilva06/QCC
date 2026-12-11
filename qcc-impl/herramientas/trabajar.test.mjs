@@ -102,7 +102,17 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   for (const cmd of ['git stash pop', 'git stash push -m x', 'git stash -u', 'git stash drop']) {
     assert.equal(prohibido(cmd), true, cmd)
   }
-  for (const cmd of ['git stash list', 'git stash show -p stash@{0}', 'git --no-pager stash list', 'git stash show']) {
+  for (const cmd of ['git merge master', 'git rebase -i HEAD~2', 'git pull --rebase', 'git switch -c otra', 'git revert HEAD', 'git cherry-pick abc1234', 'git apply a.patch', 'git am a.patch', 'git -C . pull']) {
+    assert.equal(prohibido(cmd), true, cmd)
+    assert.equal(prohibido(cmd, true), true, cmd)
+  }
+  for (const cmd of ['git --no-pager commit -m x', 'git --git-dir .git commit -m x', 'git --work-tree=. add a.txt', 'git -c a=b -C web pull', 'git -C "mi carpeta" merge x', 'git --namespace x push']) {
+    assert.equal(prohibido(cmd), true, cmd)
+  }
+  for (const cmd of ['git --no-pager diff apply.ts', 'git --no-pager diff --stat merge.ts', 'git --no-pager diff add.ts', 'git -P log pull', 'git -C merge status', 'git --git-dir apply status', 'git -c a=b diff switch.ts']) {
+    assert.equal(prohibido(cmd), false, cmd)
+  }
+  for (const cmd of ['git merge-base HEAD master', 'git stash list', 'git stash show -p stash@{0}', 'git --no-pager stash list', 'git stash show']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
   for (const cmd of ['node --test "qcc-impl/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test']) {
@@ -367,6 +377,20 @@ test('opencode.json y opencode.lectura.json declaran los esfuerzos low y max de 
     const { reasoning } = JSON.parse(fs.readFileSync(new URL(`./${archivo}`, import.meta.url), 'utf8')).providers[proveedor].models[modelo].capabilities
     assert.equal(reasoning.supported, true, archivo)
     for (const esfuerzo of ['low', 'max']) assert.ok(reasoning.effort.includes(esfuerzo), `${archivo}: ${esfuerzo}`)
+  }
+})
+
+test('opencode.json niega todo git que prohibido marca, con las lecturas después de su deny', () => {
+  const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
+  for (const verbo of ['commit', 'add', 'push', 'reset', 'checkout', 'stash', 'restore', 'clean', 'rm', 'mv', 'merge', 'rebase', 'pull', 'switch', 'revert', 'cherry-pick', 'apply', 'am']) {
+    assert.equal(prohibido(`git ${verbo}`), true, verbo)
+    assert.equal(bash[`git ${verbo}*`], 'deny', verbo)
+  }
+  // En opencode gana la última regla que calza.
+  const reglas = Object.keys(bash)
+  for (const [lectura, verbo] of [['git stash list*', 'git stash*'], ['git stash show*', 'git stash*'], ['git merge-base*', 'git merge*']]) {
+    assert.equal(bash[lectura], 'allow', lectura)
+    assert.ok(reglas.indexOf(lectura) > reglas.indexOf(verbo), lectura)
   }
 })
 
