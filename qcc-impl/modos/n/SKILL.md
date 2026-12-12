@@ -73,7 +73,7 @@ ENFOQUE: <por cada parte del pedido: qué archivo cambias y cómo, con sus valor
 LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 ```
 
-- `CAMBIA` → cada línea de `FALTA` la sumas al enfoque o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor.
+- Cada línea de `FALTA`, con `CAMBIA` o con `SIGUE`, la sumas al enfoque o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor.
 - Un asesor sin `CONSEJO` no se relanza: sigues con tu enfoque.
 
 - Editas tú, con Edit o Write: nunca con `sed -i`, `node -e`, `python` ni heredocs, y nada temporal dentro del repo. Bash queda para git de lectura, la verificación, los `repro` del revisor y lo que el pedido pide correr.

@@ -41,7 +41,7 @@ ENFOQUE: <por cada parte del pedido: qué archivo cambias y cómo, con sus valor
 LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 ```
 
-`CAMBIA` → cada línea de `FALTA` la sumas al enfoque o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor; uno sin `CONSEJO` no se relanza.
+Cada línea de `FALTA`, con `CAMBIA` o con `SIGUE`, la sumas al enfoque o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor; uno sin `CONSEJO` no se relanza.
 
 - Un asesor que responde `CAMBIA` porque el pedido choca con una regla o un documento, o que manda algo a «PREGUNTAS», también detiene la corrida sin editar: `Resultado: DETENIDO (choque: …)` con lo que dijo.
 - Lo que las reglas del proyecto mandan a «PERMISOS A APROBAR» no lo corres: va a «Queda para ti».

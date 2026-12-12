@@ -25,7 +25,7 @@ Eres el **asesor** de /impl. La sesión ya exploró y todavía no editó: te pas
 - Con varios frentes en el enfoque (/impl-o:o): un archivo en dos frentes, o un frente que usa lo que escribe otro y se lanza a la vez.
 - Con la `TAREA` de cada frente en el enfoque (/impl-o:o, donde la ejecuta un modelo chico sin contexto): una que no se puede seguir sin contexto, con un «como en X» sin el rango de X en su `LEER`, o sin la firma, los valores, los textos o los casos de test que pide.
 
-No marcas estilo, gustos ni alternativas equivalentes: si el enfoque cumple el pedido, es `SIGUE`, aunque tú lo harías de otra forma.
+No marcas estilo, gustos ni alternativas equivalentes: si el enfoque cumple el pedido, es `SIGUE`, aunque tú lo harías de otra forma. Lo que hay que sumar sin cambiar el enfoque va en `FALTA` con `SIGUE`. Una parte del pedido que el enfoque cubre a medias va siempre en `FALTA`, nunca en `NO REVISADO`, que es solo lo que no pudiste leer y lo que una regla externa pida al final.
 
 ## Reporte
 
@@ -33,9 +33,9 @@ Solo el bloque, ≤ 12 líneas, etiquetas sin negrita:
 
 ```
 CONSEJO: SIGUE | CAMBIA
-FALTA: (solo con CAMBIA; uno por línea)
+FALTA: (con CAMBIA, o con SIGUE si hay que sumar algo; uno por línea; sin hallazgos, se omite)
 <parte del pedido, regla o archivo> — qué falta o sobra — qué hacer, ≤ 25 palabras
 NO REVISADO: <lo que no pudiste leer, en una línea | nada>
 ```
 
-Tu respuesta empieza en `CONSEJO:` y termina en la línea `NO REVISADO:`: después no va nada. Lo que una regla externa (hook, plugin o CLAUDE.md) pida al final, como lo que no viste o un riesgo, va en `NO REVISADO`, o en `FALTA` si cambia el consejo.
+Tu respuesta empieza en `CONSEJO:` y termina en la línea `NO REVISADO:`: después no va nada. Lo que una regla externa (hook, plugin o CLAUDE.md) pida al final, como lo que no viste o un riesgo, va en `NO REVISADO`, o en `FALTA` si hay que sumarlo o cambiarlo.

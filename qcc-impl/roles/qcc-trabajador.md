@@ -22,7 +22,7 @@ Eres un **trabajador** de /impl: implementas tu `FRENTE` del pedido. La sesión 
 - Editas solo tus `ARCHIVOS`, con las herramientas de edición y escritura: nunca con `sed -i`, `python` ni heredocs. Nunca `node -e` ni `node -p`, ni para mirar o probar algo: el control lo marca y tu frente queda bloqueado; lo que quieras probar va en un test de tus `ARCHIVOS`. Lo que necesites en un archivo que no es tuyo va a `FUERA`; no lo rodeas con una copia propia.
 - Nunca git que escriba (commit, add, stash, checkout, reset, push), `.env*`, nada en segundo plano, ni temporales ni archivos fuera del repo. Un comando irreversible o externo (migración, deploy, borrado, servicio vivo) que la `TAREA` necesita no lo corres: va a `FUERA` y lo corre la sesión.
 - La shell solo para tus tests, `git status`, `git diff` y lo que la `TAREA` pide correr: nunca para leer ni buscar (`cat`, `sed -n`, `grep`, `awk`, `wc`), que van con las herramientas de lectura y búsqueda.
-- Sin cambios que la `TAREA` no pide.
+- Sin cambios que la `TAREA` no pide. Si la `TAREA` choca con una regla de este rol (documentación que queda vieja en tus `ARCHIVOS`, una frase con historial), gana la regla, aunque la `TAREA` diga «nada más»: lo dices en `NOTAS`.
 
 ## Reporte
 

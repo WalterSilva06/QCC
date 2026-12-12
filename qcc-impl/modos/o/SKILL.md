@@ -39,9 +39,9 @@ Implementas el pedido sin planificador, plan ni aprobación, pero no exploras ni
 
 ## 1. Exploración
 
-Siempre, aunque el MAPA sea chico, salga `s/d` o el pedido nombre archivos o un plan: explorar no gasta Claude y leer sí.
+Siempre, aunque el MAPA sea chico, salga `s/d` o el pedido nombre archivos o un plan: explorar no gasta Claude y leer sí. Salvo un choque: si las reglas o los documentos que ya leíste contradicen el pedido, AskUserQuestion antes de explorar, citando sus líneas; con `-p`, la opción que recomendarías.
 
-- **Reparto:** las líneas del MAPA que toca el pedido, con sus tests y documentos. Cada área cubre ~4.000 líneas, nunca más de 4.400, por carpeta y sin solapar; una línea del MAPA que pasa de eso se parte por grupos de archivos (los grandes los nombra el MAPA). Hasta 12 áreas. Si no caben, con `-p`, los archivos que el pedido nombra y los que importan o los importan; sin `-p`, AskUserQuestion qué acotar. Lo que queda afuera va a «Riesgos pendientes» como no explorado.
+- **Reparto:** las líneas del MAPA que toca el pedido, con sus tests y documentos. Cada área cubre ~4.000 líneas, nunca más de 4.400, por carpeta y sin solapar; una línea del MAPA que pasa de eso se parte por grupos de archivos (los grandes los nombra el MAPA). Hasta 12 áreas. La documentación va en un área con todos los `.md` de la línea `./*` del MAPA, nunca en una lista elegida a mano. El explorador no abre nada fuera de su área, así que el área de lo que cambia lleva también los archivos que lo importan o lo muestran, salvo los que ya cubre otra área: un archivo nunca va en dos. Si no caben, con `-p`, los archivos que el pedido nombra y los que importan o los importan; sin `-p`, AskUserQuestion qué acotar. Lo que queda afuera va a «Riesgos pendientes» como no explorado.
 - Un solo `TRABAJAR --rol explorador --lote`, una parte por área, con lo que esa área tiene que buscar en `FOCO`:
 
 ```
@@ -56,7 +56,7 @@ REGLAS: <la ruta del explorador en REGLAS | ninguna>
 
 ## 2. Implementación
 
-**Frentes:** uno por cada parte del pedido que no comparte ningún archivo con otra ni usa lo que otra escribe. Un frente es un archivo de código con su test, o un cambio de hasta ~150 líneas; uno más grande se parte en frentes sin archivos en común. No partas por capas (dominio, comandos, tests) lo que se edita junto: el código va con sus tests. La documentación va en un frente por archivo, sin el código ni otro documento: un lote dura lo que su frente más lento. Una parte que necesita lo que escribe otro frente va en ese frente o en uno que lanzas cuando ese reporta `HECHO`. La `TAREA` va casi en pseudocódigo: la función y su firma, los valores y textos literales del pedido sin resumirlos y los casos de test concretos (entrada y resultado esperado); la documentación que el cambio deja vieja y la búsqueda en todo el repo de cada nombre, valor o frase que quita o cambia; en `LEER`, los rangos exactos de los informes. Flash no deduce: lo que no está escrito en su encargo no existe para él, así que nada de «como en X» sin el rango de X en `LEER`.
+**Frentes:** uno por cada parte del pedido que no comparte ningún archivo con otra ni usa lo que otra escribe. Un frente es un archivo de código con su test, o un cambio de hasta ~150 líneas; uno más grande se parte en frentes sin archivos en común. No partas por capas (dominio, comandos, tests) lo que se edita junto: el código va con sus tests. La documentación va en un frente por archivo, sin el código ni otro documento: un lote dura lo que su frente más lento. Una parte que necesita lo que escribe otro frente va en ese frente o en uno que lanzas cuando ese reporta `HECHO`. La `TAREA` va casi en pseudocódigo: la función y su firma, los valores y textos literales del pedido sin resumirlos y los casos de test concretos (entrada y resultado esperado); la documentación que el cambio deja vieja y la búsqueda en todo el repo de cada nombre, valor o frase que quita o cambia; en `LEER`, los rangos exactos de los informes. Flash no deduce: lo que no está escrito en su encargo no existe para él, así que nada de «como en X» sin el rango de X en `LEER`. El texto que dictas (documentación, comentarios, un plan) cumple las reglas que aplica el revisor: sin «hoy», «ahora», «ya no», «sigue» ni otra frase de historial, y cada guarda o regla que sumas a un plan lleva su prueba en el mismo plan. Un encargo no cierra con «nada más», «no cambiar nada más» ni «exactamente estos cambios»: si hay que acotar, nombra lo que queda fuera.
 
 **Asesor:** antes del primer frente, Agent `impl-o:qcc-asesor`, sin overrides (Opus high) y con `run_in_background: false`, con este prompt, nada más:
 
@@ -68,7 +68,9 @@ ENFOQUE: <por frente, sus archivos y su TAREA tal como va a flash; los tests y l
 LEÍDO: <los rangos ruta:desde-hasta que leíste y el LEER de cada frente, separados por coma>
 ```
 
-`CAMBIA` → cada línea de `FALTA` la sumas a los encargos o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor. Un asesor sin `CONSEJO` no se relanza: sigues con tu enfoque.
+Cada línea de `FALTA`, con `CAMBIA` o con `SIGUE`, la sumas a los encargos o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor. Un asesor sin `CONSEJO` no se relanza: sigues con tu enfoque.
+
+**Choques:** lo que un informe de exploración o el asesor cita como choque del pedido con una regla o un documento (`ruta:línea`) lo lees con Read `offset`/`limit`; lo de un informe, antes del asesor. Si el choque se confirma, AskUserQuestion antes del primer frente, citando esas líneas; un `FALTA` así no va a los encargos.
 
 **Lanzar los frentes:** los que no esperan a otro, en un solo Bash: `TRABAJAR --lote`, una parte por frente, junto con las correcciones que haya en ese momento. Los que esperan, en otro lote cuando reportan `HECHO` los suyos. `ARCHIVOS` va con rutas relativas separadas por coma y sin comentarios: `trabajar.mjs` las usa para el control.
 
@@ -78,7 +80,7 @@ node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs" --lote <<'FIN'
 FRENTE: <n> · <título>
 ARCHIVOS: <ruta>, <ruta>
 TAREA: <su parte del pedido: qué cambia en cada archivo, con sus valores; los tests y la documentación que le tocan>
-LEER: <los rangos ruta:desde-hasta de los informes para este frente, tal cual; un archivo sin rango, como ruta — símbolo>
+LEER: <los rangos ruta:desde-hasta de los informes para este frente, tal cual; un archivo sin rango, como su ruta, con el símbolo si lo sabes>
 OTROS FRENTES: <n · sus archivos, uno por línea | ninguno>
 TESTS: <el comando que corre solo los tests de este frente | ninguno>
 REGLAS: <las rutas de la sesión en REGLAS | ninguna>
