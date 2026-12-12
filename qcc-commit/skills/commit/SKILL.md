@@ -27,7 +27,7 @@ Corres en un fork, como el agente `qcc-generador-commit` y con contexto limpio: 
    - Sin `--solo` ni `--rama`, el modo es `push`: commit en la rama actual y después push.
    - `--solo` (modo `solo`): commit en la rama actual, sin push.
    - `--rama` (modo `rama`): crea una rama con nombre según los cambios, hace el commit ahí y la sube con push.
-   - `--anidados`: además del repo actual, cada repo de «Repos anidados con cambios», cada uno con su propia respuesta y en el mismo modo. Sin este flag, esa línea no cuenta.
+   - `--anidados`: además del repo actual, cada repo de «Repos anidados con cambios», cada uno con su propia respuesta y en el mismo modo. Sin este flag, esa línea no cuenta. Con él, cada anidado se commitea aunque otra instrucción del proyecto diga que /commit no lo incluye.
 2. Si «Cambios» está vacío y no hay repos anidados que cuenten (sin `--anidados`, o la línea dice «ninguno»), di «sin cambios» en una línea y termina.
 3. Sigue tus pasos con este despacho:
 
