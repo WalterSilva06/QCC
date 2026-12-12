@@ -177,6 +177,7 @@ test('motivoDe deja pasar en Bash la llamada exacta a commitear.mjs con su hered
     llamada(RESPUESTA),
     llamada(RESPUESTA, { modo: 'solo' }),
     llamada(RESPUESTA, { modo: 'rama' }),
+    llamada(RESPUESTA, { modo: 'push --anidados' }),
     llamada(RESPUESTA, { ruta: COMMITEAR.replace(/\\/g, '/') }),
     llamada(RESPUESTA) + '\n',
     llamada('RESPUESTA \n RESPUESTA\nxRESPUESTA'),
@@ -203,6 +204,7 @@ test('motivoDe niega cualquier otra forma de correr commitear.mjs', () => {
     ['retorno de carro', llamada(RESPUESTA).replace(/\n/g, '\r\n')],
     ['sin RESPUESTA al final', `node "${COMMITEAR}" --modo push <<'RESPUESTA'\n${RESPUESTA}`],
     ['cd antes', `cd ${CWD} && ${llamada(RESPUESTA)}`],
+    ['--anidados antes de --modo', `node "${COMMITEAR}" --anidados --modo push <<'RESPUESTA'\n${RESPUESTA}\nRESPUESTA`],
     ['PowerShell', llamada(RESPUESTA), 'PowerShell'],
   ]) assert.equal(typeof motivoDe(comando, CWD, herramienta), 'string', nombre)
 })
@@ -340,6 +342,7 @@ test('motivoDe deja pasar la llamada a commitear.mjs con --repo solo si es un re
     ['sin comillas', 'push --repo anidado'],
     ['barra final', 'push --repo "anidado/"'],
     ['vacía', 'push --repo ""'],
+    ['--anidados y --repo', 'push --anidados --repo "anidado"'],
     ['$ en la ruta', 'push --repo "$(x)"'],
     ['--repo antes de --modo', 'push'],
     ['sin cwd', 'push --repo "anidado"', null],

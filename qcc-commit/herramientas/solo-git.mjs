@@ -31,8 +31,9 @@ const HEAD_FINAL = /[ \t]*\|[ \t]*head(?:[ \t]+(?:-[0-9]+|-n[ \t]+[0-9]+))?[ \t]
 const CD = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))\s*(?:&&|;)\s*/
 // El único script que corre el agente: el commitear.mjs hermano de esta guardia. La ruta va entre comillas dobles, sin `$`
 // ni comilla invertida (bash las expande) y sin barra final (un `\"` escaparía la comilla).
-// Con `--repo "<ruta>"`, la misma llamada para un repo anidado, con las mismas reglas para su ruta.
-const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --repo "([^"$`]*[^"$`\\/])")? <<'RESPUESTA'$/
+// Con `--anidados` o `--repo "<ruta>"` (uno de los dos), la misma llamada para todos los repos anidados con cambios o para
+// uno en particular, con las mismas reglas para su ruta.
+const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --anidados| --repo "([^"$`]*[^"$`\\/])")? <<'RESPUESTA'$/
 const COMMITEAR = normalizarRuta(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
 
 /**
@@ -99,8 +100,9 @@ export function esRepoAnidado(ruta, cwd) {
 
 /**
  * Si el comando es la llamada a `commitear.mjs` que se permite, solo en Bash: la primera línea
- * `node "<commitear.mjs hermano>" --modo <push|solo|rama> [--repo "<repo anidado>"] <<'RESPUESTA'`, el cuerpo y `RESPUESTA`
- * como última línea y la única así (se tolera un salto final). El delimitador entre comillas hace que bash no expanda el cuerpo.
+ * `node "<commitear.mjs hermano>" --modo <push|solo|rama> [--anidados | --repo "<repo anidado>"] <<'RESPUESTA'`, el cuerpo
+ * y `RESPUESTA` como última línea y la única así (se tolera un salto final). El delimitador entre comillas hace que bash no
+ * expanda el cuerpo.
  * @param {string} comando
  * @param {unknown} cwd
  * @param {string} herramienta

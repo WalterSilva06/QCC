@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Hace los commits de /commit a partir de la respuesta del agente qcc-generador-commit.
-// Uso: node commitear.mjs --modo <push|solo|rama> [--repo <ruta>] [--archivo <ruta>]   (sin --archivo, la respuesta va por stdin)
+// Uso: node commitear.mjs --modo <push|solo|rama> [--anidados] [--repo <ruta>] [--archivo <ruta>]   (sin --archivo, la respuesta va por stdin)
 //      node commitear.mjs --anidados   (imprime los repos git anidados con cambios, uno por línea, o «ninguno»)
 // Con --repo, todo corre en ese repo anidado (una carpeta ignorada con su propio `.git`, ver reposAnidados en solo-git.mjs).
+// Con --anidados junto a --modo, la salida termina avisando los repos anidados que quedan con cambios, para que el agente siga con ellos.
 // Crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado del
 // índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo, revisa lo que quedó sin commit,
 // hace el push (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas
@@ -17,7 +18,7 @@ import { esRepoAnidado, reposAnidados } from './solo-git.mjs'
 
 const WIN = process.platform === 'win32'
 const MODOS = ['push', 'solo', 'rama']
-const USO = 'Uso: node commitear.mjs --modo <push|solo|rama> [--repo <ruta>] [--archivo <ruta>] (sin --archivo, la respuesta va por stdin), o node commitear.mjs --anidados'
+const USO = 'Uso: node commitear.mjs --modo <push|solo|rama> [--anidados] [--repo <ruta>] [--archivo <ruta>] (sin --archivo, la respuesta va por stdin), o node commitear.mjs --anidados'
 const TOPE_VINETA = 72
 const ATRIBUCION = /co-authored-by|generated with \[?claude|claude\.ai\/code|claude-session/i
 const RAMA_VALIDA = /^\w[\w./-]*$/
@@ -286,6 +287,11 @@ function anotar(modo, r) {
   }
 }
 
+/** Repos git anidados del cwd con cambios sin commit. */
+function anidadosConCambios() {
+  return reposAnidados(process.cwd()).filter((d) => git(['-C', d, 'status', '--porcelain']).stdout.trim())
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const valor = (nombre) => {
@@ -293,13 +299,19 @@ async function main() {
     return i >= 0 ? args[i + 1] : undefined
   }
   if (args.length === 1 && args[0] === '--anidados') {
-    const conCambios = reposAnidados(process.cwd()).filter((d) => git(['-C', d, 'status', '--porcelain']).stdout.trim())
+    const conCambios = anidadosConCambios()
     process.stdout.write(`${conCambios.join('\n') || 'ninguno'}\n`)
     return
   }
   const modo = valor('--modo')
   const archivo = valor('--archivo')
   const repo = valor('--repo')
+  const anidados = args.includes('--anidados')
+  if (anidados && args.includes('--repo')) {
+    process.stderr.write(`--anidados y --repo no van juntos\n${USO}\n`)
+    process.exitCode = 2
+    return
+  }
   if (!MODOS.includes(modo) || (args.includes('--archivo') && !archivo) || (!archivo && process.stdin.isTTY)) {
     process.stderr.write(`${USO}\n`)
     process.exitCode = 2
@@ -324,7 +336,15 @@ async function main() {
   if (repo) process.chdir(repo)
   const r = commitear(leerRespuesta(texto), modo)
   const aviso = anotar(modo, r)
-  process.stdout.write(`${r.texto}\n${aviso ? `${aviso}\n` : ''}`)
+  const pendientes = anidados ? anidadosConCambios() : []
+  const cierre = [
+    r.texto,
+    aviso,
+    pendientes.length
+      ? `Anidados pendientes: ${pendientes.join(', ')}. Sigue con cada uno: lee ese repo y llama commitear.mjs --modo ${modo} --repo "<ruta>" con su respuesta. No cierres antes.`
+      : null,
+  ].filter(Boolean)
+  process.stdout.write(`${cierre.join('\n')}\n`)
   process.exitCode = r.codigo
 }
 

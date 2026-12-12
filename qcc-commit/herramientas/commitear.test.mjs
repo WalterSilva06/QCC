@@ -383,3 +383,45 @@ test('--repo a lo que no es un repo anidado sale con 2 sin tocar git', () => {
   assert.equal(sinValor.status, 2)
   assert.equal(git(suelto.dir, 'status', '--short'), 'M base.txt')
 })
+
+test('--modo solo --anidados cierra con la línea de anidados pendientes y la llamada para cada uno', () => {
+  const { dir, anidado } = conAnidados()
+  escribir(dir, 'padre.txt', 'p\n')
+  const ruta = path.relative(dir, anidado.dir)
+  const r = correr(dir, 'solo', respuesta({ commits: [[['padre.txt'], 'Agrega padre']] }), ['--anidados'])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.ok(r.stdout.split('\n').includes(`Anidados pendientes: ${ruta}. Sigue con cada uno: lee ese repo y llama commitear.mjs --modo solo --repo "<ruta>" con su respuesta. No cierres antes.`), r.stdout)
+  assert.equal(git(dir, 'log', '-1', '--format=%B'), 'Agrega padre')
+})
+
+test('sin --anidados, el cierre no nombra anidados pendientes', () => {
+  const { dir } = conAnidados()
+  escribir(dir, 'padre.txt', 'p\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['padre.txt'], 'Agrega padre']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.doesNotMatch(r.stdout, /Anidados pendientes/)
+})
+
+test('--modo solo --anidados sin anidados con cambios no agrega la línea', () => {
+  const { dir, anidado } = conAnidados()
+  git(anidado.dir, 'add', '-A')
+  git(anidado.dir, 'commit', '-q', '-m', 'Limpia')
+  escribir(dir, 'padre.txt', 'p\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['padre.txt'], 'Agrega padre']] }), ['--anidados'])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.doesNotMatch(r.stdout, /Anidados pendientes/)
+})
+
+test('--anidados junto a --repo sale con 2 sin commitear en ningún repo', () => {
+  const { dir, anidado } = conAnidados()
+  escribir(dir, 'padre.txt', 'p\n')
+  const headPadre = git(dir, 'rev-parse', 'HEAD')
+  const headAnidado = git(anidado.dir, 'rev-parse', 'HEAD')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['base.txt'], 'Cambia la base']] }), ['--anidados', '--repo', 'anidado'])
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /^--anidados y --repo no van juntos\nUso: /)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), headPadre)
+  assert.equal(git(anidado.dir, 'rev-parse', 'HEAD'), headAnidado)
+  assert.match(git(dir, 'status', '--short'), /^\?\? padre\.txt$/m)
+  assert.equal(git(anidado.dir, 'status', '--short'), 'M base.txt')
+})
