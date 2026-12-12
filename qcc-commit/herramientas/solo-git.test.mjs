@@ -2,9 +2,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { motivoDe, esAgenteDeCommit, normalizarRuta } from './solo-git.mjs'
+import { motivoDe, esAgenteDeCommit, normalizarRuta, reposAnidados } from './solo-git.mjs'
 
 const RUTA = fileURLToPath(new URL('./solo-git.mjs', import.meta.url))
 
@@ -20,6 +22,15 @@ const PERMITIDOS = [
   'git -c core.quotePath=false status --short',
   'git -c core.quotepath=false status --short -uall -- src/',
   'git -c core.quotePath=false diff -- "diseño.md"',
+  "git -c core.quotePath=false diff HEAD -- 'sucursales/$id.tsx'",
+  "git diff -- '$(whoami)'",
+  'git status --short 2>/dev/null',
+  'git log -8 --format=%s 2>/dev/null -- a.txt',
+  'git diff 2>/dev/null -- x',
+  'git log | head',
+  'git log | head -20',
+  'git log | head -n 20',
+  'git log -8 --format=%s 2>/dev/null | head -n 20',
 ]
 
 const NEGADOS = [
@@ -69,6 +80,31 @@ const NEGADOS = [
   ['comodín *', 'git diff --out*=f'],
   ['comodín ?', 'git diff --outpu?=f'],
   ['comodín [', 'git diff --outpu[t]=f'],
+  ['$ sin comillas', 'git diff HEAD -- sucursales/$id.tsx'],
+  ['$ entre comillas dobles', 'git diff -- "sucursales/$id.tsx"'],
+  ['comilla simple dentro de dobles', `git diff -- "'$HOME'"`],
+  ['comillas simples escapadas', "git diff -- \\'$HOME\\'"],
+  ['comilla simple sin cerrar', "git diff -- 'a"],
+  ['barra invertida y salto de línea', 'git diff --\\\noutput=robado.txt'],
+  ['barra invertida y salto de línea entre comillas dobles', 'git diff -- "--\\\noutput=robado.txt"'],
+  ['barra invertida y salto de línea con --ext-diff', 'git diff --\\\next-diff'],
+  ['barra invertida y CRLF', 'git diff --\\\r\noutput=robado.txt'],
+  ['barra invertida y CRLF entre comillas dobles', 'git diff -- "--\\\r\noutput=robado.txt"'],
+  ['barra invertida y CRLF con --ext-diff', 'git diff --\\\r\next-diff'],
+  ['2>/dev/null tras un salto de línea', 'git status\n2>/dev/null rm x'],
+  ['2>/dev/null con sufijo', 'git status 2>/dev/nullx'],
+  ['2>/dev/null con barra', 'git status 2>/dev/null/x'],
+  ['stderr a un archivo', 'git status 2>f'],
+  ['stdout a un archivo', 'git status >f'],
+  ['stderr y stdout a /dev/null', 'git status &>/dev/null'],
+  ['stderr al stdout', 'git status 2>&1'],
+  ['head con archivo', 'git log | head archivo'],
+  ['head y otro comando', 'git log | head; rm x'],
+  ['head y otra tubería', 'git log | head | cat'],
+  ['head -c', 'git log | head -c 5'],
+  ['head -n sin número', 'git log | head -n'],
+  ['tail', 'git log | tail'],
+  ['head con redirección', 'git log | head > f'],
 ]
 
 test('motivoDe permite los comandos git simples', () => {
@@ -91,17 +127,18 @@ test('motivoDe niega lo que no es texto', () => {
 
 const CWD = 'D:\\GitHub-Personal\\repo'
 
-test('motivoDe acepta un 2>/dev/null final en Bash y un cd al cwd del evento', () => {
+test('motivoDe acepta un 2>/dev/null en cualquier lugar del comando en Bash y un cd al cwd del evento', () => {
   for (const comando of [
     'git diff HEAD -U1 -- src/a.ts 2>/dev/null',
     'git -c core.quotePath=false diff HEAD -- a.md  2>/dev/null  ',
+    'git diff 2>/dev/null -- x',
     'cd D:/GitHub-Personal/repo && git diff HEAD --stat',
     'cd "D:/GitHub-Personal/repo/" && git status --short 2>/dev/null',
     "cd 'D:\\GitHub-Personal\\repo'; git log -8 --format=%s",
   ]) assert.equal(motivoDe(comando, CWD, 'Bash'), null, comando)
 })
 
-test('motivoDe niega el cd a otra carpeta, sin cwd o con metacaracteres, y el 2>/dev/null fuera de lugar o en PowerShell', () => {
+test('motivoDe niega el cd a otra carpeta, sin cwd o con metacaracteres, y el 2>/dev/null mal formado o en PowerShell', () => {
   for (const [nombre, comando, cwd, herramienta] of [
     ['cd a otra carpeta', 'cd D:/otro && git status', CWD],
     ['cd relativo', 'cd .. && git status', CWD],
@@ -110,11 +147,12 @@ test('motivoDe niega el cd a otra carpeta, sin cwd o con metacaracteres, y el 2>
     ['cd y push', 'cd D:/GitHub-Personal/repo && git push', CWD],
     ['cd y otro comando', 'cd D:/GitHub-Personal/repo && git status && rm x', CWD],
     ['ruta con $', 'cd "D:/a$b" && git status', 'D:/a$b'],
-    ['2>/dev/null en medio', 'git diff 2>/dev/null -- x', CWD],
     ['2>/dev/null y otro comando', 'git status 2>/dev/null && rm x', CWD],
     ['stdout a /dev/null', 'git status > /dev/null', CWD],
     ['stderr a un archivo', 'git status 2>/tmp/x', CWD],
     ['2>/dev/null en PowerShell', 'git status 2>/dev/null', CWD, 'PowerShell'],
+    ['metacaracteres entre comillas simples en PowerShell', "git diff -- 'sucursales/$id.tsx'", CWD, 'PowerShell'],
+    ['| head en PowerShell', 'git log | head', CWD, 'PowerShell'],
   ]) assert.equal(typeof motivoDe(comando, cwd, herramienta), 'string', nombre)
 })
 
@@ -231,6 +269,92 @@ test('hook real: sin agent_type (sesión principal) o con otro agente, ni un git
 test('hook real: PowerShell del agente de commits con git commit se niega', () => {
   const r = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'PowerShell', tool_input: { command: 'git commit -m x' } }))
   assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny')
+})
+
+/**
+ * Repo temporal con `anidado/` (ignorada, repo propio), `vacia/` (ignorada, sin `.git`) y `suelto/` (repo propio, sin
+ * ignorar). Devuelve su raíz.
+ */
+function conAnidado() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-solo-git-'))
+  test.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' })
+  git(dir, 'init', '-q')
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'anidado/\nvacia/\n')
+  for (const nombre of ['anidado', 'suelto']) {
+    fs.mkdirSync(path.join(dir, nombre))
+    git(path.join(dir, nombre), 'init', '-q')
+  }
+  fs.mkdirSync(path.join(dir, 'vacia'))
+  fs.writeFileSync(path.join(dir, 'vacia', 'x.txt'), 'x\n')
+  return dir
+}
+
+const PADRE = conAnidado()
+
+test('reposAnidados: solo las carpetas ignoradas con su propio .git; fuera de un repo, ninguna', () => {
+  assert.deepEqual(reposAnidados(PADRE), ['anidado'])
+  assert.deepEqual(reposAnidados(os.tmpdir()), [])
+})
+
+test('motivoDe acepta git -C <repo anidado>, relativo o absoluto, en Bash y PowerShell', () => {
+  const absoluta = path.join(PADRE, 'anidado').replace(/\\/g, '/')
+  for (const [comando, herramienta = 'Bash'] of [
+    ['git -C anidado status --short'],
+    ['git -C anidado -c core.quotePath=false diff HEAD -- a.md'],
+    ['git -C "anidado" log -8 --format=%s'],
+    ["git -C 'anidado/' show --stat HEAD"],
+    [`git -C ${absoluta} status --short`],
+    [`cd ${PADRE.replace(/\\/g, '/')} && git -C anidado status --short 2>/dev/null`],
+    ['git -C anidado status --short', 'PowerShell'],
+    [`git -C ${path.join(PADRE, 'anidado')} status --short`, 'PowerShell'],
+  ]) assert.equal(motivoDe(comando, PADRE, herramienta), null, comando)
+})
+
+test('motivoDe niega git -C a lo que no es un repo anidado, sin cwd o con otra forma', () => {
+  for (const [nombre, comando, cwd = PADRE] of [
+    ['carpeta ignorada sin .git', 'git -C vacia status'],
+    ['repo sin ignorar', 'git -C suelto status'],
+    ['carpeta padre', 'git -C .. status'],
+    ['carpeta que no existe', 'git -C otra status'],
+    ['sin cwd', 'git -C anidado status', null],
+    ['sin ruta', 'git -C'],
+    ['sin subcomando', 'git -C anidado'],
+    ['push', 'git -C anidado push'],
+    ['dos -C', 'git -C anidado -C anidado status'],
+    ['-C después de -c', 'git -c core.quotePath=false -C anidado status'],
+    ['otro -c', 'git -C anidado -c core.pager=x log'],
+    ['--output', 'git -C anidado diff --output=f'],
+    ['comilla sin cerrar', 'git -C "anidado status'],
+    ['barra invertida en Bash', `git -C ${path.join(PADRE, 'anidado').replace(/\//g, '\\')} status`],
+    ['metacaracteres', 'git -C anidado status && rm x'],
+  ]) assert.equal(typeof motivoDe(comando, cwd, 'Bash'), 'string', nombre)
+})
+
+test('motivoDe deja pasar la llamada a commitear.mjs con --repo solo si es un repo anidado', () => {
+  assert.equal(motivoDe(llamada(RESPUESTA, { modo: 'push --repo "anidado"' }), PADRE, 'Bash'), null)
+  assert.equal(motivoDe(llamada(RESPUESTA, { modo: 'rama --repo "anidado"' }), PADRE, 'Bash'), null)
+  for (const [nombre, modo, cwd = PADRE] of [
+    ['carpeta ignorada sin .git', 'push --repo "vacia"'],
+    ['repo sin ignorar', 'push --repo "suelto"'],
+    ['sin comillas', 'push --repo anidado'],
+    ['barra final', 'push --repo "anidado/"'],
+    ['vacía', 'push --repo ""'],
+    ['$ en la ruta', 'push --repo "$(x)"'],
+    ['--repo antes de --modo', 'push'],
+    ['sin cwd', 'push --repo "anidado"', null],
+  ]) {
+    const comando = nombre === '--repo antes de --modo'
+      ? `node "${COMMITEAR}" --repo "anidado" --modo push <<'RESPUESTA'\n${RESPUESTA}\nRESPUESTA`
+      : llamada(RESPUESTA, { modo })
+    assert.equal(typeof motivoDe(comando, cwd, 'Bash'), 'string', nombre)
+  }
+})
+
+test('hook real: git -C al repo anidado del cwd pasa; a una carpeta ignorada sin .git se niega', () => {
+  const evento = (command) => JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd: PADRE, tool_input: { command } })
+  assert.equal(correr(evento('git -C anidado status --short')).stdout, '')
+  assert.equal(JSON.parse(correr(evento('git -C vacia status --short')).stdout).hookSpecificOutput.permissionDecision, 'deny')
 })
 
 test('hooks.json declara solo-git para Bash y PowerShell, y el agente no declara hooks', () => {

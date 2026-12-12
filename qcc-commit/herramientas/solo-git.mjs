@@ -1,29 +1,38 @@
 #!/usr/bin/env node
 // Guardia PreToolUse del agente qcc-generador-commit: solo deja pasar git status, diff, log y show simples, y su llamada a
 // commitear.mjs con la respuesta en un heredoc (solo en Bash, en la forma exacta de esLlamadaACommitear).
-// La única opción global permitida es `-c core.quotePath=false`, para ver las rutas con tildes sin escapar.
-// Acepta además un `2>/dev/null` final (solo en Bash) y un `cd <ruta> &&` (o `;`) inicial si <ruta> es el cwd
-// del evento: ninguno cambia lo que corre git, y el resto se valida igual.
+// La única opción global permitida es `-c core.quotePath=false`, para ver las rutas con tildes sin escapar, y antes de ella
+// `-C <ruta>` si <ruta> es un repo git anidado (una carpeta ignorada con su propio `.git`, ver reposAnidados).
+// En Bash acepta además un `2>/dev/null` en cualquier posición, un `| head` (con o sin `-N` o `-n N`) como último tramo,
+// los metacaracteres de shell entre comillas simples (`'app/(auth)/[id]/page.tsx'`) y un `cd <ruta> &&` (o `;`) inicial
+// si <ruta> es el cwd del evento: ninguno cambia lo que corre git, y el resto se valida igual.
 // Hook del plugin (`hooks/hooks.json`): corre en cada Bash y PowerShell de la sesión, y solo vigila cuando el `agent_type`
 // del evento es `commit:qcc-generador-commit` (los agentes de un plugin ignoran `hooks:` en su frontmatter). Con otro
 // agente, o sin él (la sesión principal), no hace nada: si no, bloquearía todo Bash.
 // Lee el evento por stdin y, si el comando no se permite, imprime un deny. No escribe registros.
+import fs from 'node:fs'
 import path from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const WIN = process.platform === 'win32'
 const SUBCOMANDOS = ['status', 'diff', 'log', 'show']
 const SIN_ESCAPAR = /^core\.quotepath=false$/i
-// Saltos de línea, operadores de shell, llaves (bash las expande) y comodines (globs).
+// Saltos de línea, operadores de shell, llaves (bash las expande), comodines (globs) y `$` (bash lo expande): fuera de
+// comillas simples se niegan, y dentro de ellas bash los deja literales.
 const METACARACTERES = /[\n\r;&|<>`$(){}*?[]/
 // Opciones largas que escriben archivos o ejecutan programas.
 const LARGAS_PROHIBIDAS = ['--output', '--ext-diff', '--exec']
-// En PowerShell, `2>/dev/null` escribiría un archivo: el sufijo solo se acepta en Bash.
-const SIN_STDERR = /\s+2>\/dev\/null\s*$/
+// El token `2>/dev/null` (solo en Bash) descarta la salida de error sin cambiar lo que corre git. Lo delimitan espacios
+// o tabs, nunca saltos de línea; en PowerShell escribiría un archivo, así que se niega.
+const SIN_STDERR = /(^|[ \t])2>\/dev\/null(?=[ \t]|$)/g
+// El último tramo `| head` (con o sin `-N` o `-n N`) solo recorta la salida de un comando de lectura.
+const HEAD_FINAL = /[ \t]*\|[ \t]*head(?:[ \t]+(?:-[0-9]+|-n[ \t]+[0-9]+))?[ \t]*$/
 const CD = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))\s*(?:&&|;)\s*/
 // El único script que corre el agente: el commitear.mjs hermano de esta guardia. La ruta va entre comillas dobles, sin `$`
 // ni comilla invertida (bash las expande) y sin barra final (un `\"` escaparía la comilla).
-const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama) <<'RESPUESTA'$/
+// Con `--repo "<ruta>"`, la misma llamada para un repo anidado, con las mismas reglas para su ruta.
+const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --repo "([^"$`]*[^"$`\\/])")? <<'RESPUESTA'$/
 const COMMITEAR = normalizarRuta(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
 
 /**
@@ -63,29 +72,95 @@ export function normalizarRuta(ruta, win = WIN) {
 }
 
 /**
- * Si el comando es la llamada a `commitear.mjs` que se permite, solo en Bash: la primera línea
- * `node "<commitear.mjs hermano>" --modo <push|solo|rama> <<'RESPUESTA'`, el cuerpo y `RESPUESTA` como última línea y la
- * única así (se tolera un salto final). El delimitador entre comillas hace que bash no expanda el cuerpo.
- * @param {string} comando
- * @param {string} herramienta
- * @returns {boolean}
+ * Los repos git anidados de `cwd`: las carpetas ignoradas por `.gitignore` que tienen su propio `.git`, relativas a `cwd`
+ * y sin barra final. Fuera de un repo git, ninguno.
+ * @param {string} cwd
+ * @returns {string[]}
  */
-function esLlamadaACommitear(comando, herramienta) {
-  if (herramienta !== 'Bash' || comando.includes('\r')) return false
-  const lineas = comando.replace(/\n$/, '').split('\n')
-  const ruta = lineas[0].match(LLAMADA)?.[1]
-  return ruta !== undefined && normalizarRuta(ruta) === COMMITEAR && lineas.indexOf('RESPUESTA') === lineas.length - 1
+export function reposAnidados(cwd) {
+  const r = spawnSync('git', ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory'], { cwd, encoding: 'utf8', windowsHide: true })
+  if (r.status !== 0) return []
+
+  return r.stdout.split('\0').filter((d) => d.endsWith('/') && fs.existsSync(path.join(cwd, d, '.git'))).map((d) => d.slice(0, -1))
 }
 
 /**
- * Quita el `2>/dev/null` final (solo en Bash) y el `cd <ruta> &&` o `cd <ruta>;` inicial si <ruta> es `cwd`.
+ * Si `ruta` (relativa a `cwd` o absoluta) es uno de los repos anidados de `cwd`.
+ * @param {unknown} ruta
+ * @param {unknown} cwd
+ * @returns {boolean}
+ */
+export function esRepoAnidado(ruta, cwd) {
+  if (typeof ruta !== 'string' || ruta === '' || typeof cwd !== 'string' || cwd === '') return false
+  const buscada = normalizarRuta(path.resolve(cwd, ruta))
+
+  return reposAnidados(cwd).some((d) => normalizarRuta(path.resolve(cwd, d)) === buscada)
+}
+
+/**
+ * Si el comando es la llamada a `commitear.mjs` que se permite, solo en Bash: la primera línea
+ * `node "<commitear.mjs hermano>" --modo <push|solo|rama> [--repo "<repo anidado>"] <<'RESPUESTA'`, el cuerpo y `RESPUESTA`
+ * como última línea y la única así (se tolera un salto final). El delimitador entre comillas hace que bash no expanda el cuerpo.
+ * @param {string} comando
+ * @param {unknown} cwd
+ * @param {string} herramienta
+ * @returns {boolean}
+ */
+function esLlamadaACommitear(comando, cwd, herramienta) {
+  if (herramienta !== 'Bash' || comando.includes('\r')) return false
+  const lineas = comando.replace(/\n$/, '').split('\n')
+  const m = lineas[0].match(LLAMADA)
+  if (!m || normalizarRuta(m[1]) !== COMMITEAR || lineas.indexOf('RESPUESTA') !== lineas.length - 1) return false
+
+  return m[2] === undefined || esRepoAnidado(m[2], cwd)
+}
+
+/**
+ * Si el comando tiene un metacaracter de shell que bash expandiría: fuera de comillas simples, o dentro de una que no
+ * cierra. Dentro de las simples todo es literal; fuera, una barra invertida escapa el carácter siguiente y las simples
+ * dentro de comillas dobles no abren un tramo literal.
+ * @param {string} comando
+ * @returns {boolean}
+ */
+function tieneMetacaracter(comando) {
+  let simples = false
+  let dobles = false
+  for (let i = 0; i < comando.length; i++) {
+    const c = comando[i]
+    if (simples) {
+      if (c === "'") simples = false
+      continue
+    }
+    if (c === '\\') {
+      // Fuera de comillas simples, `\` escapa el siguiente carácter; si escapa un salto de línea, bash une las líneas
+      // y los tokens no verían lo unido, así que se niega.
+      const siguiente = comando[i + 1]
+      if (siguiente === '\n' || siguiente === '\r') return true
+      i++
+      continue
+    }
+    if (c === "'" && !dobles) {
+      simples = true
+      continue
+    }
+    if (c === '"') {
+      dobles = !dobles
+      continue
+    }
+    if (METACARACTERES.test(c)) return true
+  }
+  return simples
+}
+
+/**
+ * Quita, solo en Bash, cada `2>/dev/null` y un `| head` final, y el `cd <ruta> &&` o `cd <ruta>;` inicial si <ruta> es `cwd`.
  * @param {string} comando
  * @param {unknown} cwd
  * @param {string} herramienta
  * @returns {string}
  */
 function sinEnvoltura(comando, cwd, herramienta) {
-  const resto = herramienta === 'Bash' ? comando.replace(SIN_STDERR, '') : comando
+  const resto = herramienta === 'Bash' ? comando.replace(SIN_STDERR, ' ').replace(HEAD_FINAL, ' ') : comando
   const cd = resto.match(CD)
   if (!cd || typeof cwd !== 'string' || cwd === '') return resto
   const ruta = cd[1] ?? cd[2] ?? cd[3]
@@ -96,19 +171,26 @@ function sinEnvoltura(comando, cwd, herramienta) {
 /**
  * Decide si un comando se permite.
  * @param {unknown} comando
- * @param {unknown} [cwd] el cwd del evento, para aceptar un `cd` a él
+ * @param {unknown} [cwd] el cwd del evento, para aceptar un `cd` a él y un `-C` a sus repos anidados
  * @param {string} [herramienta] `Bash` o `PowerShell`
  * @returns {string | null} null si se permite; si no, el motivo del rechazo
  */
 export function motivoDe(comando, cwd, herramienta = 'Bash') {
   if (typeof comando !== 'string' || comando.trim() === '') return 'comando vacío o no es texto'
-  if (esLlamadaACommitear(comando, herramienta)) return null
+  if (esLlamadaACommitear(comando, cwd, herramienta)) return null
   comando = sinEnvoltura(comando, cwd, herramienta)
-  if (METACARACTERES.test(comando)) return 'el comando tiene saltos de línea o metacaracteres de shell'
+  if (herramienta === 'Bash' ? tieneMetacaracter(comando) : METACARACTERES.test(comando)) return 'el comando tiene saltos de línea o metacaracteres de shell'
   const tokens = comando.trim().split(/\s+/)
   if (tokens[0] !== 'git') return 'solo se permite el programa git'
-  const sub = tokens[1] === '-c' && SIN_ESCAPAR.test(tokens[2] ?? '') ? 3 : 1
-  if (!SUBCOMANDOS.includes(tokens[sub])) return 'solo se permiten los subcomandos status, diff, log y show, sin más opción antes del subcomando que -c core.quotePath=false'
+  let i = 1
+  if (tokens[1] === '-C') {
+    // Sin comillas ni, en Bash, barras invertidas: bash las quitaría y git leería otra carpeta.
+    const ruta = (tokens[2] ?? '').replace(/^(['"])(.*)\1$/, '$2')
+    if (/['"]/.test(ruta) || (herramienta === 'Bash' && ruta.includes('\\')) || !esRepoAnidado(ruta, cwd)) return `-C ${ruta} no es un repo git anidado (una carpeta ignorada con su propio .git)`
+    i = 3
+  }
+  const sub = tokens[i] === '-c' && SIN_ESCAPAR.test(tokens[i + 1] ?? '') ? i + 2 : i
+  if (!SUBCOMANDOS.includes(tokens[sub])) return 'solo se permiten los subcomandos status, diff, log y show, sin más opción antes del subcomando que -C <repo anidado> y -c core.quotePath=false'
   for (const crudo of tokens.slice(sub + 1)) {
     const token = crudo.replace(/['"\\]/g, '')
     if (esOpcionProhibida(token)) return `la opción ${token} no se permite`
@@ -133,7 +215,7 @@ async function main() {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: `Guardia /commit: ${motivo}. Solo se permiten git status, diff, log y show simples, con -c core.quotePath=false como única opción global; como mucho, un cd al cwd antes y un 2>/dev/null al final (en Bash). En Bash, además, la llamada a commitear.mjs de /commit, en su forma exacta con el heredoc <<'RESPUESTA'.`,
+      permissionDecisionReason: `Guardia /commit: ${motivo}. Solo se permiten git status, diff, log y show simples, con -c core.quotePath=false como única opción global, salvo un -C <repo anidado> antes de ella; en Bash, además, un cd al cwd antes, un 2>/dev/null en cualquier posición, un | head como último tramo, cualquier metacaracter de shell entre comillas simples (por ejemplo 'app/(auth)/[id]/page.tsx') y la llamada a commitear.mjs de /commit, en su forma exacta con el heredoc <<'RESPUESTA'.`,
     },
   }))
 }
