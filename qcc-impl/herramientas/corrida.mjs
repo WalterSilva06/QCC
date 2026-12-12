@@ -103,7 +103,7 @@ export function lineaLimites(lectura) {
   return `LÍMITES: ${VENTANAS.map(([n, k]) => `${n} ${pct(k)}`).join(' · ')}${bajo}`
 }
 
-const git = (cwd, args, env = process.env) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }).trim()
+const git = (cwd, args, env = process.env) => execFileSync('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }).trim()
 
 /**
  * Árbol git del estado actual del directorio de trabajo, con los archivos sin seguimiento que `.gitignore` no excluye.
@@ -167,14 +167,14 @@ export function mapa(filas, tope = LINEAS_POR_EXPLORADOR) {
     for (const [n, h] of [...nodo.hijos].sort(([a], [b]) => a.localeCompare(b))) emitir(h, `${prefijo}${n}/`)
   }
   if (raiz.lineas) emitir(raiz, '')
-  const cabeza = `MAPA: ${raiz.lineas} líneas de texto (versionadas y sin commit, sin lockfiles), ~${tope} por explorador:`
+  const cabeza = `MAPA: ${raiz.lineas} líneas de texto (versionadas y sin commit, sin lockfiles):`
   if (salida.length > TOPE_MAPA) return [cabeza, ...salida.slice(0, TOPE_MAPA), `- … ${salida.length - TOPE_MAPA} carpetas más`]
   return [cabeza, ...salida]
 }
 
 /** `[{ ruta, lineas }]` de los archivos de texto del árbol `base`, sin lockfiles. */
-function filasDe(cwd, base) {
-  return git(cwd, ['diff', '--numstat', ARBOL_VACIO, base, '--', '.', ':!*lock*'])
+export function filasDe(cwd, base) {
+  return git(cwd, ['-c', 'core.quotePath=false', 'diff', '--numstat', ARBOL_VACIO, base, '--', '.', ':!*lock*'])
     .split('\n')
     .map((l) => l.split('\t'))
     .filter((c) => c.length >= 3 && /^\d+$/.test(c[0]))
@@ -519,7 +519,7 @@ function main(argv) {
       process.exitCode = 1
       return
     }
-    process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
+    process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
   } else {
     console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas]')
     process.exitCode = 2

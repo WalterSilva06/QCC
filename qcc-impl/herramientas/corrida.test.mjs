@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, filasDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas `impl-*` del marketplace del repo. */
@@ -143,7 +143,7 @@ test('mapa parte en subcarpetas lo que pasa del tope y nombra los archivos grand
     { ruta: 'img/logo.png', lineas: 0 },
   ]
   assert.deepEqual(mapa(filas, 2000), [
-    'MAPA: 3250 líneas de texto (versionadas y sin commit, sin lockfiles), ~2000 por explorador:',
+    'MAPA: 3250 líneas de texto (versionadas y sin commit, sin lockfiles):',
     '- ./* — 50 (1 archivos sueltos)',
     '- docs/ — 400 (1 archivos)',
     '- src/* — 100 (1 archivos sueltos)',
@@ -151,7 +151,14 @@ test('mapa parte en subcarpetas lo que pasa del tope y nombra los archivos grand
     '- src/mundo/ — 2400 (2 archivos; mundo.js 1500, mundo.test.js 900)',
   ])
   assert.deepEqual(mapa(filas, 5000).slice(1), ['- ./ — 3250 (6 archivos)'])
-  assert.deepEqual(mapa([]), ['MAPA: 0 líneas de texto (versionadas y sin commit, sin lockfiles), ~2000 por explorador:'])
+  assert.deepEqual(mapa([]), ['MAPA: 0 líneas de texto (versionadas y sin commit, sin lockfiles):'])
+})
+
+test('filasDe deja las rutas con tilde sin comillas ni escapes', () => {
+  const dir = repo()
+  fs.mkdirSync(path.join(dir, 'módulos'))
+  fs.writeFileSync(path.join(dir, 'módulos', 'canción.txt'), 'uno\ndos\n')
+  assert.deepEqual(filasDe(dir, arbolActual(dir)).find((f) => f.ruta.includes('canci')), { ruta: 'módulos/canción.txt', lineas: 2 })
 })
 
 test('verificacionDe y reglasDe leen la configuración del repo con su respaldo', () => {

@@ -516,7 +516,7 @@ function sinHerramienta(base, editados, cwd) {
     const ahora = arbolActual(cwd)
     if (!base || !ahora) return []
     const propios = new Set(editados.map((a) => clave(a, cwd)))
-    return execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '--relative', base, ahora], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    return execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '--relative', base, ahora], { cwd, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       .split(/\r?\n/).filter((f) => f && !propios.has(clave(f, cwd)))
   } catch {
     return []
@@ -546,7 +546,7 @@ export async function impl(ejecutar = opencode, pedido, exportarSesion = exporta
   const cwd = process.cwd()
   let raiz = cwd
   try {
-    raiz = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    raiz = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   } catch {}
   const base = arbolActual(cwd)
   const ruta = `${prefijoOpencode()}impl`
