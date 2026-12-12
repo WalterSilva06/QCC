@@ -29,8 +29,8 @@ function escribir(dir, ruta, texto) {
   fs.writeFileSync(path.join(dir, ruta), texto)
 }
 
-/** Repo temporal en `main` con un commit inicial y un remoto bare como origin. */
-function repo() {
+/** Repo temporal en `main` con un remoto bare como origin y ningún commit. */
+function repoSinCommits() {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commitear-'))
   raices.push(raiz)
   const dir = path.join(raiz, 'repo')
@@ -40,10 +40,16 @@ function repo() {
   git(dir, 'init', '-q', '-b', 'main')
   for (const [clave, valor] of [['user.email', 't@t'], ['user.name', 't'], ['core.autocrlf', 'false'], ['commit.gpgsign', 'false']]) git(dir, 'config', clave, valor)
   git(dir, 'remote', 'add', 'origin', remoto)
-  escribir(dir, 'base.txt', 'base\n')
-  git(dir, 'add', '-A')
-  git(dir, 'commit', '-q', '-m', 'Base')
   return { dir, remoto }
+}
+
+/** Repo temporal en `main` con un commit inicial y un remoto bare como origin. */
+function repo() {
+  const r = repoSinCommits()
+  escribir(r.dir, 'base.txt', 'base\n')
+  git(r.dir, 'add', '-A')
+  git(r.dir, 'commit', '-q', '-m', 'Base')
+  return r
 }
 
 /** Arma una respuesta del agente con sus bloques COMMIT. */
@@ -159,6 +165,53 @@ test('un renombre en stage («viejo -> nuevo», como en git status) entra entero
   assert.equal(git(dir, 'status', '--short'), '')
 })
 
+test('mudanza de una carpeta con cientos de archivos: un commit, todos renombres, sin stage y con git mv', () => {
+  const nombre = (i) => `archivo-${String(i).padStart(4, '0')}-con-nombre-largo-para-pasar-los-32767-caracteres.txt`
+  for (const enStage of [false, true]) {
+    const { dir } = repo()
+    for (let i = 0; i < 600; i++) escribir(dir, `viejo/${nombre(i)}`, `contenido ${i}\n`)
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'Viejo')
+    if (enStage) git(dir, 'mv', 'viejo', 'nuevo')
+    else fs.renameSync(path.join(dir, 'viejo'), path.join(dir, 'nuevo'))
+    const r = correr(dir, 'solo', respuesta({ commits: [[['viejo/', 'nuevo/'], 'Mueve viejo a nuevo']] }))
+    assert.equal(r.status, 0, `${enStage ? 'git mv' : 'sin stage'}: ${r.stdout}${r.stderr}`)
+    const cambio = git(dir, 'show', '-M', '--name-status', '--format=', 'HEAD').split('\n')
+    assert.equal(cambio.length, 600)
+    assert.ok(cambio.every((l) => l.startsWith('R100\tviejo/')), cambio.find((l) => !l.startsWith('R100\tviejo/')))
+    assert.equal(git(dir, 'status', '--short'), '')
+    assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '3')
+  }
+})
+
+test('repo sin commits: el commit raíz incluye el archivo en stage y el nuevo, también con RAMA', () => {
+  const { dir } = repoSinCommits()
+  escribir(dir, 'a.txt', 'a\n')
+  escribir(dir, 'b.txt', 'b\n')
+  git(dir, 'add', '--', 'b.txt')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt', 'b.txt'], 'Agrega a y b']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-status', '--format=', 'HEAD'), 'A\ta.txt\nA\tb.txt')
+  assert.equal(git(dir, 'status', '--short'), '')
+  const conRama = repoSinCommits()
+  escribir(conRama.dir, 'a.txt', 'a\n')
+  const r2 = correr(conRama.dir, 'rama', respuesta({ rama: 'raiz', commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r2.status, 0, r2.stdout + r2.stderr)
+  assert.equal(git(conRama.dir, 'branch', '--show-current'), 'raiz')
+  assert.equal(git(conRama.dir, 'show', '--name-status', '--format=', 'HEAD'), 'A\ta.txt')
+  assert.equal(remotoTiene(conRama.remoto, 'raiz'), git(conRama.dir, 'rev-parse', 'HEAD'))
+  assert.equal(git(conRama.dir, 'status', '--short'), '')
+})
+
+test('una ruta con $ en ARCHIVOS se commitea sin pasar por un shell', () => {
+  const { dir } = repo()
+  escribir(dir, 'sucursales/$id.tsx', 'export default 1\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['sucursales/$id.tsx'], 'Agrega la sucursal dinámica']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, '-c', 'core.quotePath=false', 'show', '--name-only', '--format=', 'HEAD'), 'sucursales/$id.tsx')
+  assert.equal(git(dir, 'status', '--short'), '')
+})
+
 test('corta en el primer fallo: no sigue con los demás commits ni con el push y dice qué quedó en stage', () => {
   const { dir, remoto } = repo()
   escribir(dir, '.git/hooks/pre-commit', '#!/bin/sh\ngit diff --cached --name-only | grep -q b.txt && exit 1\nexit 0\n')
@@ -269,4 +322,64 @@ test('sin cambios, sin bloques COMMIT y sin --modo', () => {
   const sinArchivo = spawnSync(process.execPath, [SCRIPT, '--modo', 'push', '--archivo', path.join(dir, 'no-existe.txt')], { cwd: dir, encoding: 'utf8' })
   assert.equal(sinArchivo.status, 2)
   assert.match(sinArchivo.stderr, /^No pude leer /)
+})
+
+/**
+ * Repo con cuatro carpetas: `anidado/` (ignorada, repo propio con su remoto y un cambio), `quieto/` (ignorada, repo sin
+ * cambios), `vacia/` (ignorada, sin `.git`) y `suelto/` (repo propio con un cambio, sin ignorar).
+ */
+function conAnidados() {
+  const padre = repo()
+  escribir(padre.dir, '.gitignore', 'anidado/\nquieto/\nvacia/\n')
+  git(padre.dir, 'add', '-A')
+  git(padre.dir, 'commit', '-q', '-m', 'Ignora')
+  const anidados = {}
+  for (const nombre of ['anidado', 'quieto', 'suelto']) {
+    const hijo = repo()
+    anidados[nombre] = { dir: path.join(padre.dir, nombre), remoto: hijo.remoto }
+    fs.renameSync(hijo.dir, anidados[nombre].dir)
+  }
+  escribir(anidados.anidado.dir, 'base.txt', 'cambiada\n')
+  escribir(anidados.suelto.dir, 'base.txt', 'cambiada\n')
+  escribir(padre.dir, 'vacia/x.txt', 'x\n')
+  return { ...padre, ...anidados }
+}
+
+test('--anidados lista solo los repos anidados ignorados con cambios; sin ninguno, «ninguno»', () => {
+  const { dir } = conAnidados()
+  const r = spawnSync(process.execPath, [SCRIPT, '--anidados'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, 'anidado\n')
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--anidados'], { cwd: repo().dir, encoding: 'utf8' }).stdout, 'ninguno\n')
+})
+
+test('--repo commitea y sube en el repo anidado, sin tocar el actual, y la fila de commit.jsonl lleva su raíz', () => {
+  const { dir, anidado } = conAnidados()
+  escribir(dir, 'padre.txt', 'p\n')
+  const headPadre = git(dir, 'rev-parse', 'HEAD')
+  const registros = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commit-registros-'))
+  raices.push(registros)
+  const r = correr(dir, 'push', respuesta({ commits: [[['base.txt'], 'Cambia la base']] }), ['--repo', 'anidado'], registros)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(anidado.dir, 'log', '-1', '--format=%B'), 'Cambia la base')
+  assert.equal(git(anidado.dir, 'status', '--short'), '')
+  assert.equal(remotoTiene(anidado.remoto, 'main'), git(anidado.dir, 'rev-parse', 'HEAD'))
+  assert.match(r.stdout, /^Rama: main · push: hecho$/m)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), headPadre)
+  assert.match(git(dir, 'status', '--short'), /^\?\? padre\.txt$/m)
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'commit.jsonl'), 'utf8').trim())
+  assert.equal(fila.raiz, git(anidado.dir, 'rev-parse', '--show-toplevel'))
+})
+
+test('--repo a lo que no es un repo anidado sale con 2 sin tocar git', () => {
+  const { dir, suelto } = conAnidados()
+  const r0 = respuesta({ commits: [[['base.txt'], 'Cambia la base']] })
+  for (const ruta of ['vacia', 'suelto', '..', 'no-existe', '']) {
+    const r = correr(dir, 'push', r0, ['--repo', ruta])
+    assert.equal(r.status, 2, ruta)
+    assert.match(r.stderr, /no es un repo git anidado/, ruta)
+  }
+  const sinValor = correr(dir, 'push', r0, ['--repo'])
+  assert.equal(sinValor.status, 2)
+  assert.equal(git(suelto.dir, 'status', '--short'), 'M base.txt')
 })

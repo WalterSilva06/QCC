@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Hace los commits de /commit a partir de la respuesta del agente qcc-generador-commit.
-// Uso: node commitear.mjs --modo <push|solo|rama> [--archivo <ruta>]   (sin --archivo, la respuesta va por stdin)
+// Uso: node commitear.mjs --modo <push|solo|rama> [--repo <ruta>] [--archivo <ruta>]   (sin --archivo, la respuesta va por stdin)
+//      node commitear.mjs --anidados   (imprime los repos git anidados con cambios, uno por línea, o «ninguno»)
+// Con --repo, todo corre en ese repo anidado (una carpeta ignorada con su propio `.git`, ver reposAnidados en solo-git.mjs).
 // Crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado del
 // índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo, revisa lo que quedó sin commit,
 // hace el push (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas
@@ -11,10 +13,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { esRepoAnidado, reposAnidados } from './solo-git.mjs'
 
 const WIN = process.platform === 'win32'
 const MODOS = ['push', 'solo', 'rama']
-const USO = 'Uso: node commitear.mjs --modo <push|solo|rama> [--archivo <ruta>] (sin --archivo, la respuesta va por stdin)'
+const USO = 'Uso: node commitear.mjs --modo <push|solo|rama> [--repo <ruta>] [--archivo <ruta>] (sin --archivo, la respuesta va por stdin), o node commitear.mjs --anidados'
 const TOPE_VINETA = 72
 const ATRIBUCION = /co-authored-by|generated with \[?claude|claude\.ai\/code|claude-session/i
 const RAMA_VALIDA = /^\w[\w./-]*$/
@@ -99,6 +102,12 @@ function git(args, input) {
   return { ok: r.status === 0, stdout: r.stdout ?? '', salida }
 }
 
+/** Opciones que hacen que git lea las rutas de stdin, una por NUL: no hay tope de línea de comandos. */
+const RUTAS_POR_STDIN = ['--pathspec-from-file=-', '--pathspec-file-nul']
+
+/** Las rutas separadas por NUL, como las lee `RUTAS_POR_STDIN`. */
+const porNul = (rutas) => rutas.map((ruta) => `${ruta}\0`).join('')
+
 /** Las rutas de `git ls-files -z` (versionadas o, con `-o`, nuevas no ignoradas) que caen en `rutas`. */
 function listar(rutas, nuevos) {
   const extra = nuevos ? ['-o', '--exclude-standard'] : []
@@ -109,8 +118,8 @@ function listar(rutas, nuevos) {
 
 /**
  * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los `.env*` que no son plantillas. Un
- * renombre en stage
- * llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas.
+ * renombre en stage llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas. Una carpeta vieja
+ * junto a su carpeta nueva (`viejo/` y `nuevo/`) abre todo lo borrado y todo lo agregado, que git muestra como renombres.
  * @param {string[]} archivos
  * @param {string[]} excluidos
  * @returns {{ versionados: string[], nuevos: string[], sacados: string[], faltan: string[] }}
@@ -168,8 +177,10 @@ export function commitear(respuesta, modo) {
   // Lo sacado del índice con `git rm --cached` (borrado en stage y todavía en disco): el reset lo vuelve a versionar.
   const sinSeguir = git(['diff', '--cached', '--name-only', '--diff-filter=D', '--relative', '-z']).stdout.split('\0').filter((f) => f && fs.existsSync(f))
   const correr = () => {
-    const reset = git(['reset', '-q'])
-    if (!reset.ok) return fallo('git reset -q', reset.salida)
+    // Sin commits todavía, HEAD no existe: el índice vacío es el equivalente a resetear contra un árbol vacío.
+    const conHead = git(['rev-parse', '--verify', '-q', 'HEAD']).ok
+    const reset = conHead ? git(['reset', '-q']) : git(['read-tree', '--empty'])
+    if (!reset.ok) return fallo(conHead ? 'git reset -q' : 'git read-tree --empty', reset.salida)
     // Después del reset: un archivo nuevo que estaba en stage ya no figura como versionado.
     let grupos
     try {
@@ -186,16 +197,16 @@ export function commitear(respuesta, modo) {
     for (const g of grupos) {
       for (const s of g.sacados) if (!excluidos.includes(s)) excluidos.push(s)
       if (g.versionados.length) {
-        const r = git(['--literal-pathspecs', 'add', '-u', '--', ...g.versionados])
+        const r = git(['--literal-pathspecs', 'add', '-u', ...RUTAS_POR_STDIN], porNul(g.versionados))
         if (!r.ok) return fallo(`git add -u («${g.resumen}»)`, r.salida)
       }
       const quitar = g.versionados.filter((f) => sinSeguir.includes(f))
       if (quitar.length) {
-        const r = git(['--literal-pathspecs', 'rm', '--cached', '-q', '--', ...quitar])
+        const r = git(['--literal-pathspecs', 'rm', '--cached', '-q', ...RUTAS_POR_STDIN], porNul(quitar))
         if (!r.ok) return fallo(`git rm --cached («${g.resumen}»)`, r.salida)
       }
       if (g.nuevos.length) {
-        const r = git(['--literal-pathspecs', 'add', '-A', '--', ...g.nuevos])
+        const r = git(['--literal-pathspecs', 'add', '-A', ...RUTAS_POR_STDIN], porNul(g.nuevos))
         if (!r.ok) return fallo(`git add -A («${g.resumen}»)`, r.salida)
       }
       if (git(['diff', '--cached', '--quiet']).ok) {
@@ -281,10 +292,21 @@ async function main() {
     const i = args.indexOf(nombre)
     return i >= 0 ? args[i + 1] : undefined
   }
+  if (args.length === 1 && args[0] === '--anidados') {
+    const conCambios = reposAnidados(process.cwd()).filter((d) => git(['-C', d, 'status', '--porcelain']).stdout.trim())
+    process.stdout.write(`${conCambios.join('\n') || 'ninguno'}\n`)
+    return
+  }
   const modo = valor('--modo')
   const archivo = valor('--archivo')
+  const repo = valor('--repo')
   if (!MODOS.includes(modo) || (args.includes('--archivo') && !archivo) || (!archivo && process.stdin.isTTY)) {
     process.stderr.write(`${USO}\n`)
+    process.exitCode = 2
+    return
+  }
+  if (args.includes('--repo') && !esRepoAnidado(repo, process.cwd())) {
+    process.stderr.write(`--repo ${repo ?? ''}: no es un repo git anidado (una carpeta ignorada con su propio .git)\n${USO}\n`)
     process.exitCode = 2
     return
   }
@@ -298,6 +320,8 @@ async function main() {
       return
     }
   } else for await (const trozo of process.stdin) texto += trozo
+  // El archivo se lee antes: su ruta es relativa al cwd de la llamada, no al repo anidado.
+  if (repo) process.chdir(repo)
   const r = commitear(leerRespuesta(texto), modo)
   const aviso = anotar(modo, r)
   process.stdout.write(`${r.texto}\n${aviso ? `${aviso}\n` : ''}`)
