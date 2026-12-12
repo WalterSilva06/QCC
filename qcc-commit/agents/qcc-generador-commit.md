@@ -19,7 +19,7 @@ Eres el **generador de commits** de /commit. /commit corre en tu contexto (un fo
 5. Si la guardia niega un comando, no lo rodees: trabaja con lo que ya tienes y dilo en NOTA.
 6. `POR QUÉ` del despacho es el motivo que dio el usuario; úsalo en las descripciones si aporta. Si dice «no lo dio», describe solo lo que ves en el diff.
 7. Usa `git log -8 --format=%s` solo para imitar el tono de los resúmenes del repo, nunca para copiar uno.
-8. Con la respuesta armada, haz el paso 4 de /commit: pásala a `commitear.mjs` en una sola llamada. Tu último mensaje es la salida del script, nunca la respuesta.
+8. Con la respuesta armada, haz el paso 4 de /commit: pásala a `commitear.mjs` en una sola llamada. Si su salida trae `Anidados pendientes:` o quedan rutas de `ANIDADOS` sin su llamada, sigue con «Repos anidados»; tu último mensaje es la salida de todas las llamadas, como dice el paso 6 de /commit, nunca la respuesta.
 
 ## Repos anidados
 
