@@ -24,7 +24,7 @@ Son herramientas personales, en cinco plugins del marketplace `qcc` (`.claude-pl
 |---|---|---|---|
 | 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo y los subagentes. | [MODS.md](MODS.md) |
 | ⚡ `impl-n`, `impl-o`, `impl-d` | `qcc-impl/` | `/impl-n:n`, el flujo principal y el recomendado, y `/impl-o:o` y `/impl-d:d` (experimentales), cada uno en su plugin: sin plan ni aprobación, con verificación y una revisión independiente al final. Implementa la sesión en `/impl-n:n`, DeepSeek en opencode en `/impl-o:o` y el agente `impl` de opencode en `/impl-d:d`. | [FLUJOS.md](FLUJOS.md#impl) |
-| 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios y push, salvo con `--solo`; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
+| 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios y push, salvo con `--solo`; con `--anidados`, commitea además en cada repo git anidado con cambios; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
 ## Panel
 
@@ -78,9 +78,9 @@ Los tres modos de `/impl` comparten:
 /commit --solo arregla el aviso de contexto del panel
 ```
 
-El texto opcional es el porqué del cambio: el agente lo usa para escribir los mensajes. `--solo` (sin push), `--rama` (en una rama nueva) y `--anidados` (además, cada repo git anidado con cambios: una carpeta ignorada por `.gitignore` con su propio `.git`, con sus propios commits y push) van antes del texto.
+El texto opcional es el porqué del cambio: el agente lo usa para escribir los mensajes. `--solo` (sin push), `--rama` (en una rama nueva) y `--anidados` (el repo actual y cada repo git anidado con cambios, o sea, una carpeta ignorada por `.gitignore` con su propio `.git`: cada uno con su respuesta y en el mismo modo, aunque otra instrucción del proyecto diga que /commit no lo incluye) van como primeras palabras, en cualquier orden y como mucho uno entre `--solo` y `--rama`.
 
-1. **Agrupa:** el agente `qcc-generador-commit` (Haiku high) lee todo lo que no tiene commit, esté o no en stage, y lo separa en grupos lógicos: el código con sus tests y su documentación. Corre en un fork, con contexto limpio y sin el historial de tu sesión. Su guardia `solo-git` le deja correr solo `git status`, `diff`, `log` y `show` (con `git -C`, solo en un repo anidado; en Bash, con `2>/dev/null`, un `| head` al final y las rutas con metacaracteres de shell entre comillas simples), y `commitear.mjs` con su respuesta, que hace los commits y el push.
+1. **Agrupa:** el agente `qcc-generador-commit` (Haiku high) lee todo lo que no tiene commit, esté o no en stage, y lo separa en grupos lógicos: el código con sus tests y su documentación. Corre en un fork, con contexto limpio y sin el historial de tu sesión. Su guardia `solo-git` le deja correr solo `git status`, `diff`, `log` y `show` (con `git -C`, solo en un repo anidado; en Bash, con `2>/dev/null` en cualquier posición, un `| head`, con o sin `-N` o `-n N`, como último tramo y las rutas con metacaracteres de shell entre comillas simples), y `commitear.mjs` con su respuesta, que hace los commits y el push.
 2. **Hace un commit por grupo**, con el mensaje en español, sin `--amend`, `--no-verify` ni atribuciones a Claude: el autor es tu cuenta de git.
 3. **Sube** con `git push -u origin HEAD`, sin preguntar, salvo con `--solo`; con `--rama`, sube la rama nueva. Nunca `--force`.
 
