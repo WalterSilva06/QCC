@@ -26,7 +26,7 @@ claude plugin marketplace add <ruta del repo>
 claude plugin install panel@qcc
 ```
 
-Si tenías instalados `impl-n@qcc`, `impl-o@qcc`, `impl-d@qcc` o `commit@qcc`, vuelve a instalarlos también.
+Si tenías instalados `impl-n@qcc`, `impl-o@qcc`, `impl-d@qcc`, `auditar-n@qcc`, `auditar-o@qcc` o `commit@qcc`, vuelve a instalarlos también.
 
 El id de los atoms sale del nombre del plugin: con otro nombre se pierde el estado guardado del panel (la pestaña recordada, por ejemplo).
 

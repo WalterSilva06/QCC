@@ -1,7 +1,8 @@
 /**
- * El brazo DeepSeek de /impl-o:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente (con esfuerzo max) y
- * reporta como `impl-o:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el
- * explorador, con esfuerzo low) con el cuerpo de su agente. `--lote` corre varios a la vez.
+ * El brazo DeepSeek de /impl-o:o y de los inspectores de /auditar-o:o: corre en opencode, siempre con
+ * deepseek-v4.1-flash, un frente (con esfuerzo max) y reporta como `impl-o:qcc-trabajador`, más lo que hizo fuera de su
+ * frente; o un rol de solo lectura (`--rol`: el explorador de /impl-o:o o el inspector de /auditar-o:o, con esfuerzo
+ * low) con el cuerpo de su agente. `--lote` corre varios a la vez.
  * La sesión lo lanza con Bash y el encargo por stdin. Una entrada corrige (`corrige`) con `--corregir` o, en un frente,
  * con una línea `ANTERIOR:` y ninguna `FRENTE:`, así que un lote junta correcciones y frentes nuevos. Con alguna que
  * corrige, imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir; con alguna nueva, le antepone el pedido
@@ -10,7 +11,7 @@
  * sin entrada, y lo espera como `--esperar`, hasta 9 min: imprime su reporte o, si sigue, `SIGUE (<n> min)`.
  *
  *   trabajar.mjs --frente <n> [--corregir] < encargo
- *   trabajar.mjs --rol explorador [--frente <n>] [--corregir] < prompt
+ *   trabajar.mjs --rol explorador|inspector [--frente <n>] [--corregir] < prompt
  *   trabajar.mjs --lote [--rol <rol>] [--corregir] < partes, cada una abierta por una línea «>>> <id>»
  *   trabajar.mjs --impl | --esperar
  *   trabajar.mjs --preflight
@@ -21,10 +22,10 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { arbolActual, memoriaDe, pedidoDe, prefijoOpencode, reglasDe, verificacionDe } from './corrida.mjs'
 
-/** El único modelo que corre /impl-o:o, en frentes y roles: DeepSeek V4.1 Flash por la suscripción OpenCode Go. */
+/** El único modelo que corren /impl-o:o, en frentes y roles, y los inspectores de /auditar-o:o: DeepSeek V4.1 Flash por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
 /** Los roles de solo lectura. */
-const ROLES = ['explorador']
+const ROLES = ['explorador', 'inspector']
 /** Frentes y roles corren en primer plano: sus topes quedan bajo los 10 min de Bash. */
 const TOPE_MS = 9 * 60 * 1000
 const TOPE_ROL_MS = 8 * 60 * 1000
@@ -44,10 +45,10 @@ const TOPE_ESPERA_MS = 9 * 60 * 1000
 /** Pasado esto sin `.fin`, el corredor murió sin dejarlo (su propio corte es `TOPE_IMPL_MS`). */
 const TOPE_CORREDOR_MS = TOPE_IMPL_MS + 5 * 60 * 1000
 const TOPE_EXPORT_MS = 60 * 1000
-const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--frente <n>] [--corregir] | --lote … < encargo | --impl | --esperar | --preflight'
+const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador|inspector [--frente <n>] [--corregir] | --lote … < encargo | --impl | --esperar | --preflight'
 const SCRIPT = fileURLToPath(import.meta.url)
 /**
- * Permisos de opencode: sin web, sin git que escriba y sin leer `.env*`; los roles, además, sin editar y con la shell
+ * Permisos de opencode: sin web, sin git que escriba y sin leer `.env*`; los roles (explorador e inspector), además, sin editar y con la shell
  * solo para git de lectura. Las dos declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
  * `#<esfuerzo>` no existe. Solo se aplican con `--standalone`.
  */
@@ -377,7 +378,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const literal = corregir || traePedido(entrada) ? '' : pedido ?? pedidoLiteral().texto
   fs.writeFileSync(`${ruta}.md`, `${corregir ? '' : `${cuerpo}\n\n`}${rol ? '' : `${TIEMPO}\n\n`}${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}`)
   const tope = rol ? TOPE_ROL_MS : TOPE_MS
-  // La variante de `--model` es el esfuerzo de razonamiento: los roles exploran en low; los frentes y sus correcciones van en max.
+  // La variante de `--model` es el esfuerzo de razonamiento: los roles van en low; los frentes y sus correcciones van en max.
   const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#${rol ? 'low' : 'max'}`]
   if (corregir) args.push('--session', estado.sesion)
   args.push('--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.')

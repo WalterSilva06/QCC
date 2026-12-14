@@ -18,12 +18,14 @@ Un cambio no se da por hecho hasta que varios agentes lo aprueban: el quórum.
 
 ## Plugins
 
-Son herramientas personales, en cinco plugins del marketplace `qcc` (`.claude-plugin/marketplace.json`). Las carpetas conservan el nombre largo.
+Son herramientas personales, en siete plugins del marketplace `qcc` (`.claude-plugin/marketplace.json`). Las carpetas conservan el nombre largo.
 
 | Plugin | Carpeta | Qué es | Documentación |
 |---|---|---|---|
 | 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo y los subagentes. | [MODS.md](MODS.md) |
 | ⚡ `impl-n`, `impl-o`, `impl-d` | `qcc-impl/` | `/impl-n:n`, el flujo principal y el recomendado, y `/impl-o:o` y `/impl-d:d` (experimentales), cada uno en su plugin: sin plan ni aprobación, con verificación y una revisión independiente al final. Implementa la sesión en `/impl-n:n`, DeepSeek en opencode en `/impl-o:o` y el agente `impl` de opencode en `/impl-d:d`. | [FLUJOS.md](FLUJOS.md#impl) |
+| 🔍 `auditar-n` | `qcc-impl/` | `/auditar-n:n`: audita el proyecto sin editarlo, con hasta 24 inspectores Haiku y un verificador Opus high; el informe queda fuera del repo y comparte `qcc-impl/` con `impl-n`, `impl-o`, `impl-d` y `auditar-o`. | [FLUJOS.md](FLUJOS.md#auditar) |
+| 🔎 `auditar-o` | `qcc-impl/` | `/auditar-o:o`: audita el proyecto sin editarlo; la sesión, en Sonnet high, no lee el código: los inspectores, `deepseek-v4.1-flash` en opencode, revisan cada área, y un verificador Opus high confirma, deja sin confirmar o descarta cada sospecha. El informe queda fuera del repo y comparte `qcc-impl/` con `impl-n`, `impl-o`, `impl-d` y `auditar-n`. | [FLUJOS.md](FLUJOS.md#auditar) |
 | 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios y push, salvo con `--solo`; con `--anidados`, commitea además en cada repo git anidado con cambios; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
 ## Panel
@@ -54,6 +56,8 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 | `/impl-n:n [-p] <qué cambiar>` | El flujo principal y el recomendado, sin plan ni aprobación: explora con Haiku, un asesor Opus revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de `/effort`, verifica y cierra un revisor Opus independiente (high, o xhigh si la sesión va en high o xhigh y max si va en max). |
 | `/impl-o:o [-p] <qué cambiar>` | Experimental. Gasta menos de Claude: la sesión, en Sonnet high, no explora ni edita; `deepseek-v4.1-flash` explora e implementa en opencode, en frentes sin archivos en común. De Claude quedan además el asesor, el revisor y un trabajador Opus para el frente que flash no saca. |
 | `/impl-d:d [-p] <qué cambiar>` | Experimental. El flujo entero en opencode: el agente `impl`, en `glm-5.3-flash`, implementa y verifica, y sus subagentes, en `deepseek-v4.1-flash`, exploran, asesoran y revisan. La sesión, en Haiku low, solo lo lanza y muestra su cierre y el diff. También corre desde opencode, con `/impl`: ver [FLUJOS.md](FLUJOS.md#impl). |
+| `/auditar-n:n [-p] [qué auditar]` | Audita sin editar el proyecto: hasta 24 inspectores Haiku revisan cada área y un verificador Opus high confirma, deja sin confirmar o descarta cada sospecha. Sin texto audita el repo entero; el informe queda fuera del repo, en `~/.claude/flujos/auditorias/<proyecto>/`, y la corrida en `registros/auditar.jsonl`. |
+| `/auditar-o:o [-p] [qué auditar]` | Audita sin editar el proyecto sin gastar Claude en mirar el código: la sesión, en Sonnet high, no lo lee; los inspectores, `deepseek-v4.1-flash` en opencode, revisan cada área, y un verificador Opus high confirma, deja sin confirmar o descarta cada sospecha. Sin texto audita el repo entero; el informe queda fuera del repo, en `~/.claude/flujos/auditorias/<proyecto>/`, y la corrida en `registros/auditar.jsonl`. Manda el código del repo a OpenCode Go. |
 | `/commit [--solo \| --rama] [--anidados] [por qué]` | Separa los cambios sin commit en grupos lógicos, hace un commit en español por grupo y los sube con push, sin preguntar; con `--anidados`, también en cada repo git anidado con cambios. Es el único camino para hacer commits: ningún flujo ni agente los hace por su cuenta. |
 
 Los tres modos de `/impl` comparten:
@@ -63,7 +67,7 @@ Los tres modos de `/impl` comparten:
 - **`-p`:** no pregunta nada (sirve con `claude -p`); `/impl-d:d` nunca pregunta. Ver [FLUJOS.md](FLUJOS.md#comandos).
 
 > [!WARNING]
-> `/impl-o:o` y `/impl-d:d` mandan el código del repo a OpenCode Go: para repos privados, `/impl-n:n`.
+> `/impl-o:o`, `/impl-d:d` y `/auditar-o:o` mandan el código del repo a OpenCode Go: para repos privados, `/impl-n:n` o `/auditar-n:n`.
 
 > [!TIP]
 > Para cambios de documentación o pequeños conviene trabajar directo en vez de usar un flujo completo.
@@ -78,7 +82,7 @@ Los tres modos de `/impl` comparten:
 /commit --solo arregla el aviso de contexto del panel
 ```
 
-El texto opcional es el porqué del cambio: el agente lo usa para escribir los mensajes. `--solo` (sin push), `--rama` (en una rama nueva) y `--anidados` (el repo actual y cada repo git anidado con cambios, o sea, una carpeta ignorada por `.gitignore` con su propio `.git`: cada uno con su respuesta y en el mismo modo, aunque otra instrucción del proyecto diga que /commit no lo incluye) van como primeras palabras, en cualquier orden y como mucho uno entre `--solo` y `--rama`.
+El texto opcional es el porqué del cambio: el agente lo usa para escribir los mensajes. `--solo` (sin push), `--rama` (en una rama nueva) y `--anidados` (el repo actual y cada repo git anidado con cambios, o sea, una carpeta con su propio `.git` ignorada por `.gitignore` o dentro de una carpeta ignorada: cada uno con su respuesta y en el mismo modo, aunque otra instrucción del proyecto diga que /commit no lo incluye) van como primeras palabras, en cualquier orden y como mucho uno entre `--solo` y `--rama`.
 
 1. **Agrupa:** el agente `qcc-generador-commit` (Haiku high) lee todo lo que no tiene commit, esté o no en stage, y lo separa en grupos lógicos: el código con sus tests y su documentación. Corre en un fork, con contexto limpio y sin el historial de tu sesión. Su guardia `solo-git` le deja correr solo `git status`, `diff`, `log` y `show` (con `git -C`, solo en un repo anidado; en Bash, con `2>/dev/null` en cualquier posición, un `| head`, con o sin `-N` o `-n N`, como último tramo y las rutas con metacaracteres de shell entre comillas simples), y `commitear.mjs` con su respuesta, que hace los commits y el push.
 2. **Hace un commit por grupo**, con el mensaje en español, sin `--amend`, `--no-verify` ni atribuciones a Claude: el autor es tu cuenta de git.
@@ -96,6 +100,8 @@ claude plugin install panel@qcc
 claude plugin install impl-n@qcc
 claude plugin install impl-o@qcc
 claude plugin install impl-d@qcc
+claude plugin install auditar-n@qcc
+claude plugin install auditar-o@qcc
 claude plugin install commit@qcc
 ```
 
@@ -119,7 +125,7 @@ Los cinco comandos tienen que terminar sin errores antes de dar algo por hecho (
 |---|---|
 | [AGENTS.md](AGENTS.md) | Reglas generales del repo para Claude: estructura, verificación y convenciones. |
 | [MODS.md](MODS.md) | El panel de uso. |
-| [FLUJOS.md](FLUJOS.md) | Los flujos: `/impl` y `/commit`. |
+| [FLUJOS.md](FLUJOS.md) | Los flujos: `/impl`, `/auditar-n:n`, `/auditar-o:o` y `/commit`. |
 | [LIMITES.md](LIMITES.md) | Qué miden los límites de 5 h y semanal, y cómo `/impl` anota el % que gasta cada corrida. |
 
 Las imágenes de `docs/img/` son ilustraciones en SVG dibujadas a partir de lo que muestra cada plugin.

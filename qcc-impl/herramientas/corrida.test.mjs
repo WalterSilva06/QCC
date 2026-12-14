@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { leer, resumen, lineaLimites, mapa, filasDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
-/** Las entradas `impl-*` del marketplace del repo. */
+/** Las entradas de `./qcc-impl` del marketplace del repo, en su orden. */
 const IMPL = JSON.parse(fs.readFileSync(new URL('../../.claude-plugin/marketplace.json', import.meta.url), 'utf8')).plugins.filter((p) => p.source === './qcc-impl')
 const RESET_5H = '2026-11-14T05:00:00.000Z'
 const RESET_SEM = '2026-11-16T09:00:00.000Z'
@@ -268,8 +268,8 @@ test('consumoDe anota el modo solo-opencode de /impl-d:d, escrito o lanzado con 
   }
 })
 
-test('las tres entradas de qcc-impl en el marketplace llevan la misma version', () => {
-  assert.deepEqual(IMPL.map((p) => p.name), ['impl-n', 'impl-o', 'impl-d'])
+test('las cinco entradas de qcc-impl en el marketplace llevan la misma version', () => {
+  assert.deepEqual(IMPL.map((p) => p.name), ['auditar-n', 'auditar-o', 'impl-n', 'impl-o', 'impl-d'])
   assert.match(IMPL[0].version, /^\d+\.\d+\.\d+$/)
   for (const p of IMPL) assert.equal(p.version, IMPL[0].version, p.name)
 })
@@ -318,6 +318,76 @@ test('pedidoDe lee del transcript el pedido de la corrida en curso, sin el -p in
     transcript(comando(t, 'impl-o:o', '-preparar el login'))
     assert.equal(pedidoDe(), '-preparar el login')
     transcript(comando(t, 'impl-o:o', '-p'))
+    assert.equal(pedidoDe(), '')
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('consumoDe reconoce /auditar-n:n y /auditar-o:o, escritos o lanzados con Skill, y anota su flujo', () => {
+  const dir = temporal('consumo-auditar')
+  const sesion = path.join(dir, 's.jsonl')
+  const escrito = (skill, args) => ({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: `<command-name>/${skill}</command-name>\n<command-args>${args}</command-args>` } })
+  const skill = (nombre, args) => ({ type: 'assistant', timestamp: '2026-11-14T01:00:00Z', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: nombre, args } }], usage: { output_tokens: 1 } } })
+  const correr = (...eventos) => {
+    fs.writeFileSync(sesion, eventos.map((e) => JSON.stringify(e)).join('\n'))
+    return consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+  }
+  const normal = correr(escrito('auditar-n:n', 'revisa X'))
+  assert.equal(normal.modo, 'normal')
+  assert.equal(normal.pedido, 'revisa X')
+  assert.equal(normal.flujo, 'auditar')
+  const opencode = correr(escrito('auditar-o:o', '-p'))
+  assert.equal(opencode.modo, 'opencode')
+  assert.equal(opencode.pedido, 'todo el repo')
+  assert.equal(opencode.flujo, 'auditar')
+  const lanzado = correr(skill('auditar-o:o', 'revisa Y'))
+  assert.equal(lanzado.modo, 'opencode')
+  assert.equal(lanzado.pedido, 'revisa Y')
+  assert.equal(lanzado.flujo, 'auditar')
+  const impl = correr(escrito('impl-n:n', 'cambia Z'))
+  assert.equal(impl.modo, 'normal')
+  assert.equal(impl.flujo, 'impl')
+})
+
+test('consumoDe no abre corrida con /auditar-d:d ni con un comando cruzado de auditar', () => {
+  const sesion = path.join(temporal('consumo-auditar-ajeno'), 's.jsonl')
+  const t = '2026-11-14T01:00:00Z'
+  fs.writeFileSync(sesion, [
+    { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-d:d</command-name>\n<command-args>viejo</command-args>' } },
+    { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-n:o</command-name>\n<command-args>cruzado</command-args>' } },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:n', args: 'cruzado' } }], usage: { output_tokens: 1 } } },
+  ].map((e) => JSON.stringify(e)).join('\n'))
+  const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+  assert.equal(r.pedido, '')
+  assert.equal(r.modo, 's/d')
+  assert.equal(r.flujo, 'impl')
+})
+
+test('pedidoDe devuelve todo el repo en auditar sin texto y deja vacío impl', () => {
+  const carpeta = temporal('pedido-auditar')
+  const cwd = path.join(carpeta, 'repo')
+  const proyecto = path.join(carpeta, 'config', 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const previo = Object.fromEntries(['QCC_IMPL_TMP', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { QCC_IMPL_TMP: carpeta, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config') })
+  try {
+    const t = '2026-11-14T01:00:00Z'
+    fs.writeFileSync(path.join(carpeta, 'sesion-a.json'), JSON.stringify({ t, cwd }))
+    const comando = (skill, args) => ({ type: 'user', timestamp: t, message: { content: `<command-name>/${skill}</command-name>\n<command-args>${args}</command-args>` } })
+    const transcript = (...eventos) => fs.writeFileSync(path.join(proyecto, 'sesion-a.jsonl'), eventos.map((e) => JSON.stringify(e)).join('\n'))
+    transcript(comando('auditar-n:n', ''))
+    assert.equal(pedidoDe(), 'todo el repo')
+    transcript(comando('auditar-n:n', '-p'))
+    assert.equal(pedidoDe(), 'todo el repo')
+    transcript(comando('auditar-n:n', '-p revisa X'))
+    assert.equal(pedidoDe(), 'revisa X')
+    transcript(comando('auditar-o:o', '  '))
+    assert.equal(pedidoDe(), 'todo el repo')
+    transcript(comando('impl-n:n', ''))
     assert.equal(pedidoDe(), '')
   } finally {
     for (const [k, v] of Object.entries(previo)) {
@@ -389,6 +459,65 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
     assert.equal(ultima().resultado, 's/d')
     assert.equal('fallas' in ultima(), false)
   }
+})
+
+test('--fin de una corrida de auditar anota la fila en registros/auditar.jsonl y no en impl.jsonl', () => {
+  const dir = repo()
+  fs.mkdirSync(path.join(dir, '.claude'))
+  fs.writeFileSync(path.join(dir, '.claude', 'qcc-implementador.json'), JSON.stringify({ verificar: [{ nombre: 'test', cmd: 'node --test' }] }))
+  const carpeta = temporal('e2e-auditar')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(path.join(proyecto, 'memory'), { recursive: true })
+  fs.writeFileSync(path.join(proyecto, 'memory', 'MEMORY.md'), '- [x](x.md)\n')
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-auditar', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  correr('--inicio')
+  const t = new Date().toISOString()
+  fs.writeFileSync(path.join(proyecto, 'sesion-auditar.jsonl'), [
+    { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-n:n</command-name>' } },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 9 } } },
+  ].map((e) => JSON.stringify(e)).join('\n'))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  correr('--fin', '--resultado', 'COMPLETO')
+  assert.equal(fs.existsSync(path.join(registros, 'impl.jsonl')), false)
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'auditar.jsonl'), 'utf8'))
+  assert.equal(fila.pedido, 'todo el repo')
+  assert.equal(fila.modo, 'normal')
+})
+
+test('--informe imprime la ruta del informe de auditar junto a los registros y no crea nada', () => {
+  const dir = repo()
+  const sub = path.join(dir, 'sub')
+  fs.mkdirSync(sub)
+  const carpeta = temporal('informe')
+  const env = { ...process.env, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const salida = spawnSync(process.execPath, [SCRIPT, '--informe'], { cwd: sub, env, encoding: 'utf8' }).stdout.trim()
+  assert.match(salida, /^INFORME: /)
+  const ruta = salida.slice('INFORME: '.length)
+  assert.equal(path.isAbsolute(ruta), true)
+  assert.equal(path.dirname(ruta), path.join(carpeta, 'auditorias', path.basename(dir)))
+  assert.match(path.basename(ruta), /^\d{4}-\d{2}-\d{2}_\d{4}\.md$/)
+  assert.equal(fs.existsSync(path.join(carpeta, 'auditorias')), false)
+})
+
+test('--informe usa el nombre de la carpeta actual fuera de un repo git', () => {
+  const carpeta = temporal('informe-sin-git')
+  const cwd = path.join(carpeta, 'suelta')
+  fs.mkdirSync(cwd)
+  const env = { ...process.env, FLUJOS_REGISTROS: path.join(carpeta, 'registros'), GIT_CEILING_DIRECTORIES: carpeta }
+  const salida = spawnSync(process.execPath, [SCRIPT, '--informe'], { cwd, env, encoding: 'utf8' }).stdout.trim()
+  assert.match(salida, /^INFORME: /)
+  const ruta = salida.slice('INFORME: '.length)
+  assert.equal(path.dirname(ruta), path.join(carpeta, 'auditorias', 'suelta'))
+  assert.match(path.basename(ruta), /^\d{4}-\d{2}-\d{2}_\d{4}\.md$/)
+  assert.equal(fs.existsSync(path.join(carpeta, 'auditorias')), false)
 })
 
 test('fallasEnLinea une las líneas sin viñetas y da undefined si no hay fallas', () => {

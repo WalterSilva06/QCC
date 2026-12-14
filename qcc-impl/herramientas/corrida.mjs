@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Lo que /impl necesita al empezar y al cerrar una corrida (ver FLUJOS.md#impl y LIMITES.md).
+// Lo que /impl y /auditar necesitan al empezar y al cerrar una corrida (ver FLUJOS.md#impl y LIMITES.md).
 //
 //   node <plugin>/herramientas/corrida.mjs --inicio                 la skill lo corre al cargar: imprime LÍMITES, BASE,
 //                                                                   MAPA, VERIFICAR, REGLAS y MEMORIA y anota la lectura
@@ -8,8 +8,12 @@
 //                                                                   archivos sin seguimiento (args: `--stat`, `-- <rutas>`);
 //                                                                   el árbol va en cualquier posición antes de `--`
 //   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %`, anota la corrida
-//                                          [--fallas < fallas]      en `registros/impl.jsonl` (con las fallas del flujo que
-//                                                                   llegan por stdin) y borra la lectura inicial
+//                                          [--fallas < fallas]      en `registros/impl.jsonl` o `registros/auditar.jsonl`
+//                                                                   (con las fallas del flujo que llegan por stdin) y borra
+//                                                                   la lectura inicial
+//   node <plugin>/herramientas/corrida.mjs --informe                imprime `INFORME: <ruta>` con el informe de /auditar, en
+//                                                                   `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md` junto a los
+//                                                                   registros, fuera del repo, y no crea nada
 //
 // Límites: una lectura sin snapshot o rota es «sin dato» (`s/d`, nunca ceros); una de más de 10 minutos sale `s/d` al
 // empezar, pero guarda su % y el gasto sale aproximado (`≈+`). Un reinicio de la ventana dentro de la corrida da la cota
@@ -230,14 +234,23 @@ const leerJsonl = (archivo) => {
   }
 }
 
-/** El comando que abre la corrida: `/impl-n:n`, el modo opencode `/impl-o:o` o el de solo opencode `/impl-d:d`. */
-const RE_COMANDO = /<command-name>\/(impl-([nod]):\2)<\/command-name>/
+/**
+ * El comando que abre la corrida, escrito: `/impl-n:n` o `/auditar-n:n` (`normal`), `/impl-o:o` o `/auditar-o:o`
+ * (`opencode`) y `/impl-d:d` (`solo-opencode`). La letra del plugin y la del modo coinciden, y auditar solo tiene `n` y `o`.
+ */
+const RE_COMANDO = /<command-name>\/((?:impl-([nod]):\2|auditar-([no]):\3))<\/command-name>/
 
-/** El `modo` de la fila según la skill; `/impl-n:n` es `normal`. */
-const MODOS = { 'impl-o:o': 'opencode', 'impl-d:d': 'solo-opencode' }
+/** La skill de `RE_COMANDO` lanzada con la herramienta Skill, con `/` opcional delante. */
+const RE_SKILL = /^\/?(?:impl-([nod]):\1|auditar-([no]):\2)$/
+
+/** El `modo` de la fila según la skill; las `n` son `normal`. */
+const MODOS = { 'impl-o:o': 'opencode', 'impl-d:d': 'solo-opencode', 'auditar-o:o': 'opencode' }
+
+/** El flujo de una skill reconocida: `auditar` para `auditar-*` e `impl` para `impl-*`. */
+const flujoDe = (skill) => (skill.startsWith('auditar-') ? 'auditar' : 'impl')
 
 /**
- * Las aperturas de la corrida en el transcript, `[{ t, skill, args }]`: el comando escrito al principio del mensaje o,
+ * Las aperturas de la corrida en el transcript, `[{ t, skill, flujo, args }]`: el comando escrito al principio del mensaje o,
  * si va en medio, la herramienta Skill con la que la sesión lo lanza.
  */
 function invocacionesDe(eventos) {
@@ -245,12 +258,15 @@ function invocacionesDe(eventos) {
     const c = e.message?.content
     if (e.type === 'user' && typeof c === 'string') {
       const m = c.match(RE_COMANDO)
-      return m ? [{ t: e.timestamp, skill: m[1], args: c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] ?? '' }] : []
+      return m ? [{ t: e.timestamp, skill: m[1], flujo: flujoDe(m[1]), args: c.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] ?? '' }] : []
     }
     if (e.type !== 'assistant' || !Array.isArray(c)) return []
     return c
-      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && /^\/?impl-([nod]):\1$/.test(b.input?.skill ?? ''))
-      .map((b) => ({ t: e.timestamp, skill: b.input.skill.replace(/^\//, ''), args: b.input.args ?? '' }))
+      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && RE_SKILL.test(b.input?.skill ?? ''))
+      .map((b) => {
+        const skill = b.input.skill.replace(/^\//, '')
+        return { t: e.timestamp, skill, flujo: flujoDe(skill), args: b.input.args ?? '' }
+      })
   })
 }
 
@@ -260,14 +276,20 @@ const comandoDe = (eventos, desde) => {
   return invocacionesDe(eventos).filter((i) => i.t <= tope).at(-1)
 }
 
+/** El pedido de una corrida de auditar sin texto: los argumentos sin el `-p` inicial, o `todo el repo` si no queda ninguno. */
+function pedidoDeAuditar(comando) {
+  return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '') || 'todo el repo'
+}
+
 /**
- * El pedido literal de la corrida en curso, para `trabajar.mjs` (`/impl-o:o` y `/impl-d:d`): los argumentos de su comando en el
- * transcript, sin el `-p` inicial. `''` sin lectura inicial, sin transcript o sin comando.
+ * El pedido literal de la corrida en curso, para `trabajar.mjs`: los argumentos de su comando en el transcript, sin el `-p`
+ * inicial; en auditar sin texto, `todo el repo`. `''` sin lectura inicial, sin transcript o sin comando.
  */
 export function pedidoDe() {
   try {
     const ini = JSON.parse(fs.readFileSync(rutaInicio(), 'utf8'))
     const comando = comandoDe(leerJsonl(path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)), ini.t)
+    if (comando?.flujo === 'auditar') return pedidoDeAuditar(comando)
     return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '')
   } catch {
     return ''
@@ -296,9 +318,9 @@ function tokensDe(eventos, desde, hasta) {
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
  * en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
- * sin ella cuenta solo), el `pedido` (los argumentos del último `/impl-n:n`, `/impl-o:o` o `/impl-d:d`, escrito o lanzado
- * con Skill, hasta un minuto después de `desde`) y su `modo` (`normal`, `opencode` con `/impl-o:o`, `solo-opencode` con
- * `/impl-d:d`, `s/d` sin comando).
+ * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
+ * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o` o `/auditar-o:o`, `solo-opencode`
+ * con `/impl-d:d`, `s/d` sin comando) y su `flujo` (`impl` o `auditar`; `impl` sin comando).
  */
 export function consumoDe(sesion, desde, hasta) {
   const principal = leerJsonl(sesion)
@@ -339,12 +361,12 @@ export function consumoDe(sesion, desde, hasta) {
     }
   }
   const comando = comandoDe(principal, desde)
-  const pedido = comando?.args.trim() ?? ''
+  const pedido = comando ? (comando.flujo === 'auditar' ? pedidoDeAuditar(comando) : comando.args.trim()) : ''
   const modo = comando ? (MODOS[comando.skill] ?? 'normal') : 's/d'
-  return { roles, veredictos, escalados: frentes.size, pedido, modo }
+  return { roles, veredictos, escalados: frentes.size, pedido, modo, flujo: comando?.flujo ?? 'impl' }
 }
 
-/** La versión de los plugins `impl-*`: la de su entrada en el marketplace del repo. */
+/** La versión de los plugins `impl-*` y `auditar-*`: la de su entrada en el marketplace del repo. */
 function version() {
   try {
     // shortcut: lee el marketplace de la carpeta de arriba, así que da 's/d' si Claude Code corre la copia de la caché (`~/.claude/plugins/cache/qcc/impl-n/<versión>`, p. ej. instalado desde git); si pasa, guardar la versión dentro de qcc-impl.
@@ -398,7 +420,7 @@ function inicio() {
 /**
  * Lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
  * estado (`/impl-n:n`). Además `roles` (por rol, agentes, pedidos, tokens y costo): en `/impl-o:o`, por el `rol` de cada estado
- * (`frente` o `explorador`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o `subagentes: 's/d'` si no se
+ * (`frente`, `explorador` o `inspector`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o `subagentes: 's/d'` si no se
  * pudieron leer. Con `/impl-d:d`, también las `fallas` de su cierre, que `fin` pasa a la fila. Borra sus archivos.
  */
 function opencodeDe() {
@@ -471,7 +493,7 @@ function fin(argv) {
   if (!ini) return
   try {
     const sesion = path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)
-    const { roles, veredictos, escalados, pedido, modo } = consumoDe(sesion, ini.t, lectura.t)
+    const { roles, veredictos, escalados, pedido, modo, flujo } = consumoDe(sesion, ini.t, lectura.t)
     // En /impl-o:o los trabajadores Opus salen solo de la escalada: cuenta los frentes distintos que escalaron.
     if (opencode) roles.opencode = { ...opencode, fallas: undefined, escalados }
     const fila = {
@@ -487,8 +509,8 @@ function fin(argv) {
       // El esfuerzo de la sesión: Claude Code lo pasa a los comandos de Bash en CLAUDE_EFFORT.
       esfuerzo: process.env.CLAUDE_EFFORT || 's/d',
       resultado,
-      // En /impl-n:n y /impl-o:o con `-p`, por stdin: como argumento, Git Bash reescribe como ruta lo que empieza con `/` o
-      // trae `=/`. En /impl-d:d, del cierre de `impl`.
+      // Con `-p` (`/impl-n:n`, `/impl-o:o`, `/auditar-n:n` y `/auditar-o:o`), por stdin: como argumento, Git Bash reescribe
+      // como ruta lo que empieza con `/` o trae `=/`. En /impl-d:d, del cierre de `impl`.
       fallas: fallasEnLinea(argv.includes('--fallas') ? fs.readFileSync(0, 'utf8') : opencode?.fallas),
       limites,
       // Segundos del snapshot en cada lectura, para ver de dónde salen los `s/d` (falta sin snapshot o roto).
@@ -498,10 +520,31 @@ function fin(argv) {
       veredictos: veredictos.length ? veredictos : opencode?.veredictos ?? [],
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
-    fs.appendFileSync(path.join(rutaRegistros(), 'impl.jsonl'), JSON.stringify(fila) + '\n')
+    fs.appendFileSync(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
   } catch (e) {
     console.log(`REGISTRO: no (${e.message})`)
   }
+}
+
+/** El nombre de la carpeta del proyecto: la raíz del repo git o, fuera de uno, la del directorio actual. */
+function nombreProyecto() {
+  const cwd = process.cwd()
+  try {
+    return path.basename(git(cwd, ['rev-parse', '--show-toplevel']))
+  } catch {
+    return path.basename(cwd)
+  }
+}
+
+/**
+ * La ruta del informe de /auditar, `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md` junto a los registros y fuera del repo,
+ * con la fecha y la hora locales. No crea nada.
+ */
+function informe() {
+  const ahora = new Date()
+  const dos = (n) => String(n).padStart(2, '0')
+  const fecha = `${ahora.getFullYear()}-${dos(ahora.getMonth() + 1)}-${dos(ahora.getDate())}_${dos(ahora.getHours())}${dos(ahora.getMinutes())}`
+  console.log(`INFORME: ${path.resolve(path.dirname(rutaRegistros()), 'auditorias', nombreProyecto(), `${fecha}.md`)}`)
 }
 
 function main(argv) {
@@ -511,6 +554,7 @@ function main(argv) {
   const arbol = argv.findIndex((a, i) => i > 0 && (rutas < 0 || i < rutas) && /^[0-9a-f]{7,64}$/.test(a))
   if (opcion === '--inicio') inicio()
   else if (opcion === '--fin') fin(argv.slice(1))
+  else if (opcion === '--informe') informe()
   else if (opcion === '--arbol') console.log(arbolActual() ?? 's/d (no es un repo git)')
   else if (opcion === '--diff' && arbol > 0) {
     const ahora = arbolActual()
@@ -521,7 +565,7 @@ function main(argv) {
     }
     process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
   } else {
-    console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas]')
+    console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --informe')
     process.exitCode = 2
   }
 }
