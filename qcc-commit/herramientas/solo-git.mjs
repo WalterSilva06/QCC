@@ -2,7 +2,8 @@
 // Guardia PreToolUse del agente qcc-generador-commit: solo deja pasar git status, diff, log y show simples, y su llamada a
 // commitear.mjs con la respuesta en un heredoc (solo en Bash, en la forma exacta de esLlamadaACommitear).
 // La única opción global permitida es `-c core.quotePath=false`, para ver las rutas con tildes sin escapar, y antes de ella
-// `-C <ruta>` si <ruta> es un repo git anidado (una carpeta ignorada con su propio `.git`, ver reposAnidados).
+// `-C <ruta>` si <ruta> es un repo git anidado (una carpeta con su propio `.git`, ignorada o dentro de una ignorada, ver
+// reposAnidados); entre comillas simples, la ruta puede llevar espacios, `"` o `$`.
 // En Bash acepta además un `2>/dev/null` en cualquier posición, un `| head` (con o sin `-N` o `-n N`) como último tramo,
 // los metacaracteres de shell entre comillas simples (`'app/(auth)/[id]/page.tsx'`) y un `cd <ruta> &&` (o `;`) inicial
 // si <ruta> es el cwd del evento: ninguno cambia lo que corre git, y el resto se valida igual.
@@ -29,12 +30,15 @@ const SIN_STDERR = /(^|[ \t])2>\/dev\/null(?=[ \t]|$)/g
 // El último tramo `| head` (con o sin `-N` o `-n N`) solo recorta la salida de un comando de lectura.
 const HEAD_FINAL = /[ \t]*\|[ \t]*head(?:[ \t]+(?:-[0-9]+|-n[ \t]+[0-9]+))?[ \t]*$/
 const CD = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))\s*(?:&&|;)\s*/
-// El único script que corre el agente: el commitear.mjs hermano de esta guardia. La ruta va entre comillas dobles, sin `$`
-// ni comilla invertida (bash las expande) y sin barra final (un `\"` escaparía la comilla).
-// Con `--anidados` o `--repo "<ruta>"` (uno de los dos), la misma llamada para todos los repos anidados con cambios o para
-// uno en particular, con las mismas reglas para su ruta.
-const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --anidados| --repo "([^"$`]*[^"$`\\/])")? <<'RESPUESTA'$/
-const COMMITEAR = normalizarRuta(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
+// El único script que corre el agente: el commitear.mjs hermano de esta guardia (también por un symlink o un junction). La
+// ruta va entre comillas dobles, sin `$` ni comilla invertida (bash las expande) y sin barra final (un `\"` escaparía la
+// comilla). Con `--anidados` o `--repo <ruta>` (uno de los dos), la misma llamada para todos los repos anidados con cambios
+// o para uno en particular; la ruta de `--repo` va entre comillas dobles, con las mismas reglas, o entre simples, donde
+// bash no expande nada (sin `'` y sin barra final).
+const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --anidados| --repo (?:"([^"$`]*[^"$`\\/])"|'([^']*[^'\\/])'))? <<'RESPUESTA'$/
+// `git -C <ruta>` al principio del comando: la ruta entre comillas simples, dobles o sin comillas, seguida de un espacio.
+const GIT_C = /^git\s+-C\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))(?=\s|$)/
+const COMMITEAR = rutaReal(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
 
 /**
  * Dice si un token (ya sin comillas ni barras) es una opción prohibida.
@@ -73,16 +77,61 @@ export function normalizarRuta(ruta, win = WIN) {
 }
 
 /**
- * Los repos git anidados de `cwd`: las carpetas ignoradas por `.gitignore` que tienen su propio `.git`, relativas a `cwd`
- * y sin barra final. Fuera de un repo git, ninguno.
+ * La ruta normalizada con los symlinks y junctions resueltos; si no existe, solo normalizada.
+ * @param {string} ruta
+ * @returns {string}
+ */
+function rutaReal(ruta) {
+  const r = normalizarRuta(ruta)
+  try {
+    return normalizarRuta(fs.realpathSync(r))
+  } catch {
+    return r
+  }
+}
+
+/**
+ * Si el módulo de `url` es el programa que corrió node, también si se entró por un symlink o un junction.
+ * @param {string} url el `import.meta.url` del módulo
+ * @returns {boolean}
+ */
+export function esPrincipal(url) {
+  return Boolean(process.argv[1]) && rutaReal(path.resolve(process.argv[1])) === rutaReal(fileURLToPath(url))
+}
+
+// shortcut: dentro de una carpeta ignorada sin `.git` busca repos hasta 4 niveles y salta node_modules; si hace falta uno
+// más hondo, subir el tope.
+const PROFUNDIDAD = 4
+
+/**
+ * Los repos git anidados de `cwd`, relativos a `cwd`, con `/` y sin barra final: cada carpeta con su propio `.git` que
+ * está ignorada por `.gitignore` o dentro de una ignorada, y los repos anidados de cada uno. Fuera de un repo git, ninguno.
  * @param {string} cwd
  * @returns {string[]}
  */
 export function reposAnidados(cwd) {
   const r = spawnSync('git', ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory'], { cwd, encoding: 'utf8', windowsHide: true })
   if (r.status !== 0) return []
-
-  return r.stdout.split('\0').filter((d) => d.endsWith('/') && fs.existsSync(path.join(cwd, d, '.git'))).map((d) => d.slice(0, -1))
+  const repos = []
+  const visitar = (rel, nivel) => {
+    if (rel.split('/').includes('node_modules')) return
+    const abs = path.join(cwd, rel)
+    // Un symlink o un junction con `.git` cuenta, pero no se recorre: puede apuntar a un repo que lo contiene.
+    const enlace = fs.lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+    if (fs.existsSync(path.join(abs, '.git'))) {
+      repos.push(rel, ...(enlace ? [] : reposAnidados(abs).map((d) => `${rel}/${d}`)))
+      return
+    }
+    if (enlace || nivel >= PROFUNDIDAD) return
+    let entradas = []
+    try {
+      entradas = fs.readdirSync(abs, { withFileTypes: true })
+    } catch {}
+    for (const e of entradas) if (e.isDirectory()) visitar(`${rel}/${e.name}`, nivel + 1)
+  }
+  for (const d of r.stdout.split('\0')) if (d.endsWith('/')) visitar(d.slice(0, -1), 0)
+  // git lista una carpeta y también sus hijas ignoradas: el mismo repo se encuentra desde las dos.
+  return [...new Set(repos)]
 }
 
 /**
@@ -94,15 +143,14 @@ export function reposAnidados(cwd) {
 export function esRepoAnidado(ruta, cwd) {
   if (typeof ruta !== 'string' || ruta === '' || typeof cwd !== 'string' || cwd === '') return false
   const buscada = normalizarRuta(path.resolve(cwd, ruta))
-
   return reposAnidados(cwd).some((d) => normalizarRuta(path.resolve(cwd, d)) === buscada)
 }
 
 /**
  * Si el comando es la llamada a `commitear.mjs` que se permite, solo en Bash: la primera línea
- * `node "<commitear.mjs hermano>" --modo <push|solo|rama> [--anidados | --repo "<repo anidado>"] <<'RESPUESTA'`, el cuerpo
- * y `RESPUESTA` como última línea y la única así (se tolera un salto final). El delimitador entre comillas hace que bash no
- * expanda el cuerpo.
+ * `node "<commitear.mjs hermano>" --modo <push|solo|rama> [--anidados | --repo "<repo anidado>" | --repo '<repo anidado>'] <<'RESPUESTA'`,
+ * el cuerpo y `RESPUESTA` como última línea y la única así (se tolera un salto final). El delimitador entre comillas hace
+ * que bash no expanda el cuerpo.
  * @param {string} comando
  * @param {unknown} cwd
  * @param {string} herramienta
@@ -112,9 +160,9 @@ function esLlamadaACommitear(comando, cwd, herramienta) {
   if (herramienta !== 'Bash' || comando.includes('\r')) return false
   const lineas = comando.replace(/\n$/, '').split('\n')
   const m = lineas[0].match(LLAMADA)
-  if (!m || normalizarRuta(m[1]) !== COMMITEAR || lineas.indexOf('RESPUESTA') !== lineas.length - 1) return false
-
-  return m[2] === undefined || esRepoAnidado(m[2], cwd)
+  if (!m || rutaReal(m[1]) !== COMMITEAR || lineas.indexOf('RESPUESTA') !== lineas.length - 1) return false
+  const repo = m[2] ?? m[3]
+  return repo === undefined || esRepoAnidado(repo, cwd)
 }
 
 /**
@@ -182,16 +230,19 @@ export function motivoDe(comando, cwd, herramienta = 'Bash') {
   if (esLlamadaACommitear(comando, cwd, herramienta)) return null
   comando = sinEnvoltura(comando, cwd, herramienta)
   if (herramienta === 'Bash' ? tieneMetacaracter(comando) : METACARACTERES.test(comando)) return 'el comando tiene saltos de línea o metacaracteres de shell'
-  const tokens = comando.trim().split(/\s+/)
-  if (tokens[0] !== 'git') return 'solo se permite el programa git'
-  let i = 1
-  if (tokens[1] === '-C') {
-    // Sin comillas ni, en Bash, barras invertidas: bash las quitaría y git leería otra carpeta.
-    const ruta = (tokens[2] ?? '').replace(/^(['"])(.*)\1$/, '$2')
-    if (/['"]/.test(ruta) || (herramienta === 'Bash' && ruta.includes('\\')) || !esRepoAnidado(ruta, cwd)) return `-C ${ruta} no es un repo git anidado (una carpeta ignorada con su propio .git)`
-    i = 3
+  let resto = comando.trim()
+  const c = resto.match(GIT_C)
+  if (c) {
+    const ruta = c[1] ?? c[2] ?? c[3]
+    // Entre comillas simples todo es literal. Entre dobles, una `"` cerraría la ruta; sin comillas, una `'` o una `"` las
+    // quitaría bash, y en Bash, fuera de las simples, también una barra invertida: git leería otra carpeta.
+    const otra = c[1] === undefined && ((c[3] !== undefined && /['"]/.test(ruta)) || (herramienta === 'Bash' && ruta.includes('\\')))
+    if (otra || !esRepoAnidado(ruta, cwd)) return `-C ${ruta} no es un repo git anidado (una carpeta con su propio .git, ignorada o dentro de una ignorada)`
+    resto = `git${resto.slice(c[0].length)}`
   }
-  const sub = tokens[i] === '-c' && SIN_ESCAPAR.test(tokens[i + 1] ?? '') ? i + 2 : i
+  const tokens = resto.split(/\s+/)
+  if (tokens[0] !== 'git') return 'solo se permite el programa git'
+  const sub = tokens[1] === '-c' && SIN_ESCAPAR.test(tokens[2] ?? '') ? 3 : 1
   if (!SUBCOMANDOS.includes(tokens[sub])) return 'solo se permiten los subcomandos status, diff, log y show, sin más opción antes del subcomando que -C <repo anidado> y -c core.quotePath=false'
   for (const crudo of tokens.slice(sub + 1)) {
     const token = crudo.replace(/['"\\]/g, '')
@@ -222,11 +273,4 @@ async function main() {
   }))
 }
 
-function esPrincipal() {
-  if (!process.argv[1]) return false
-  const a = path.resolve(process.argv[1])
-  const b = fileURLToPath(import.meta.url)
-  return WIN ? a.toLowerCase() === b.toLowerCase() : a === b
-}
-
-if (esPrincipal()) await main()
+if (esPrincipal(import.meta.url)) await main()

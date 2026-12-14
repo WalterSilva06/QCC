@@ -274,19 +274,25 @@ test('hook real: PowerShell del agente de commits con git commit se niega', () =
 })
 
 /**
- * Repo temporal con `anidado/` (ignorada, repo propio), `vacia/` (ignorada, sin `.git`) y `suelto/` (repo propio, sin
- * ignorar). Devuelve su raíz.
+ * Repo temporal con `anidado/` (ignorada, repo propio que ignora su `sub/`, otro repo), `vacia/` (ignorada, sin `.git`),
+ * `otros/` (ignorada, sin `.git`, con los repos `mi repo`, `x$y,z` y `node_modules/dep`), `node_modules/dep` (repo, en el
+ * `node_modules/*` ignorado), `pkg/foo/dist/r` (repo, en un `dist/` ignorado), `enlace` (junction ignorado al propio repo)
+ * y `suelto/` (repo propio, sin ignorar). Devuelve su raíz.
  */
 function conAnidado() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-solo-git-'))
   test.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' })
   git(dir, 'init', '-q')
-  fs.writeFileSync(path.join(dir, '.gitignore'), 'anidado/\nvacia/\n')
-  for (const nombre of ['anidado', 'suelto']) {
-    fs.mkdirSync(path.join(dir, nombre))
+  // `node_modules/*` hace que git liste `node_modules/dep/`, y `dist/` lista `pkg/`, `pkg/foo/` y `pkg/foo/dist/`.
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'anidado/\nvacia/\notros/\nnode_modules/*\nenlace\ndist/\n')
+  for (const nombre of ['anidado', 'suelto', 'anidado/sub', 'otros/mi repo', 'otros/x$y,z', 'otros/node_modules/dep', 'node_modules/dep', 'pkg/foo/dist/r']) {
+    fs.mkdirSync(path.join(dir, nombre), { recursive: true })
     git(path.join(dir, nombre), 'init', '-q')
   }
+  fs.writeFileSync(path.join(dir, 'anidado', '.gitignore'), 'sub/\n')
+  // Un junction ignorado que apunta al propio repo: recorrerlo no terminaría nunca de anidar.
+  fs.symlinkSync(dir, path.join(dir, 'enlace'), 'junction')
   fs.mkdirSync(path.join(dir, 'vacia'))
   fs.writeFileSync(path.join(dir, 'vacia', 'x.txt'), 'x\n')
   return dir
@@ -294,8 +300,11 @@ function conAnidado() {
 
 const PADRE = conAnidado()
 
-test('reposAnidados: solo las carpetas ignoradas con su propio .git; fuera de un repo, ninguna', () => {
-  assert.deepEqual(reposAnidados(PADRE), ['anidado'])
+test('reposAnidados: las carpetas con su propio .git ignoradas o dentro de una ignorada, y los anidados de cada una; fuera de un repo, ninguna', () => {
+  // `enlace` cuenta como un repo solo donde git lo lista como carpeta (Windows), y nunca se recorre.
+  const repos = reposAnidados(PADRE)
+  assert.ok(!repos.some((d) => d.startsWith('enlace/')), repos.join(', '))
+  assert.deepEqual(repos.filter((d) => d !== 'enlace').sort(), ['anidado', 'anidado/sub', 'otros/mi repo', 'otros/x$y,z', 'pkg/foo/dist/r'])
   assert.deepEqual(reposAnidados(os.tmpdir()), [])
 })
 
@@ -310,6 +319,12 @@ test('motivoDe acepta git -C <repo anidado>, relativo o absoluto, en Bash y Powe
     [`cd ${PADRE.replace(/\\/g, '/')} && git -C anidado status --short 2>/dev/null`],
     ['git -C anidado status --short', 'PowerShell'],
     [`git -C ${path.join(PADRE, 'anidado')} status --short`, 'PowerShell'],
+    ['git -C anidado/sub status --short'],
+    ["git -C 'otros/mi repo' status --short"],
+    ['git -C "otros/mi repo" -c core.quotePath=false diff HEAD -- a.md'],
+    ["git -C 'otros/x$y,z' log -8 --format=%s"],
+    [`git -C '${path.join(PADRE, 'anidado')}' status --short`],
+    ["git -C 'otros/mi repo' status --short", 'PowerShell'],
   ]) assert.equal(motivoDe(comando, PADRE, herramienta), null, comando)
 })
 
@@ -330,12 +345,25 @@ test('motivoDe niega git -C a lo que no es un repo anidado, sin cwd o con otra f
     ['comilla sin cerrar', 'git -C "anidado status'],
     ['barra invertida en Bash', `git -C ${path.join(PADRE, 'anidado').replace(/\//g, '\\')} status`],
     ['metacaracteres', 'git -C anidado status && rm x'],
+    ['espacio sin comillas', 'git -C otros/mi repo status'],
+    ['carpeta ignorada que contiene repos', "git -C 'otros' status"],
+    ['repo dentro de node_modules', "git -C 'otros/node_modules/dep' status"],
+    ['repo dentro del node_modules ignorado de la raíz', 'git -C node_modules/dep status'],
+    ['repo detrás de un junction', 'git -C enlace/anidado status'],
+    ['comilla simple pegada', "git -C 'anidado'x status"],
+    ['comilla doble pegada', 'git -C "otros/mi repo"x status'],
+    ['comillas dentro de la ruta sin comillas', "git -C an'id'ado status"],
+    ['barra invertida entre comillas dobles en Bash', `git -C "${path.join(PADRE, 'anidado').replace(/\//g, '\\')}" status`],
+    ['$ en la ruta entre comillas dobles', 'git -C "otros/x$y,z" status'],
   ]) assert.equal(typeof motivoDe(comando, cwd, 'Bash'), 'string', nombre)
 })
 
 test('motivoDe deja pasar la llamada a commitear.mjs con --repo solo si es un repo anidado', () => {
   assert.equal(motivoDe(llamada(RESPUESTA, { modo: 'push --repo "anidado"' }), PADRE, 'Bash'), null)
   assert.equal(motivoDe(llamada(RESPUESTA, { modo: 'rama --repo "anidado"' }), PADRE, 'Bash'), null)
+  for (const modo of ['push --repo "otros/mi repo"', "solo --repo 'otros/mi repo'", "push --repo 'otros/x$y,z'", "push --repo 'anidado/sub'"]) {
+    assert.equal(motivoDe(llamada(RESPUESTA, { modo }), PADRE, 'Bash'), null, modo)
+  }
   for (const [nombre, modo, cwd = PADRE] of [
     ['carpeta ignorada sin .git', 'push --repo "vacia"'],
     ['repo sin ignorar', 'push --repo "suelto"'],
@@ -344,8 +372,16 @@ test('motivoDe deja pasar la llamada a commitear.mjs con --repo solo si es un re
     ['vacía', 'push --repo ""'],
     ['--anidados y --repo', 'push --anidados --repo "anidado"'],
     ['$ en la ruta', 'push --repo "$(x)"'],
+    ['$ entre comillas dobles', 'push --repo "otros/x$y,z"'],
     ['--repo antes de --modo', 'push'],
     ['sin cwd', 'push --repo "anidado"', null],
+    ['simples: carpeta ignorada sin .git', "push --repo 'vacia'"],
+    ['simples: carpeta ignorada que contiene repos', "push --repo 'otros'"],
+    ['simples: repo sin ignorar', "push --repo 'suelto'"],
+    ['simples: barra final', "push --repo 'anidado/'"],
+    ['simples: vacía', "push --repo ''"],
+    ['simples: comilla sin cerrar', "push --repo 'anidado"],
+    ['simples: sin cwd', "push --repo 'anidado'", null],
   ]) {
     const comando = nombre === '--repo antes de --modo'
       ? `node "${COMMITEAR}" --repo "anidado" --modo push <<'RESPUESTA'\n${RESPUESTA}\nRESPUESTA`
@@ -358,6 +394,17 @@ test('hook real: git -C al repo anidado del cwd pasa; a una carpeta ignorada sin
   const evento = (command) => JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd: PADRE, tool_input: { command } })
   assert.equal(correr(evento('git -C anidado status --short')).stdout, '')
   assert.equal(JSON.parse(correr(evento('git -C vacia status --short')).stdout).hookSpecificOutput.permissionDecision, 'deny')
+})
+
+test('hook real por un junction (o symlink) a su carpeta: niega igual, y la llamada a commitear.mjs por el junction pasa', (t) => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-solo-git-enlace-'))
+  t.after(() => fs.rmSync(raiz, { recursive: true, force: true }))
+  const enlace = path.join(raiz, 'herramientas')
+  fs.symlinkSync(path.dirname(RUTA), enlace, 'junction')
+  const evento = JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd: CWD, tool_input: { command: 'git push --force' } })
+  const r = spawnSync(process.execPath, [path.join(enlace, 'solo-git.mjs')], { input: evento, encoding: 'utf8' })
+  assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny')
+  assert.equal(motivoDe(llamada(RESPUESTA, { ruta: path.join(enlace, 'commitear.mjs') }), CWD, 'Bash'), null)
 })
 
 test('hooks.json declara solo-git para Bash y PowerShell, y el agente no declara hooks', () => {

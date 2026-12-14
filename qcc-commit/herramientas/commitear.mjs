@@ -2,21 +2,22 @@
 // Hace los commits de /commit a partir de la respuesta del agente qcc-generador-commit.
 // Uso: node commitear.mjs --modo <push|solo|rama> [--anidados] [--repo <ruta>] [--archivo <ruta>]   (sin --archivo, la respuesta va por stdin)
 //      node commitear.mjs --anidados   (imprime los repos git anidados con cambios, uno por línea, o «ninguno»)
-// Con --repo, todo corre en ese repo anidado (una carpeta ignorada con su propio `.git`, ver reposAnidados en solo-git.mjs).
-// Con --anidados junto a --modo, la salida termina avisando los repos anidados que quedan con cambios, para que el agente siga con ellos.
-// Crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado del
-// índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo, revisa lo que quedó sin commit,
+// Con --repo, todo corre en ese repo anidado (una carpeta con su propio `.git` ignorada o dentro de una ignorada, ver
+// reposAnidados en solo-git.mjs).
+// Con --anidados junto a --modo, la salida termina avisando los repos anidados que quedan con cambios, uno por línea,
+// para que el agente siga con ellos.
+// Con un merge, cherry-pick, revert o rebase a medias, o archivos en conflicto, no toca git: el reset lo cancelaría.
+// Si no, crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado
+// del índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo, revisa lo que quedó sin commit,
 // hace el push (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas
-// de EXCLUIDOS ni .env* (salvo las plantillas .env.example, .env.sample y .env.template), ni atribuciones. Sale con 0
-// si todo salió bien, 1 si falló un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
+// de EXCLUIDOS ni archivos con nombre de secreto (esSecreto), ni atribuciones, en las viñetas ni en el resumen. Sale
+// con 0 si todo salió bien, 1 si falló un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { esRepoAnidado, reposAnidados } from './solo-git.mjs'
+import { esPrincipal, esRepoAnidado, reposAnidados } from './solo-git.mjs'
 
-const WIN = process.platform === 'win32'
 const MODOS = ['push', 'solo', 'rama']
 const USO = 'Uso: node commitear.mjs --modo <push|solo|rama> [--anidados] [--repo <ruta>] [--archivo <ruta>] (sin --archivo, la respuesta va por stdin), o node commitear.mjs --anidados'
 const TOPE_VINETA = 72
@@ -82,10 +83,17 @@ export function mensajeDe(commit) {
   return `${commit.resumen}\n\n${commit.vinetas.map((v) => `- ${v}`).join('\n')}\n`
 }
 
-/** Si la ruta es un `.env*` (por su nombre, en cualquier carpeta) que no es una de las plantillas. */
-const esEnv = (ruta) => {
-  const nombre = path.posix.basename(ruta.replace(/\/+$/, ''))
-  return nombre.startsWith('.env') && !PLANTILLAS_ENV.includes(nombre)
+/** Nombres de secretos, los mismos que el agente pone en EXCLUIDOS: `.env*`, claves y credenciales. */
+const SECRETO = /^(?:\.env.*|id_rsa.*|id_ed25519.*|credentials\.json|secrets\.ya?ml|.*\.(?:pem|key|p12|pfx|keystore))$/
+
+/**
+ * Si la ruta tiene nombre de secreto (en cualquier carpeta y sin distinguir mayúsculas), salvo las plantillas de `.env`.
+ * @param {string} ruta
+ * @returns {boolean}
+ */
+const esSecreto = (ruta) => {
+  const nombre = path.posix.basename(ruta.replace(/\/+$/, '')).toLowerCase()
+  return SECRETO.test(nombre) && !PLANTILLAS_ENV.includes(nombre)
 }
 
 /** Si la ruta está en `excluidos`, tal cual o dentro de una carpeta excluida (`dir/`). */
@@ -109,16 +117,35 @@ const RUTAS_POR_STDIN = ['--pathspec-from-file=-', '--pathspec-file-nul']
 /** Las rutas separadas por NUL, como las lee `RUTAS_POR_STDIN`. */
 const porNul = (rutas) => rutas.map((ruta) => `${ruta}\0`).join('')
 
-/** Las rutas de `git ls-files -z` (versionadas o, con `-o`, nuevas no ignoradas) que caen en `rutas`. */
+/** Rutas por llamada a `git ls-files`, que no lee rutas de stdin: en tandas no pasa del tope de línea de comandos de Windows. */
+const TANDA = 100
+
+/** Las rutas de `git ls-files -z` (versionadas o, con `-o`, nuevas no ignoradas) que caen en `rutas`, sin repetir. */
 function listar(rutas, nuevos) {
   const extra = nuevos ? ['-o', '--exclude-standard'] : []
-  const r = git(['--literal-pathspecs', 'ls-files', '-z', ...extra, '--', ...rutas])
-  if (!r.ok) throw new Error(r.salida)
-  return r.stdout.split('\0').filter(Boolean)
+  const todas = new Set()
+  for (let i = 0; i < rutas.length; i += TANDA) {
+    const r = git(['--literal-pathspecs', 'ls-files', '-z', ...extra, '--', ...rutas.slice(i, i + TANDA)])
+    if (!r.ok) throw new Error(r.salida)
+    for (const f of r.stdout.split('\0')) if (f) todas.add(f)
+  }
+  return [...todas]
+}
+
+/** Lo que git deja a medias y un `git reset` cancelaría, por su marca en `.git`. */
+const EN_CURSO = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert', 'rebase-merge': 'rebase', 'rebase-apply': 'rebase o am' }
+
+/** Qué operación de git está a medias (o «archivos en conflicto»), o null si ninguna. */
+function operacionEnCurso() {
+  const marcas = Object.keys(EN_CURSO)
+  const rutas = git(['rev-parse', ...marcas.flatMap((m) => ['--git-path', m])]).stdout.split(/\r?\n/)
+  const marca = marcas.find((m, i) => rutas[i] && fs.existsSync(rutas[i]))
+  if (marca) return `${EN_CURSO[marca]} en curso`
+  return git(['ls-files', '-u']).stdout.trim() ? 'archivos en conflicto' : null
 }
 
 /**
- * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los `.env*` que no son plantillas. Un
+ * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los que tienen nombre de secreto. Un
  * renombre en stage llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas. Una carpeta vieja
  * junto a su carpeta nueva (`viejo/` y `nuevo/`) abre todo lo borrado y todo lo agregado, que git muestra como renombres.
  * @param {string[]} archivos
@@ -127,13 +154,13 @@ function listar(rutas, nuevos) {
  */
 function abrir(archivos, excluidos) {
   const rutas = archivos.flatMap((a) => a.split(' -> '))
-  const sacados = rutas.filter((a) => esEnv(a) || estaExcluida(a, excluidos))
+  const sacados = rutas.filter((a) => esSecreto(a) || estaExcluida(a, excluidos))
   const pedidas = rutas.filter((a) => !sacados.includes(a))
   if (!pedidas.length) return { versionados: [], nuevos: [], sacados, faltan: [] }
   const todos = { versionados: listar(pedidas, false), nuevos: listar(pedidas, true) }
   const cae = (f, a) => f === a || (a.endsWith('/') && f.startsWith(a))
   const faltan = pedidas.filter((a) => !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)))
-  const fuera = (f) => esEnv(f) || estaExcluida(f, excluidos)
+  const fuera = (f) => esSecreto(f) || estaExcluida(f, excluidos)
   for (const f of [...todos.versionados, ...todos.nuevos]) if (fuera(f) && !sacados.includes(f)) sacados.push(f)
   return { versionados: todos.versionados.filter((f) => !fuera(f)), nuevos: todos.nuevos.filter((f) => !fuera(f)), sacados, faltan }
 }
@@ -158,15 +185,22 @@ export function commitear(respuesta, modo) {
   const nota = respuesta.nota && !NINGUNA.test(respuesta.nota) ? `Nota: ${respuesta.nota}` : null
   if (!respuesta.commits.length && !excluidos.length) return { texto: 'Respuesta del agente vacía o sin bloques COMMIT ni EXCLUIDOS: sin commit', codigo: 2 }
   if (!respuesta.commits.length) return { texto: [`Sin commit (posibles secretos): ${excluidos.join(', ')}`, 'sin commit', ...(nota ? [nota] : [])].join('\n'), codigo: 0, excluidos }
-  const malos = respuesta.commits.findIndex((c) => !c.resumen || !c.archivos.length)
-  if (malos >= 0) return { texto: `Respuesta del agente sin ARCHIVOS o sin RESUMEN en el COMMIT ${malos + 1}: sin commit`, codigo: 2 }
-  if (modo === 'rama' && !RAMA_VALIDA.test(respuesta.rama ?? '')) return { texto: `Respuesta del agente sin una RAMA válida (${respuesta.rama ?? 'ninguna'}): sin commit`, codigo: 2 }
   for (const c of respuesta.commits) {
+    // El resumen se corta donde empieza la atribución, sin el separador que la precedía: «Agrega x (generated with Claude)».
+    const enResumen = c.resumen.match(ATRIBUCION)
+    if (enResumen) {
+      c.resumen = c.resumen.slice(0, enResumen.index).replace(/[\s([{:;,·|\-–—\p{Extended_Pictographic}️]+$/u, '')
+      avisos.push(`quité la atribución del resumen «${c.resumen}»`)
+    }
     const atribuciones = c.vinetas.filter((v) => ATRIBUCION.test(v))
     if (atribuciones.length) avisos.push(`quité de «${c.resumen}» ${atribuciones.length} viñeta(s) con atribución`)
     c.vinetas = c.vinetas.filter((v) => !ATRIBUCION.test(v))
     for (const v of c.vinetas) if ([...`- ${v}`].length > TOPE_VINETA) avisos.push(`viñeta de ${[...`- ${v}`].length} caracteres (tope ${TOPE_VINETA}) en «${c.resumen}»`)
   }
+  // Después de quitar las atribuciones: un resumen que era solo atribución queda vacío.
+  const malos = respuesta.commits.findIndex((c) => !c.resumen || !c.archivos.length)
+  if (malos >= 0) return { texto: `Respuesta del agente sin ARCHIVOS o sin RESUMEN en el COMMIT ${malos + 1}: sin commit`, codigo: 2 }
+  if (modo === 'rama' && !RAMA_VALIDA.test(respuesta.rama ?? '')) return { texto: `Respuesta del agente sin una RAMA válida (${respuesta.rama ?? 'ninguna'}): sin commit`, codigo: 2 }
 
   const hechos = []
   let error = null
@@ -178,6 +212,8 @@ export function commitear(respuesta, modo) {
   // Lo sacado del índice con `git rm --cached` (borrado en stage y todavía en disco): el reset lo vuelve a versionar.
   const sinSeguir = git(['diff', '--cached', '--name-only', '--diff-filter=D', '--relative', '-z']).stdout.split('\0').filter((f) => f && fs.existsSync(f))
   const correr = () => {
+    const enCurso = operacionEnCurso()
+    if (enCurso) return fallo(enCurso, 'termínalo o cancélalo y corre /commit de nuevo (no toqué git)')
     // Sin commits todavía, HEAD no existe: el índice vacío es el equivalente a resetear contra un árbol vacío.
     const conHead = git(['rev-parse', '--verify', '-q', 'HEAD']).ok
     const reset = conHead ? git(['reset', '-q']) : git(['read-tree', '--empty'])
@@ -232,7 +268,7 @@ export function commitear(respuesta, modo) {
   }
 
   const resto = pendientes().filter((f) => !sinSeguir.includes(f))
-  const secretos = resto.filter((f) => esEnv(f) || estaExcluida(f, excluidos))
+  const secretos = resto.filter((f) => esSecreto(f) || estaExcluida(f, excluidos))
   const noDebia = resto.filter((f) => !secretos.includes(f))
   if (hechos.length) {
     lineas.push('```')
@@ -318,7 +354,7 @@ async function main() {
     return
   }
   if (args.includes('--repo') && !esRepoAnidado(repo, process.cwd())) {
-    process.stderr.write(`--repo ${repo ?? ''}: no es un repo git anidado (una carpeta ignorada con su propio .git)\n${USO}\n`)
+    process.stderr.write(`--repo ${repo ?? ''}: no es un repo git anidado (una carpeta con su propio .git, ignorada o dentro de una ignorada)\n${USO}\n`)
     process.exitCode = 2
     return
   }
@@ -340,19 +376,13 @@ async function main() {
   const cierre = [
     r.texto,
     aviso,
+    // Una ruta por línea: una coma en la ruta no la parte.
     pendientes.length
-      ? `Anidados pendientes: ${pendientes.join(', ')}. Sigue con cada uno: lee ese repo y llama commitear.mjs --modo ${modo} --repo "<ruta>" con su respuesta. No cierres antes.`
+      ? [`Anidados pendientes: uno por línea, abajo. Sigue con cada uno: lee ese repo y llama commitear.mjs --modo ${modo} --repo '<ruta>' con su respuesta. No cierres antes.`, ...pendientes.map((d) => `- ${d}`)].join('\n')
       : null,
   ].filter(Boolean)
   process.stdout.write(`${cierre.join('\n')}\n`)
   process.exitCode = r.codigo
 }
 
-function esPrincipal() {
-  if (!process.argv[1]) return false
-  const a = path.resolve(process.argv[1])
-  const b = fileURLToPath(import.meta.url)
-  return WIN ? a.toLowerCase() === b.toLowerCase() : a === b
-}
-
-if (esPrincipal()) await main()
+if (esPrincipal(import.meta.url)) await main()

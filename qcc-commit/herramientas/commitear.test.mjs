@@ -120,6 +120,73 @@ test('commit + push: un commit por grupo con su mensaje exacto, sin el stage pre
   assert.doesNotMatch(r.stdout, /Quedó sin commit/)
 })
 
+test('los archivos con nombre de secreto no entran aunque estén en ARCHIVOS, sueltos o dentro de una carpeta', () => {
+  const { dir } = repo()
+  const secretos = ['certs/server.pem', 'certs/SERVER.KEY', 'certs/tienda.p12', 'id_ed25519', '.ssh/id_rsa.pub', 'config/credentials.json', 'config/secrets.yml']
+  for (const f of [...secretos, 'certs/LEEME.md']) escribir(dir, f, 'x\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['certs/', 'id_ed25519', '.ssh/', 'config/'], 'Agrega los certificados']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format='), 'certs/LEEME.md')
+  const linea = r.stdout.split('\n').find((l) => l.startsWith('Sin commit (posibles secretos): ')) ?? ''
+  assert.deepEqual(linea.slice('Sin commit (posibles secretos): '.length).split(', ').sort(), [...secretos].sort())
+  assert.doesNotMatch(r.stdout, /Quedó sin commit/)
+})
+
+test('quita la atribución del resumen; un resumen que es solo atribución sale con 2 sin tocar git', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a (generated with Claude)']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'log', '-1', '--format=%B'), 'Agrega a')
+  assert.match(r.stdout, /^Aviso: quité la atribución del resumen «Agrega a»$/m)
+  escribir(dir, 'b.txt', 'b\n')
+  const solo = correr(dir, 'solo', respuesta({ commits: [[['b.txt'], 'Co-Authored-By: Claude <noreply@anthropic.com>']] }))
+  assert.equal(solo.status, 2, solo.stdout)
+  assert.match(solo.stdout, /^Respuesta del agente sin ARCHIVOS o sin RESUMEN en el COMMIT 1: sin commit$/m)
+  assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Agrega a')
+})
+
+test('con un merge a medias o un archivo en conflicto no toca git: ni reset ni commit', () => {
+  const { dir } = repo()
+  git(dir, 'switch', '-q', '-c', 'otra')
+  escribir(dir, 'base.txt', 'otra\n')
+  git(dir, 'commit', '-qam', 'Otra')
+  git(dir, 'switch', '-q', 'main')
+  escribir(dir, 'base.txt', 'main\n')
+  git(dir, 'commit', '-qam', 'Main')
+  spawnSync('git', ['merge', 'otra'], { cwd: dir })
+  const head = git(dir, 'rev-parse', 'HEAD')
+  const r = correr(dir, 'push', respuesta({ commits: [[['base.txt'], 'Une otra']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Falló: merge en curso: termínalo o cancélalo/m)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+  assert.ok(fs.existsSync(path.join(dir, '.git', 'MERGE_HEAD')))
+  assert.match(git(dir, 'status', '--short'), /^UU base\.txt$/m)
+  // Un stash pop en conflicto no deja MERGE_HEAD, pero sí el archivo sin resolver.
+  git(dir, 'merge', '--abort')
+  escribir(dir, 'base.txt', 'guardado\n')
+  git(dir, 'stash', '-q')
+  escribir(dir, 'base.txt', 'otro\n')
+  git(dir, 'commit', '-qam', 'Otro')
+  spawnSync('git', ['stash', 'pop'], { cwd: dir })
+  const head2 = git(dir, 'rev-parse', 'HEAD')
+  const r2 = correr(dir, 'solo', respuesta({ commits: [[['base.txt'], 'Recupera lo guardado']] }))
+  assert.equal(r2.status, 1, r2.stdout + r2.stderr)
+  assert.match(r2.stdout, /^Falló: archivos en conflicto: /m)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head2)
+  assert.match(git(dir, 'status', '--short'), /^UU base\.txt$/m)
+})
+
+test('cientos de rutas sueltas en ARCHIVOS no pasan del tope de línea de comandos', () => {
+  const { dir } = repo()
+  const rutas = Array.from({ length: 700 }, (_, i) => `nuevos/archivo-${String(i).padStart(4, '0')}-con-nombre-largo-para-pasar-los-32767-caracteres.txt`)
+  for (const f of rutas) escribir(dir, f, `${f}\n`)
+  const r = correr(dir, 'solo', respuesta({ commits: [[rutas, 'Agrega los nuevos']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=').split('\n').length, 700)
+  assert.equal(git(dir, 'status', '--short'), '')
+})
+
 test('solo commit: un archivo versionado dentro de una carpeta ignorada entra sin error y no hay push', () => {
   const { dir, remoto } = repo()
   escribir(dir, 'scripts/x.mjs', 'uno\n')
@@ -390,8 +457,34 @@ test('--modo solo --anidados cierra con la línea de anidados pendientes y la ll
   const ruta = path.relative(dir, anidado.dir)
   const r = correr(dir, 'solo', respuesta({ commits: [[['padre.txt'], 'Agrega padre']] }), ['--anidados'])
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.ok(r.stdout.split('\n').includes(`Anidados pendientes: ${ruta}. Sigue con cada uno: lee ese repo y llama commitear.mjs --modo solo --repo "<ruta>" con su respuesta. No cierres antes.`), r.stdout)
+  assert.ok(r.stdout.endsWith(`\nAnidados pendientes: uno por línea, abajo. Sigue con cada uno: lee ese repo y llama commitear.mjs --modo solo --repo '<ruta>' con su respuesta. No cierres antes.\n- ${ruta}\n`), r.stdout)
   assert.equal(git(dir, 'log', '-1', '--format=%B'), 'Agrega padre')
+})
+
+test('--anidados y --repo alcanzan un repo dentro de una carpeta ignorada, con coma y espacio en la ruta', () => {
+  const { dir } = conAnidados()
+  const ruta = 'vacia/dentro, con coma'
+  fs.renameSync(repo().dir, path.join(dir, ruta))
+  escribir(path.join(dir, ruta), 'base.txt', 'cambiada\n')
+  assert.equal(spawnSync(process.execPath, [SCRIPT, '--anidados'], { cwd: dir, encoding: 'utf8' }).stdout, `anidado\n${ruta}\n`)
+  escribir(dir, 'padre.txt', 'p\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['padre.txt'], 'Agrega padre']] }), ['--anidados'])
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.ok(r.stdout.endsWith(`No cierres antes.\n- anidado\n- ${ruta}\n`), r.stdout)
+  const enRepo = correr(dir, 'solo', respuesta({ commits: [[['base.txt'], 'Cambia la base']] }), ['--repo', ruta])
+  assert.equal(enRepo.status, 0, enRepo.stdout + enRepo.stderr)
+  assert.equal(git(path.join(dir, ruta), 'log', '-1', '--format=%s'), 'Cambia la base')
+  assert.equal(git(path.join(dir, ruta), 'status', '--short'), '')
+})
+
+test('por un junction (o symlink) a su carpeta, commitear.mjs corre igual', () => {
+  const { dir } = conAnidados()
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commitear-enlace-'))
+  raices.push(raiz)
+  const enlace = path.join(raiz, 'herramientas')
+  fs.symlinkSync(path.dirname(SCRIPT), enlace, 'junction')
+  const r = spawnSync(process.execPath, [path.join(enlace, 'commitear.mjs'), '--anidados'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(r.stdout, 'anidado\n', r.stderr)
 })
 
 test('sin --anidados, el cierre no nombra anidados pendientes', () => {
