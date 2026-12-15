@@ -9,14 +9,19 @@
       }
     }
   },
+  "agents": { "build": { "steps": 60 } },
   "permission": {
-    "webfetch": "deny",
-    "websearch": "deny",
+    "*": "deny",
     "read": {
+      "*": "allow",
       "*.env": "deny",
       "*.env.*": "deny",
       "*.env.example": "allow"
     },
+    "glob": "allow",
+    "grep": "allow",
+    "edit": "allow",
+    "external_directory": "allow",
     "bash": {
       "*": "allow",
       "git commit*": "deny",

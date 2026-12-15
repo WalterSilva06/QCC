@@ -9,21 +9,17 @@
       }
     }
   },
+  "agents": { "build": { "steps": 30 } },
   "permission": {
-    "edit": "deny",
-    "webfetch": "deny",
-    "websearch": "deny",
+    "*": "deny",
     "read": {
+      "*": "allow",
       "*.env": "deny",
       "*.env.*": "deny",
       "*.env.example": "allow"
     },
-    "bash": {
-      "*": "deny",
-      "git status*": "allow",
-      "git diff*": "allow",
-      "git log*": "allow",
-      "git show*": "allow"
-    }
+    "glob": "allow",
+    "grep": "allow",
+    "external_directory": "allow"
   }
 }

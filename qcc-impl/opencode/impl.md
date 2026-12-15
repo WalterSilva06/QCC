@@ -25,7 +25,7 @@ FOCO: <qué del pedido toca esta área, ≤ 2 líneas | ninguno>
 REGLAS: <la regla del explorador | ninguna>
 ```
 
-Uno sin respuesta se relanza una vez; si vuelve a fallar, su área va a «Riesgos pendientes» como no explorada. Con los informes, lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas; un archivo entero, solo si tiene menos de ~150 líneas. Lo que trajeron no lo vuelves a buscar.
+Uno sin respuesta se relanza una vez; si vuelve a fallar, su área va a «Riesgos pendientes» como no explorada. Cada subagente tiene un tope de pasos (30 el explorador y el asesor, 60 el revisor): al llegar, responde sin herramientas con lo que tiene, y lo que dice que no alcanzó a mirar va a «Riesgos pendientes», sin relanzarlo. Con los informes, lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas; un archivo entero, solo si tiene menos de ~150 líneas. Lo que trajeron no lo vuelves a buscar.
 
 ## 2. Implementación
 
