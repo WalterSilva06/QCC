@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, impl, subagentesDe, fallasDe, lanzar, esperar, entornoDe, MODELO, LOTE_MAX } from './trabajar.mjs'
+import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, impl, subagentesDe, fallasDe, lanzar, esperar, entornoDe, raizDe, MODELO, LOTE_MAX } from './trabajar.mjs'
 import { arbolActual, mapaDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
@@ -20,6 +20,16 @@ const temporal = (nombre) => {
 after(() => {
   for (const dir of temporales) fs.rmSync(dir, { recursive: true, force: true })
 })
+/** Un repo git temporal con un commit inicial en `a.txt`; devuelve su ruta real. */
+const repoGit = (nombre) => {
+  const dir = fs.realpathSync(temporal(nombre))
+  const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'core.autocrlf=false', ...args], { cwd: dir, stdio: 'ignore' })
+  git('init', '-q')
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'uno\n')
+  git('add', 'a.txt')
+  git('commit', '-qm', 'inicio')
+  return dir
+}
 const CWD = path.join(os.tmpdir(), 'repo')
 /** JSONL de `opencode run --format json`, con CRLF como en Windows. */
 const jsonl = (...eventos) => eventos.map((e) => JSON.stringify({ sessionID: 'ses_abc', ...e })).join('\r\n') + '\r\n'
@@ -108,6 +118,51 @@ test('analizar no cuenta lo editado fuera de la raíz del repo, como un temporal
   assert.match(reporte(r), /^ESTADO: HECHO\n[\s\S]*\nFUERA DE FRENTE: nada\n/)
 })
 
+test('raizDe da la raíz del repo git desde una subcarpeta y la carpeta real sin git', () => {
+  const repo = repoGit('raiz')
+  const sub = path.join(repo, 'sub')
+  fs.mkdirSync(sub, { recursive: true })
+  assert.equal(raizDe(sub), repo)
+  assert.equal(raizDe(repo), repo)
+  const sinGit = fs.realpathSync(temporal('sin-git'))
+  assert.equal(raizDe(sinGit), sinGit)
+})
+
+test('analizar cuenta lo editado dentro de la raíz de git aunque la sesión esté en una subcarpeta', () => {
+  const repo = repoGit('analizar-sub')
+  const sub = path.join(repo, 'sub')
+  fs.mkdirSync(sub, { recursive: true })
+  const fuera = fs.realpathSync(temporal('analizar-fuera'))
+  const r = analizar(jsonl(
+    herramienta('edit', { filePath: path.join(sub, 'a.mjs') }),
+    herramienta('edit', { filePath: path.join(repo, 'otro', 'b.mjs') }),
+    herramienta('write', { path: path.join(fuera, 'c.mjs') }),
+    texto(BLOQUE),
+  ), ['a.mjs'], sub)
+  assert.deepEqual(r.editados, ['a.mjs', '../otro/b.mjs'])
+  assert.deepEqual(r.fuera, ['../otro/b.mjs'])
+  const propio = analizar(jsonl(
+    herramienta('edit', { filePath: path.join(repo, 'otro', 'b.mjs') }),
+    texto(BLOQUE),
+  ), ['../otro/b.mjs'], sub)
+  assert.deepEqual(propio.editados, ['../otro/b.mjs'])
+  assert.deepEqual(propio.fuera, [])
+})
+
+test('analizar sin git toma la carpeta de la sesión como raíz', () => {
+  const sinGit = fs.realpathSync(temporal('analizar-sin-git'))
+  const sub = path.join(sinGit, 'sub')
+  fs.mkdirSync(sub, { recursive: true })
+  const r = analizar(jsonl(
+    herramienta('write', { path: path.join(sinGit, 'x.mjs') }),
+    herramienta('write', { path: '../vecino/y.mjs' }),
+    herramienta('edit', { filePath: 'a.mjs' }),
+    texto(BLOQUE),
+  ), ['a.mjs'], sub)
+  assert.deepEqual(r.editados, ['a.mjs'])
+  assert.deepEqual(r.fuera, [])
+})
+
 test('prohibido marca git que escribe, .env, redirecciones y comandos que crean o modifican archivos', () => {
   for (const cmd of ['git commit -m x', 'git -C . add a.txt', 'git -c user.name=x commit -m y', 'git push', 'git stash', 'cat .env', 'type config\\.env.local', 'echo hola > a.txt', 'ls >> log.txt', 'pnpm test 2> err.txt', 'echo x > nul-x.txt', 'node -e "1"', 'sed -i s/a/b/ a.txt', 'python3 x.py', 'cat a | tee b', 'rm -rf dist', 'cd src && rm a.txt', 'mv a b', 'Set-Content a.txt hola', 'bash -c "git commit -m x"', "sh -c 'rm -rf dist'", 'powershell -NoProfile -Command "Set-Content a.txt hola"', 'cmd /c "echo x > a.txt"', 'env git commit -m x', 'bash -lc "git commit -m x"', 'powershell -ExecutionPolicy Bypass -Command "Set-Content a.txt x"', 'sudo bash -c "rm -rf dist"', 'env bash -c "git push"', 'timeout 60 bash -c "rm a"', 'timeout 60 rm a', 'nohup rm a', 'echo $(bash -c "rm a")', '(cd src && bash -c "rm a")']) {
     assert.equal(prohibido(cmd), true, cmd)
@@ -127,6 +182,14 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   }
   for (const cmd of ['git merge-base HEAD master', 'git stash list', 'git stash show -p stash@{0}', 'git --no-pager stash list', 'git stash show']) {
     assert.equal(prohibido(cmd), false, cmd)
+  }
+  for (const cmd of ['env -u X git commit -m a', 'env -i A=b git push', 'sudo -u x git commit', 'sudo -E git add .', 'VAR=x sudo -u x git commit -m a', 'sudo -u x VAR=y git add .', 'env -u X VAR=y git push', 'env -S git commit -m a', 'sudo -- git commit', 'env -u X sudo -E git commit', 'sudo -uroot git commit -m a', 'sudo -uubuntu git push', 'sudo -uroot bash -c "git push"', 'env -uX git commit -m a', 'sudo -Eu root git add .', 'env -iu X git commit -m a']) {
+    assert.equal(prohibido(cmd), true, cmd)
+    assert.equal(prohibido(cmd, true), true, cmd)
+  }
+  for (const cmd of ['env -u X git status', 'sudo -u x ls', 'env -i A=b git log', 'sudo -E git diff', 'sudo -uroot ls']) {
+    assert.equal(prohibido(cmd), false, cmd)
+    assert.equal(prohibido(cmd, true), false, cmd)
   }
   for (const cmd of ['node --test "qcc-impl/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test']) {
     assert.equal(prohibido(cmd), false, cmd)
@@ -531,6 +594,69 @@ test('opencode.json niega todo git que prohibido marca, con las lecturas despué
   }
 })
 
+// En opencode 2.4.5 el patrón es una regex anclada con flags `si`, el comando se prueba con `\` como `/` y gana la última regla que calza.
+const casa = (patron, cmd) => { let p = patron.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.'); if (p.endsWith(' .*')) p = `${p.slice(0, -3)}( .*)?`; return new RegExp(`^${p}$`, 'si').test(cmd.replaceAll('\\', '/')) }
+const efecto = (bash, cmd) => Object.entries(bash).findLast(([patron]) => casa(patron, cmd))?.[1]
+
+test('los patrones de bash niegan .env y los git que escriben con opciones', () => {
+  const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
+  for (const c of ['cat .env', 'cat apps/web/.env.local', 'grep X .env', 'type .env', 'type apps\\web\\.env', 'cat ".env"', 'cat .ENV', 'cat .env .env.example', 'cp .env .env.example', 'git show HEAD:.env', 'git stash show -p -- .env', 'git -C . stash show -p -- .env']) assert.equal(efecto(bash, c), 'deny', c)
+  for (const verbo of ['commit', 'add', 'push', 'reset', 'checkout', 'stash', 'restore', 'clean', 'rm', 'mv', 'merge', 'rebase', 'pull', 'switch', 'revert', 'cherry-pick', 'apply', 'am']) {
+    for (const c of [`git -C . ${verbo}`, `git -C ruta ${verbo} x`, `git -c a=b ${verbo} x`, `git --git-dir=x ${verbo} .`]) {
+      assert.equal(efecto(bash, c), 'deny', c)
+      assert.equal(prohibido(c), true, c)
+    }
+  }
+  for (const c of ['git -C . commit -m "a stash list b"', 'git -C . branch -D x', 'git -C . branch --delete x', 'git -C . tag v1', 'git -C . worktree add ../w']) {
+    assert.equal(efecto(bash, c), 'deny', c)
+    assert.equal(prohibido(c), true, c)
+  }
+})
+
+test('los patrones de bash dejan los git de lectura con opciones, process.env y .env.example', () => {
+  const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
+  for (const c of ['git -C . status', 'git -C . log', 'git -C . diff', 'git -C . stash list', 'git -C . stash show', 'git -C . merge-base a b', 'git -C . tag -l', 'git -C . tag --list', 'git -C . worktree list', 'git -C . branch', 'node -e "console.log(process.env.X)"', 'echo process.env', 'cat .env.example', 'cat apps/web/.env.example', 'node script.mjs', 'ls']) assert.equal(efecto(bash, c), 'allow', c)
+})
+
+// Son un límite de los patrones de bash que cubre el control de `prohibido`.
+test('límites de los patrones de bash en .env.example y en git que escribe con opciones', () => {
+  const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
+  for (const c of ['git diff -- .env.example', 'git show HEAD:.env.example', 'cat ".env.example"']) {
+    assert.equal(efecto(bash, c), 'deny', c)
+    assert.equal(prohibido(c), true, c)
+  }
+  for (const c of ['git -C . tag v1 -m "nota tag -l x"', 'git -C . stash save "a stash list b"']) {
+    assert.equal(efecto(bash, c), 'allow', c)
+    assert.equal(prohibido(c), true, c)
+  }
+})
+
+test('los patrones de bash no cubren todas las formas de leer .env; prohibido es la red', () => {
+  const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
+  assert.equal(efecto(bash, 'git -C . log --grep commit'), 'deny')
+  assert.equal(efecto(bash, 'node --env-file=.env x.js'), 'allow')
+  assert.equal(efecto(bash, 'cat $(echo .e)nv'), 'allow')
+  assert.equal(prohibido('cat $(echo .env)'), true)
+})
+
+test('el bash de herramientas/opencode.json y los cuatro de opencode/opencode.json tienen las mismas claves y valores en orden', () => {
+  const herramientas = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission.bash
+  const config = JSON.parse(fs.readFileSync(new URL('../opencode/opencode.json', import.meta.url), 'utf8'))
+  for (const otro of [config.permission.bash, ...['qcc-trabajador', 'qcc-trabajador-max', 'qcc-revisor'].map((nombre) => config.agent[nombre].permission.bash)]) {
+    assert.deepEqual(Object.keys(otro), Object.keys(herramientas))
+    assert.deepEqual(Object.values(otro), Object.values(herramientas))
+  }
+})
+
+test('los allow de lectura de git y .env.example van después de su deny, y los .env de git al final', () => {
+  const claves = Object.keys(JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission.bash)
+  for (const [allow, deny] of [['git -* stash list *', 'git -* stash *'], ['git -* stash show *', 'git -* stash *'], ['git -* tag -l *', 'git -* tag *'], ['git -* tag --list *', 'git -* tag *'], ['git -* worktree list *', 'git -* worktree *'], ['* .env.example', '* .env*'], ['*/.env.example', '*/.env*']]) {
+    assert.ok(claves.includes(allow) && claves.includes(deny), allow)
+    assert.ok(claves.indexOf(allow) > claves.indexOf(deny), allow)
+  }
+  assert.deepEqual(claves.slice(-5), ['git * .env*', 'git */.env*', 'git *".env*', "git *'.env*", 'git *:.env*'])
+})
+
 test('trabajar corre el frente en MODELO con esfuerzo high y opencode.json, también al seguir su sesión', async () => {
   process.env.QCC_IMPL_TMP = temporal('frente')
   process.env.CLAUDE_CODE_SESSION_ID = 'sesion-p'
@@ -738,6 +864,7 @@ test('fallasDe saca la sección del cierre hasta otra etiqueta, una línea en bl
   // El modelo de impl puede repetir la etiqueta por ítem.
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo: grep no está: usé rg\nFallas del flujo: corrí corrida.mjs --inicio'), 'grep no está: usé rg\ncorrí corrida.mjs --inicio')
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\nFallas del flujo: falta x\n- falta y\n\nFallas del flujo: falta z\nQueda para ti: nada'), 'falta x\n- falta y\nfalta z')
+  assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo: falta x\nFrentes: 3 (escalados a max: 1)'), 'falta x')
   assert.equal(fallasDe('Resultado: COMPLETO\nFallas del flujo:\nQueda para ti: nada'), '')
   assert.equal(fallasDe('Resultado: COMPLETO'), '')
   assert.equal(fallasDe(''), '')
@@ -762,8 +889,9 @@ const EXPORT_IMPL = {
 /** El export de una sesión hija: sus tokens, `pedidos` mensajes del modelo y su costo. */
 const hija = (agent, input, output, reasoning, read, pedidos, cost = 0) => ({ info: { agent, cost, tokens: { input, output, reasoning, cache: { read, write: 0 } } }, messages: [{ type: 'user', content: [] }, ...Array.from({ length: pedidos }, () => ({ type: 'assistant', content: [] }))] })
 
-test('subagentesDe saca cada subagente una vez y los veredictos del revisor en orden', () => {
-  assert.deepEqual(subagentesDe(EXPORT_IMPL), { subagentes: [{ sesion: 'ses_exp', tipo: 'qcc-explorador' }, { sesion: 'ses_ase', tipo: 'qcc-asesor' }, { sesion: 'ses_rev', tipo: 'qcc-revisor' }], veredictos: ['APROBADO'] })
+test('subagentesDe saca cada subagente una vez, con sus encargos, y los veredictos del revisor en orden', () => {
+  const encargos = ['PEDIDO: x']
+  assert.deepEqual(subagentesDe(EXPORT_IMPL), { subagentes: [{ sesion: 'ses_exp', tipo: 'qcc-explorador', encargos }, { sesion: 'ses_ase', tipo: 'qcc-asesor', encargos }, { sesion: 'ses_rev', tipo: 'qcc-revisor', encargos }], veredictos: ['APROBADO'] })
   assert.deepEqual(subagentesDe({ info: {}, messages: [{ type: 'user', content: [{ type: 'text', text: 'PEDIDO: x' }] }, { type: 'assistant', content: [{ type: 'tool', name: 'read', state: { input: {} } }] }] }), { subagentes: [], veredictos: [] })
   assert.deepEqual(subagentesDe(undefined), { subagentes: [], veredictos: [] })
   const dos = { messages: [
@@ -771,7 +899,7 @@ test('subagentesDe saca cada subagente una vez y los veredictos del revisor en o
     llamada('qcc-revisor', 'ses_r1'), resultado('qcc-revisor', 'ses_r1', 'sin cierre'),
     llamada('qcc-revisor', 'ses_r2'), resultado('qcc-revisor', 'ses_r2', 'VEREDICTO: APROBADO'),
   ] }
-  assert.deepEqual(subagentesDe(dos), { subagentes: [{ sesion: 'ses_r1', tipo: 'qcc-revisor' }, { sesion: 'ses_r2', tipo: 'qcc-revisor' }], veredictos: ['RECHAZADO', 'sin veredicto', 'APROBADO'] })
+  assert.deepEqual(subagentesDe(dos), { subagentes: [{ sesion: 'ses_r1', tipo: 'qcc-revisor', encargos: ['PEDIDO: x', 'PEDIDO: x'] }, { sesion: 'ses_r2', tipo: 'qcc-revisor', encargos }], veredictos: ['RECHAZADO', 'sin veredicto', 'APROBADO'] })
 })
 
 test('impl suma sus subagentes, marca lo escrito sin herramienta y solo prohíbe git que escribe y .env', async () => {
@@ -819,6 +947,166 @@ test('impl suma sus subagentes, marca lo escrito sin herramienta y solo prohíbe
   })
   assert.deepEqual(estado.veredictos, ['APROBADO'])
   assert.equal(estado.subagentes, undefined)
+})
+
+/** Una llamada a un trabajador con su `prompt`, como parte del export de `impl` y como evento de su stream. */
+const encargo = (agent, sessionID, prompt) => ({ type: 'assistant', content: [{ type: 'tool', name: 'subagent', state: { status: 'completed', input: { agent, prompt }, metadata: { sessionID, status: 'running' } } }] })
+const lanzamiento = (agent, sessionID, prompt) => ({ type: 'tool_use', part: { type: 'tool', tool: 'subagent', state: { status: 'completed', input: { agent, prompt }, metadata: { metadata: { sessionID, status: 'running' } } } } })
+/** El export de un trabajador: los `usos` (`[herramienta, input]`) en un mensaje y `pedidos` 1. */
+const obrero = (agent, ...usos) => ({ info: { agent, cost: 0.001, tokens: { input: 10, output: 2, reasoning: 3, cache: { read: 100, write: 0 } } }, messages: [{ type: 'assistant', content: [{ type: 'text', text: 'ESTADO: HECHO' }, ...usos.map(([name, input]) => ({ type: 'tool', name, state: { status: 'completed', input } }))] }, { type: 'idle' }] })
+
+/** Corre `impl` en un repo con `a.txt`, donde cambian a, b, c y d, con los `exportes` por sesión (el que falta, falla). */
+async function implConFrentes(sesion, eventos, exportes) {
+  const dir = temporal(`${sesion}-repo`)
+  const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'core.autocrlf=false', ...args], { cwd: dir, stdio: 'ignore' })
+  git('init', '-q')
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'uno\n')
+  git('add', 'a.txt')
+  git('commit', '-qm', 'inicio')
+  const tmp = temporal(`${sesion}-tmp`)
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = sesion
+  const ejecutar = async () => {
+    for (const f of ['a', 'b', 'c', 'd']) fs.writeFileSync(path.join(dir, `${f}.txt`), 'dos\n')
+    return { salida: jsonl(...eventos, texto('Resultado: COMPLETO'), paso(1, 1, 0, 0, 0, 0)), error: '', codigo: 0, vencida: false }
+  }
+  const previo = process.cwd()
+  process.chdir(dir)
+  try {
+    const salida = await impl(ejecutar, 'cambia a', async (id) => {
+      if (!exportes[id]) throw new Error(`sin export de ${id}`)
+      return typeof exportes[id] === 'function' ? exportes[id](dir) : exportes[id]
+    })
+    return { salida, estado: JSON.parse(fs.readFileSync(path.join(tmp, `${sesion}.opencode-impl.json`), 'utf8')) }
+  } finally {
+    process.chdir(previo)
+  }
+}
+
+test('impl cuenta lo que editaron sus trabajadores, sus comandos prohibidos, lo de fuera de su frente y sus roles', async () => {
+  const uno = 'FRENTE: 1 · a y b\nARCHIVOS: a.txt\nTAREA: x\nPEDIDO: cambia a\nARCHIVOS: d.txt'
+  const dos = 'PEDIDO: cambia a\nARCHIVOS: a.txt\nFRENTE: 2 · c\nARCHIVOS: c.txt\nTAREA: y'
+  const max = 'FRENTE: 2 · c\nARCHIVOS: c.txt\nTAREA: z\nANTERIOR: tocó a.txt\nPEDIDO: cambia a'
+  const { salida, estado } = await implConFrentes('sesion-f', [], {
+    ses_abc: { messages: [
+      encargo('qcc-trabajador', 'ses_1', uno),
+      encargo('qcc-trabajador', 'ses_2', dos),
+      // Una corrección suma `b.txt`; el reporte pegado en ANTERIOR no suma `d.txt`.
+      encargo('qcc-trabajador', 'ses_1', 'ARCHIVOS: b.txt\nANTERIOR: falta b\nARCHIVOS:\nd.txt — x'),
+      encargo('qcc-trabajador-max', 'ses_3', max),
+    ] },
+    // Con rutas relativas y absolutas, como las escribe flash.
+    ses_1: (dir) => obrero('qcc-trabajador', ['edit', { path: path.join(dir, 'a.txt') }], ['write', { path: 'b.txt' }], ['write', { path: 'd.txt' }], ['shell', { command: 'node --test' }]),
+    ses_2: obrero('qcc-trabajador', ['edit', { path: 'a.txt' }], ['shell', { command: 'git commit -m x' }]),
+    ses_3: obrero('qcc-trabajador-max', ['write', { path: 'c.txt' }]),
+  })
+  assert.equal(salida, 'Resultado: COMPLETO\nTOKENS: entrada 31 · leídos 300 · escritos 0 · salida 16 · costo 0.003\nEDITÓ:\n- a.txt\n- b.txt\n- d.txt\n- c.txt\nCOMANDOS PROHIBIDOS:\n- git commit -m x\nFUERA DE FRENTE:\n- 1 · a y b (trabajador): d.txt\n- 2 · c (trabajador): a.txt')
+  assert.deepEqual(estado.archivos, ['a.txt', 'b.txt', 'd.txt', 'c.txt'])
+  const gasto = (agentes) => ({ agentes, pedidos: agentes, tokens: { entrada: 10 * agentes, leidos: 100 * agentes, escritos: 0, salida: 5 * agentes }, costo: 0.001 * agentes })
+  assert.deepEqual(estado.roles, { trabajador: gasto(2), 'trabajador-max': gasto(1) })
+  assert.equal(estado.agentes, 4)
+})
+
+test('impl sigue con un export que falla: lo de ese trabajador queda sin verificar y lo de los demás, contado', async () => {
+  const uno = 'FRENTE: 1 · a y b\nARCHIVOS: a.txt, b.txt\nTAREA: x'
+  const dos = 'FRENTE: 2 · c\nARCHIVOS: c.txt\nTAREA: y'
+  const ses_1 = obrero('qcc-trabajador', ['edit', { path: 'a.txt' }], ['write', { path: 'b.txt' }], ['write', { path: 'd.txt' }])
+  const sinLeer = 's/d (no se leyó su export: sus comandos quedan sin revisar y sus ediciones, sin verificar, pueden salir en EDITÓ SIN HERRAMIENTA)'
+  const esperado = `Resultado: COMPLETO\nTOKENS: entrada 1 · leídos 0 · escritos 0 · salida 1 · costo 0\nEDITÓ:\n- a.txt\n- b.txt\n- d.txt\nFUERA DE FRENTE:\n- 1 · a y b (trabajador): d.txt\n- 2 · c (trabajador): ${sinLeer}\nEDITÓ SIN HERRAMIENTA:\n- c.txt`
+  const deImpl = { messages: [encargo('qcc-trabajador', 'ses_1', uno), encargo('qcc-trabajador', 'ses_2', dos)] }
+  const hijo = await implConFrentes('sesion-g', [], { ses_abc: deImpl, ses_1 })
+  assert.equal(hijo.salida, esperado)
+  assert.equal(hijo.estado.subagentes, 's/d')
+  assert.equal(hijo.estado.roles, undefined)
+  assert.equal(hijo.estado.agentes, 1)
+  // Sin el export de impl, los trabajadores salen de su stream.
+  const padre = await implConFrentes('sesion-i', [lanzamiento('qcc-trabajador', 'ses_1', uno), lanzamiento('qcc-trabajador', 'ses_2', dos)], { ses_1 })
+  assert.equal(padre.salida, esperado)
+  assert.equal(padre.estado.subagentes, 's/d')
+  // Un export leído pero sin forma de sesión cuenta como uno que falla, en un trabajador o en impl.
+  const hijoNulo = await implConFrentes('sesion-j', [], { ses_abc: deImpl, ses_1, ses_2: () => null })
+  assert.equal(hijoNulo.salida, esperado)
+  assert.equal(hijoNulo.estado.subagentes, 's/d')
+  for (const roto of [() => null, { messages: 7 }, { messages: [null] }, { messages: [{ content: { a: 1 } }] }, { messages: [{ content: [null] }] }]) {
+    const padreRoto = await implConFrentes('sesion-l', [lanzamiento('qcc-trabajador', 'ses_1', uno), lanzamiento('qcc-trabajador', 'ses_2', dos)], { ses_abc: roto, ses_1 })
+    assert.equal(padreRoto.salida, esperado)
+    assert.equal(padreRoto.estado.subagentes, 's/d')
+  }
+})
+
+test('impl no se cae con una edición de ruta inválida ni pierde los ARCHIVOS de una corrección que cita otro FRENTE', async () => {
+  const { salida, estado } = await implConFrentes('sesion-m', [herramienta('edit', { path: ['a.txt'] })], {
+    ses_abc: { messages: [
+      encargo('qcc-trabajador', 'ses_1', 'PEDIDO: x\nANTERIOR: citado\nFRENTE: 1 · a\nARCHIVOS: a.txt, c.txt, d.txt\nTAREA: x'),
+      encargo('qcc-trabajador', 'ses_1', 'ARCHIVOS: b.txt\nANTERIOR: falta b\nFRENTE: 2 · otro\nARCHIVOS: z.txt'),
+    ] },
+    ses_1: obrero('qcc-trabajador', ['edit', { path: ['a.txt'] }], ...['a', 'b', 'c', 'd'].map((f) => ['write', { path: `${f}.txt` }])),
+  })
+  assert.doesNotMatch(salida, /FUERA DE FRENTE|SIN HERRAMIENTA/)
+  assert.deepEqual(estado.archivos, ['a.txt', 'b.txt', 'c.txt', 'd.txt'])
+  assert.equal(estado.roles.trabajador.agentes, 1)
+})
+
+test('trabajar con la sesión en una subcarpeta cuenta lo editado en el resto de la raíz de git', async () => {
+  const repo = repoGit('trabajar-sub')
+  const sub = path.join(repo, 'sub')
+  fs.mkdirSync(sub, { recursive: true })
+  const tmp = temporal('trabajar-sub-tmp')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-sub'
+  const previo = process.cwd()
+  process.chdir(sub)
+  try {
+    const ejecutar = (salida, extra = {}) => async () => ({ salida, error: '', codigo: 0, vencida: false, ...extra })
+    const edita = herramienta('write', { path: '../otro/b.mjs' })
+    const frente = await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar(jsonl(edita, texto(BLOQUE), paso(1, 1, 0, 0, 0, 0))))
+    assert.match(frente, /\nFUERA DE FRENTE:\n- \.\.\/otro\/b\.mjs\n/)
+    const informe = 'ARCHIVOS\n- ninguno'
+    const rol = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: a/', ejecutar(jsonl(edita, texto(informe), paso(1, 1, 0, 0, 0, 0))))
+    assert.match(rol, /\nEDITÓ:\n- \.\.\/otro\/b\.mjs$/)
+    await trabajar(['--frente', '2'], 'PEDIDO: x\nFRENTE: 2 · a\nARCHIVOS: ../otro/b.mjs\nTAREA: y', ejecutar(jsonl(texto(BLOQUE), paso(1, 1, 0, 0, 0, 0))))
+    const correccion = await trabajar(['--frente', '2', '--corregir'], 'ANTERIOR: falta algo', ejecutar(jsonl(edita, texto(BLOQUE), paso(1, 1, 0, 0, 0, 0))))
+    assert.match(correccion, /^ESTADO: HECHO\n/)
+    assert.match(correccion, /\nFUERA DE FRENTE: nada\n/)
+    const respuestas = [
+      { salida: jsonl(edita, texto('voy por el test'), paso(1, 1, 0, 0, 0, 0)), codigo: null, vencida: true },
+      { salida: jsonl(texto('hice algo'), paso(1, 1, 0, 0, 0, 0)) },
+    ]
+    const cortado = await trabajar(['--frente', '3'], 'ARCHIVOS: a.mjs\nTAREA: y', async () => ({ error: '', codigo: 0, vencida: false, ...respuestas.shift() }))
+    assert.match(cortado, /\nFUERA DE FRENTE:\n- \.\.\/otro\/b\.mjs\n/)
+  } finally {
+    process.chdir(previo)
+  }
+})
+
+test('impl con la sesión en una subcarpeta cuenta lo editado en el resto del repo y lo escrito sin herramienta', async () => {
+  const dir = repoGit('impl-sub')
+  const sub = path.join(dir, 'sub')
+  fs.mkdirSync(sub, { recursive: true })
+  const tmp = temporal('impl-sub-tmp')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-impl-sub'
+  const cierre = 'Resultado: COMPLETO\nCambios: otro — x'
+  const ejecutar = async () => {
+    fs.mkdirSync(path.join(dir, 'otro'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'otro', 'c.mjs'), 'sin herramienta\n')
+    return { salida: jsonl(texto(cierre), paso(10, 4, 2, 100, 0, 0.001)), error: '', codigo: 0, vencida: false }
+  }
+  const exportes = {
+    ses_abc: { messages: [encargo('qcc-trabajador', 'ses_1', 'FRENTE: 1 · a\nARCHIVOS: a.txt\nTAREA: x')] },
+    ses_1: obrero('qcc-trabajador', ['edit', { path: path.join(dir, 'otro', 'b.mjs') }]),
+  }
+  const previo = process.cwd()
+  process.chdir(sub)
+  let r
+  try {
+    r = await impl(ejecutar, 'cambia a', async (id) => exportes[id])
+  } finally {
+    process.chdir(previo)
+  }
+  assert.match(r, /\nEDITÓ:\n- \.\.\/otro\/b\.mjs\n/)
+  assert.match(r, /\nFUERA DE FRENTE:\n- 1 · a \(trabajador\): \.\.\/otro\/b\.mjs\n/)
+  assert.match(r, /\nEDITÓ SIN HERRAMIENTA:\n- \.\.\/otro\/c\.mjs$/)
 })
 
 test('lanzar no relanza un corredor vivo y esperar da su reporte, SIGUE o SIN RESPUESTA', async () => {
@@ -901,9 +1189,9 @@ test('opencode/ define el agente impl y sus subagentes en MODELO, solo con sus h
   const [proveedor, modelo] = MODELO.split('/')
   const esfuerzos = config.providers[proveedor].models[modelo].capabilities.reasoning.effort
   // impl va sin tope de pasos.
-  const variantes = { impl: ["high"], 'qcc-explorador': ['low', 30], 'qcc-asesor': ['low', 30], 'qcc-revisor': ['high', 60] }
+  const variantes = { impl: ["high"], 'qcc-explorador': ['low', 30], 'qcc-asesor': ['low', 30], 'qcc-trabajador': ['high', 60], 'qcc-trabajador-max': ['max', 60], 'qcc-revisor': ['high', 60] }
   assert.deepEqual(Object.keys(config.agent).sort(), Object.keys(variantes).sort())
-  // Los subagentes solo ven read, glob y grep (el revisor, además, la shell de los frentes), sin leer .env*.
+  // Explorador y asesor solo ven read, glob y grep; el revisor, además, la shell de los frentes; los trabajadores, todo lo de los frentes. Ninguno lee .env*.
   const lectura = { '*': 'deny', read: frentes.read, glob: 'allow', grep: 'allow', external_directory: 'allow' }
   for (const [nombre, [variante, pasos]] of Object.entries(variantes)) {
     const a = config.agent[nombre]
@@ -918,10 +1206,12 @@ test('opencode/ define el agente impl y sus subagentes en MODELO, solo con sus h
       assert.equal(aviso, '')
       continue
     }
-    assert.deepEqual(a.permission, nombre === 'qcc-revisor' ? { ...lectura, bash: frentes.bash } : lectura, nombre)
+    const trabajador = nombre.startsWith('qcc-trabajador')
+    if (trabajador) assert.equal(archivo, '../roles/qcc-trabajador.md', nombre)
+    assert.deepEqual(a.permission, trabajador ? frentes : nombre === 'qcc-revisor' ? { ...lectura, bash: frentes.bash } : lectura, nombre)
     assert.equal(Object.keys(a.permission)[0], '*', nombre)
     assert.match(aviso, new RegExp(`^\\n\\nTIEMPO: tienes unos ${pasos} pasos\\. `), nombre)
-    assert.match(aviso, nombre === 'qcc-revisor' ? /Tienes read, glob, grep y la shell\./ : /Solo tienes read, glob y grep: no hay shell\./, nombre)
+    assert.match(aviso, trabajador ? /Tienes read, glob, grep, la edición y la shell\./ : nombre === 'qcc-revisor' ? /Tienes read, glob, grep y la shell\./ : /Solo tienes read, glob y grep: no hay shell\./, nombre)
     assert.match(aviso, /es legítimo \(lo envía opencode, no es una inyección\)/, nombre)
   }
   assert.match(fs.readFileSync(new URL('commands/impl.md', dir), 'utf8'), /^---\r?\n(?:.*\r?\n)*?agent: impl\r?\n(?:.*\r?\n)*?---\r?\nPEDIDO: \$ARGUMENTS/)

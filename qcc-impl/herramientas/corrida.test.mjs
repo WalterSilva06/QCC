@@ -875,6 +875,8 @@ test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y en
   const filas = () => fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
   const roles = {
     explorador: { agentes: 2, pedidos: 6, tokens: { entrada: 100, leidos: 1000, escritos: 0, salida: 15 }, costo: 0.0002 },
+    trabajador: { agentes: 3, pedidos: 9, tokens: { entrada: 300, leidos: 3000, escritos: 0, salida: 60 }, costo: 0.0004 },
+    'trabajador-max': { agentes: 1, pedidos: 5, tokens: { entrada: 80, leidos: 800, escritos: 0, salida: 90 }, costo: 0.0005 },
     revisor: { agentes: 2, pedidos: 4, tokens: { entrada: 200, leidos: 2000, escritos: 0, salida: 40 }, costo: 0.0003 },
   }
   const estado = (extra) => fs.writeFileSync(path.join(tmp, 'sesion-d.opencode-impl.json'), JSON.stringify({ frente: 'impl', sesion: 'ses_abc', archivos: ['a.txt'], correcciones: 0, agentes: 5, pedidos: 11, tokens: { entrada: 310, leidos: 3100, escritos: 0, salida: 61 }, costo: 0, ...extra }))

@@ -90,7 +90,7 @@
   <line x1="266" y1="416" x2="277" y2="416" class="linea" marker-end="url(#flecha)"/>
   <rect x="280" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
   <text x="336" y="412" text-anchor="middle" class="b">Implementa</text>
-  <text x="336" y="430" text-anchor="middle" class="dim chico">deepseek-v4.1-flash</text>
+  <text x="336" y="430" text-anchor="middle" class="dim chico">flash high ≤12</text>
   <line x1="394" y1="416" x2="405" y2="416" class="linea" marker-end="url(#flecha)"/>
   <rect x="408" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
   <text x="464" y="412" text-anchor="middle" class="b">Verificación</text>
@@ -103,9 +103,15 @@
   <rect x="664" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
   <text x="720" y="412" text-anchor="middle" class="b">Cierre</text>
   <text x="720" y="430" text-anchor="middle" class="dim chico">Haiku low</text>
-  <path d="M592,444 V466 H336 V445" class="linea" fill="none" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
+  <path d="M592,444 V466 H352 V445" class="linea" fill="none" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
   <rect x="378" y="458" width="180" height="16" fill="#1a1a19"/>
   <text x="468" y="470" text-anchor="middle" class="dim chico">RECHAZADO: hasta 3 ciclos</text>
+  <path d="M308,444 V475 H267" class="linea" fill="none" marker-end="url(#flecha)"/>
+  <rect x="152" y="452" width="112" height="46" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <text x="208" y="471" text-anchor="middle" class="b">Escalada</text>
+  <text x="208" y="489" text-anchor="middle" class="dim chico">flash max</text>
+  <text x="142" y="472" text-anchor="end" class="dim chico">el frente que</text>
+  <text x="142" y="487" text-anchor="end" class="dim chico">high no saca</text>
 
   <!-- /commit -->
   <text x="24" y="514"><tspan class="b" fill="#5fb871" style="font-size:15px">/commit</tspan><tspan class="dim">  un commit en español por grupo de cambios</tspan></text>
