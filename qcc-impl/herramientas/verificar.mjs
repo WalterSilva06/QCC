@@ -1,0 +1,81 @@
+/** Los scripts que se deducen de package.json, en este orden. */
+export const PASOS = ['typecheck', 'lint', 'test', 'build']
+
+/** Textos que vuelven peligroso un script: servidores, watch, deploys, escrituras fuera del repo o de la base, o el test vacío de npm. */
+const PELIGROSO = /(--watch\b|\s-w\b|\bwatch\b|\bserve\b|\bdeploy\b|\bvercel\b|\bnetlify\b|\bwrangler\b|gh-pages|firebase|\bpublish\b|\brelease\b|--fix\b|\bmigrate\b|db push|--env-file|\.env\b|\b(?:next\s+(?:dev|start)|vite\s+(?:dev|preview)|astro\s+(?:dev|preview)|nuxt\s+dev)\b|no test specified)/
+
+/** Scripts que nunca se llaman: servidores de desarrollo y previsualización. */
+const PROHIBIDO_LLAMAR = /\b(?:pnpm|npm|yarn)(?:\s+run)?\s+(dev|start|preview)\b/
+
+/** vitest o vp test sin run ni watch explícito: quedarían en watch. */
+const VITEST_WATCH = /\b(vitest|vp test)\b(?![^&|;]*(\brun\b|--run\b|--watch\b|\bwatch\b|\bdev\b))/
+
+/** Lockfiles de otros gestores: junto a pnpm-lock.yaml avisan, sin él bloquean la deducción. */
+const LOCK_AJENO = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lockb', 'bun.lock']
+
+/** Los scripts que `cmd` llama con `pnpm|npm|yarn [run] <nombre>` y existen en `scripts`. */
+const llamados = (cmd, scripts) => [...cmd.matchAll(/\b(?:pnpm|npm|yarn)(?:\s+run)?\s+([\w:.-]+)/g)].map((m) => m[1]).filter((n) => n in scripts)
+
+/** El motivo por el que `nombre` no se corre, siguiendo los scripts que llama; `null` si es seguro. */
+function peligro(nombre, scripts, vistos = new Set()) {
+  if (vistos.has(nombre)) return null
+  vistos.add(nombre)
+  const cmd = scripts[nombre]
+  const m = cmd.match(PELIGROSO)
+  if (m) return `${nombre}: «${m[1].trim()}»`
+  const llamado = cmd.match(PROHIBIDO_LLAMAR)
+  if (llamado) return `${nombre}: «${llamado[1]}»`
+  for (const n of llamados(cmd, scripts)) {
+    const p = peligro(n, scripts, vistos)
+    if (p) return p
+  }
+  return null
+}
+
+/** El aviso de `packageManager` si no es pnpm. */
+function avisoGestor(pkg) {
+  return pkg?.packageManager && !pkg.packageManager.startsWith('pnpm@') ? [`packageManager ${pkg.packageManager}`] : []
+}
+
+/**
+ * `{ pasos: [{ nombre, cmd }], omitidos: [motivo], avisos: [texto] }` a partir del package.json (objeto) y los nombres
+ * de archivo de la raíz. Sin pnpm-lock.yaml no se deduce nada; `test` con vitest o `vp test` sin run sale `pnpm test --run`.
+ */
+export function deducir(pkg, archivos = []) {
+  const scripts = pkg?.scripts ?? {}
+  const ajenos = LOCK_AJENO.filter((f) => archivos.includes(f))
+  if (!archivos.includes('pnpm-lock.yaml')) {
+    const lock = ajenos.length ? `lockfile ${ajenos.join(', ')} sin pnpm-lock.yaml` : 'sin pnpm-lock.yaml'
+    return { pasos: [], omitidos: [], avisos: [`${lock}: no se deduce`, ...avisoGestor(pkg)] }
+  }
+  const avisos = [...(ajenos.length ? [`lockfile ${ajenos.join(', ')} junto a pnpm-lock.yaml`] : []), ...avisoGestor(pkg)]
+  const pasos = []
+  const omitidos = []
+  for (const nombre of PASOS) {
+    if (typeof scripts[nombre] !== 'string') continue
+    const p = peligro(nombre, scripts)
+    if (p) {
+      omitidos.push(p)
+      continue
+    }
+    const cadenas = [scripts[nombre], ...llamados(scripts[nombre], scripts).map((n) => scripts[n])]
+    const watch = nombre === 'test' && cadenas.some((c) => VITEST_WATCH.test(c))
+    // pnpm agrega --run al final del script: si vitest va encadenado, puede quedar en watch.
+    if (watch && cadenas.some((c) => /&&|\|\||;/.test(c))) {
+      omitidos.push('test: vitest sin run encadenado')
+      continue
+    }
+    pasos.push({ nombre, cmd: `pnpm ${nombre}${watch ? ' --run' : ''}` })
+  }
+  return { pasos, omitidos, avisos }
+}
+
+/** Las líneas de VERIFICAR deducidas, con el mismo formato que `verificacionDe`. */
+export function lineasDeducidas({ pasos }) {
+  if (!pasos.length) return []
+  return [
+    'VERIFICAR (deducido de package.json):',
+    ...pasos.map((p) => `- ${p.nombre}: \`${p.cmd}\``),
+    'y los del CLAUDE.md o AGENTS.md',
+  ]
+}

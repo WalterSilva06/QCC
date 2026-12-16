@@ -2,15 +2,20 @@
 // Lo que /impl y /auditar necesitan al empezar y al cerrar una corrida (ver FLUJOS.md#impl y LIMITES.md).
 //
 //   node <plugin>/herramientas/corrida.mjs --inicio                 la skill lo corre al cargar: imprime LÍMITES, BASE,
-//                                                                   MAPA, VERIFICAR, REGLAS y MEMORIA y anota la lectura
+//                                                                   MAPA, VERIFICAR (del config o deducido de package.json),
+//                                                                   REGLAS y MEMORIA y anota la lectura
 //   node <plugin>/herramientas/corrida.mjs --arbol                  imprime el árbol git del estado actual (sucios incluidos)
 //   node <plugin>/herramientas/corrida.mjs --diff <árbol> [args]    `git diff <árbol> <estado actual> [args]`, con los
 //                                                                   archivos sin seguimiento (args: `--stat`, `-- <rutas>`);
 //                                                                   el árbol va en cualquier posición antes de `--`
-//   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %`, anota la corrida
-//                                          [--fallas < fallas]      en `registros/impl.jsonl` o `registros/auditar.jsonl`
-//                                                                   (con las fallas del flujo que llegan por stdin) y borra
-//                                                                   la lectura inicial
+//   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %` (con la parte
+//                                          [--fallas < fallas]      propia por ventana si hubo gasto ajeno de la cuenta:
+//                                                                   `5h +3,5 % (de +28 % de la cuenta)`), anota la corrida
+//                                                                   en `registros/impl.jsonl` o `registros/auditar.jsonl`
+//                                                                   (con la cuenta, la parte, las fallas del flujo que
+//                                                                   llegan por stdin, la espera de AskUserQuestion y los
+//                                                                   comandos colgados) y, tras anotar la fila, borra la
+//                                                                   lectura inicial y el estado de opencode
 //   node <plugin>/herramientas/corrida.mjs --informe                imprime `INFORME: <ruta>` con el informe de /auditar, en
 //                                                                   `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md` junto a los
 //                                                                   registros, fuera del repo, y no crea nada
@@ -25,6 +30,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { deducir, lineasDeducidas } from './verificar.mjs'
+import { esperaDe, colgadosDe } from './espera.mjs'
+import { costoEventos, parteDe, lineaParte } from './compartido.mjs'
 
 const VENTANAS = [['5h', 'five_hour'], ['sem', 'seven_day']]
 /** Más vieja que esto (segundos), la lectura del snapshot es «sin dato». */
@@ -51,6 +59,97 @@ const rutaInicio = () => path.join(dirInicio(), `${sesionId()}.json`)
 export const prefijoOpencode = () => path.join(dirInicio(), `${sesionId()}.opencode-`)
 /** Carpeta de `projects/` de un directorio: Claude Code la nombra con la ruta, cada carácter no alfanumérico como `-`. */
 const carpetaProyecto = (cwd) => path.join(configDe(), 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
+
+/**
+ * La carpeta de `projects/` donde está el transcript `<sesionId>.jsonl`: la del `cwd` si lo tiene y, si no, la primera
+ * carpeta de `projects/` que lo tiene; sin transcript en ninguna, la del `cwd`.
+ */
+export function carpetaDeSesion(cwd, sesionId) {
+  const propia = carpetaProyecto(cwd)
+  if (fs.existsSync(path.join(propia, `${sesionId}.jsonl`))) return propia
+  const projects = path.join(configDe(), 'projects')
+  try {
+    for (const e of fs.readdirSync(projects, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue
+      const carpeta = path.join(projects, e.name)
+      if (fs.existsSync(path.join(carpeta, `${sesionId}.jsonl`))) return carpeta
+    }
+  } catch {}
+  return propia
+}
+
+/** El `accountUuid` del evento `session-owner` de un transcript. */
+const duenioDe = (eventos) => eventos.find((e) => e.type === 'session-owner')?.accountUuid
+
+/**
+ * Costo en USD entre `desde` y `hasta`: `{ propio, total }`, `propio` de `sesion` y sus subagentes y `total` de todos los
+ * transcripts de la misma cuenta (mismo `accountUuid` de `session-owner`); los errores de lectura se saltan.
+ */
+export function costosDeCuenta(config, sesion, desde, hasta) {
+  let propio = 0
+  let total = 0
+  try {
+    const duenio = duenioDe(leerJsonl(sesion))
+    if (!duenio) return { propio, total }
+    const rutaSesion = path.resolve(String(sesion))
+    const ds = Date.parse(desde)
+    const projects = path.join(config, 'projects')
+    for (const proyecto of fs.readdirSync(projects, { withFileTypes: true })) {
+      if (!proyecto.isDirectory()) continue
+      const carpeta = path.join(projects, proyecto.name)
+      for (const archivo of fs.readdirSync(carpeta, { withFileTypes: true })) {
+        if (!archivo.isFile() || !archivo.name.endsWith('.jsonl')) continue
+        const ruta = path.join(carpeta, archivo.name)
+        try {
+          if (!(fs.statSync(ruta).mtimeMs >= ds)) continue
+          const eventos = leerJsonl(ruta)
+          if (duenioDe(eventos) !== duenio) continue
+          const esPropio = path.resolve(ruta) === rutaSesion
+          const sumar = (costo) => {
+            total += costo
+            if (esPropio) propio += costo
+          }
+          sumar(costoEventos(eventos, desde, hasta))
+          const id = archivo.name.slice(0, -'.jsonl'.length)
+          const subagents = path.join(carpeta, id, 'subagents')
+          let subs = []
+          try {
+            subs = fs.readdirSync(subagents, { withFileTypes: true })
+          } catch {}
+          for (const sub of subs) {
+            if (!sub.isFile() || !sub.name.endsWith('.jsonl')) continue
+            const rutaSub = path.join(subagents, sub.name)
+            try {
+              if (!(fs.statSync(rutaSub).mtimeMs >= ds)) continue
+              sumar(costoEventos(leerJsonl(rutaSub), desde, hasta))
+            } catch {}
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+  return { propio, total }
+}
+
+/**
+ * La parte propia de cada ventana a partir del texto de `resumen` (`5h +28 % · sem ≥+4 %`): `{ five_hour, seven_day }`
+ * con las ventanas que tienen número, o `undefined` sin ninguna, sin costo total o con costo ajeno de hasta el 5 %
+ * (sin superposición no hay parte).
+ */
+export function partesDe(limites, costos) {
+  const { propio = 0, total = 0 } = costos ?? {}
+  if (!(total > 0) || !(total - propio > total * 0.05)) return undefined
+  const claves = { '5h': 'five_hour', sem: 'seven_day' }
+  const partes = {}
+  for (const segmento of String(limites ?? '').split(' · ')) {
+    const m = segmento.match(/^(5h|sem) (≈|≥)?\+(\d+(?:,\d+)?) %$/)
+    if (!m) continue
+    const aumento = Number(m[3].replace(',', '.'))
+    const parte = parteDe(aumento, propio, total)
+    if (typeof parte === 'number' && Number.isFinite(parte)) partes[claves[m[1]]] = Math.round(parte * 10) / 10
+  }
+  return Object.keys(partes).length ? partes : undefined
+}
 
 /**
  * Lectura del snapshot: `{ t, edad, five_hour?: { pct, resetsAt }, seven_day?: … }`, con `edad` los segundos del snapshot
@@ -178,14 +277,18 @@ export function mapa(filas, tope = LINEAS_POR_EXPLORADOR) {
 
 /** `[{ ruta, lineas }]` de los archivos de texto del árbol `base`, sin lockfiles. */
 export function filasDe(cwd, base) {
-  return git(cwd, ['-c', 'core.quotePath=false', 'diff', '--numstat', ARBOL_VACIO, base, '--', '.', ':!*lock*'])
+  const sinLockfiles = ['*.lock', '*.lockb', '*.lock.json', '*-lock.json', '*-lock.yaml', '*.lock.hcl', '*.lockfile'].map((p) => `:!${p}`)
+  return git(cwd, ['-c', 'core.quotePath=false', 'diff', '--numstat', ARBOL_VACIO, base, '--', '.', ...sinLockfiles])
     .split('\n')
     .map((l) => l.split('\t'))
     .filter((c) => c.length >= 3 && /^\d+$/.test(c[0]))
     .map(([n, , ruta]) => ({ ruta, lineas: Number(n) }))
 }
 
-/** Las líneas de VERIFICAR, de `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`). */
+/**
+ * Las líneas de VERIFICAR, de `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`); sin ellos, los
+ * pasos deducidos de `package.json` con `deducir` si los hay, y si no, el mensaje que remite a CLAUDE.md o AGENTS.md.
+ */
 export function verificacionDe(raiz) {
   for (const nombre of ['qcc-implementador.json', 'implementador.json']) {
     const archivo = path.join(raiz, '.claude', nombre)
@@ -199,6 +302,13 @@ export function verificacionDe(raiz) {
     if (!Array.isArray(pasos) || !pasos.length) return [`VERIFICAR: .claude/${nombre} sin pasos en «verificar»`]
     return [`VERIFICAR (.claude/${nombre}):`, ...pasos.map((p) => `- ${p.nombre ?? 'paso'}: \`${p.cmd}\`${p.rutas?.length ? ` · solo si toca ${p.rutas.join(', ')}` : ''}${p.paralelo ? ' · paralelo' : ''}`)]
   }
+  try {
+    const pkg = path.join(raiz, 'package.json')
+    if (fs.existsSync(pkg)) {
+      const lineas = lineasDeducidas(deducir(JSON.parse(fs.readFileSync(pkg, 'utf8')), fs.readdirSync(raiz)))
+      if (lineas.length) return lineas
+    }
+  } catch {}
   return ['VERIFICAR: sin .claude/qcc-implementador.json: los del CLAUDE.md o AGENTS.md']
 }
 
@@ -214,10 +324,16 @@ export function reglasDe(raiz) {
   return 'REGLAS: ninguna'
 }
 
-/** El índice de la memoria del proyecto (`projects/<proyecto>/memory/MEMORY.md`), o `null`. */
+/**
+ * El índice de memoria (`memory/MEMORY.md`): el del proyecto del `cwd` si existe y, si no, el de la carpeta de la sesión
+ * (`carpetaDeSesion`); `null` si ninguno.
+ */
 export function memoriaDe(cwd) {
-  const archivo = path.join(carpetaProyecto(cwd), 'memory', 'MEMORY.md')
-  return fs.existsSync(archivo) ? archivo : null
+  for (const carpeta of [carpetaProyecto(cwd), carpetaDeSesion(cwd, sesionId())]) {
+    const archivo = path.join(carpeta, 'memory', 'MEMORY.md')
+    if (fs.existsSync(archivo)) return archivo
+  }
+  return null
 }
 
 const leerJsonl = (archivo) => {
@@ -288,7 +404,7 @@ function pedidoDeAuditar(comando) {
 export function pedidoDe() {
   try {
     const ini = JSON.parse(fs.readFileSync(rutaInicio(), 'utf8'))
-    const comando = comandoDe(leerJsonl(path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)), ini.t)
+    const comando = comandoDe(leerJsonl(path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)), ini.t)
     if (comando?.flujo === 'auditar') return pedidoDeAuditar(comando)
     return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '')
   } catch {
@@ -320,7 +436,8 @@ function tokensDe(eventos, desde, hasta) {
  * en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
  * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
  * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o` o `/auditar-o:o`, `solo-opencode`
- * con `/impl-d:d`, `s/d` sin comando) y su `flujo` (`impl` o `auditar`; `impl` sin comando).
+ * con `/impl-d:d`, `s/d` sin comando), su `flujo` (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
+ * AskUserQuestion y los `colgado` de comandos vencidos por timeout.
  */
 export function consumoDe(sesion, desde, hasta) {
   const principal = leerJsonl(sesion)
@@ -363,7 +480,9 @@ export function consumoDe(sesion, desde, hasta) {
   const comando = comandoDe(principal, desde)
   const pedido = comando ? (comando.flujo === 'auditar' ? pedidoDeAuditar(comando) : comando.args.trim()) : ''
   const modo = comando ? (MODOS[comando.skill] ?? 'normal') : 's/d'
-  return { roles, veredictos, escalados: frentes.size, pedido, modo, flujo: comando?.flujo ?? 'impl' }
+  const espera = esperaDe(principal, desde, hasta).espera
+  const colgado = colgadosDe(principal, desde, hasta)
+  return { roles, veredictos, escalados: frentes.size, pedido, modo, flujo: comando?.flujo ?? 'impl', espera, colgado }
 }
 
 /** La versión de los plugins `impl-*` y `auditar-*`: la de su entrada en el marketplace del repo. */
@@ -397,9 +516,9 @@ function inicio() {
   const base = arbolActual(cwd)
   limpiarViejas(dirInicio())
   // El estado de opencode que dejó una corrida cortada de esta sesión no es de esta corrida.
-  opencodeDe()
+  limpiarEstadoOpencode()
   fs.mkdirSync(dirInicio(), { recursive: true })
-  fs.writeFileSync(rutaInicio(), JSON.stringify({ t: lectura.t, lectura, base, cwd, raiz }))
+  fs.writeFileSync(rutaInicio(), JSON.stringify({ t: lectura.t, lectura, base, cwd, raiz, cuenta: configDe() }))
   let lineasMapa = ['MAPA: s/d (sin git)']
   if (base) {
     try {
@@ -418,28 +537,27 @@ function inicio() {
 }
 
 /**
- * Lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin
- * estado (`/impl-n:n`). Además `roles` (por rol, agentes, pedidos, tokens y costo): en `/impl-o:o`, por el `rol` de cada estado
- * (`frente`, `explorador` o `inspector`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o `subagentes: 's/d'` si no se
- * pudieron leer. Con `/impl-d:d`, también las `fallas` de su cierre, que `fin` pasa a la fila. Borra sus archivos.
+ * Devuelve `{ datos, archivos }`: lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta
+ * sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin estado (`/impl-n:n`); y los archivos de estado leídos, que
+ * `fin` borra tras anotar la fila. Además `roles` (por rol, agentes, pedidos, tokens y costo): en `/impl-o:o`, por el `rol` de
+ * cada estado (`frente`, `explorador` o `inspector`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o
+ * `subagentes: 's/d'` si no se pudieron leer. Con `/impl-d:d`, también las `fallas` de su cierre, que `fin` pasa a la fila.
  */
 function opencodeDe() {
   const prefijo = path.basename(prefijoOpencode())
   let archivos = []
   try {
-    archivos = fs.readdirSync(dirInicio()).filter((f) => f.startsWith(prefijo))
+    archivos = fs.readdirSync(dirInicio()).filter((f) => f.startsWith(prefijo)).map((f) => path.join(dirInicio(), f))
   } catch {}
   const estados = []
-  for (const f of archivos) {
-    const archivo = path.join(dirInicio(), f)
-    if (f.endsWith('.json')) {
+  for (const archivo of archivos) {
+    if (archivo.endsWith('.json')) {
       try {
         estados.push(JSON.parse(fs.readFileSync(archivo, 'utf8')))
       } catch {}
     }
-    fs.rmSync(archivo, { force: true })
   }
-  if (!estados.length) return undefined
+  if (!estados.length) return { datos: undefined, archivos }
   const r = { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const roles = {}
   const veredictos = []
@@ -465,7 +583,17 @@ function opencodeDe() {
   for (const acc of Object.values(roles)) acc.costo = redondeo(acc.costo)
   if (Object.keys(roles).length) r.roles = roles
   if (veredictos.length) r.veredictos = veredictos
-  return r
+  return { datos: r, archivos }
+}
+
+/** Borra los archivos de estado de opencode de esta sesión que dejó una corrida cortada. */
+function limpiarEstadoOpencode() {
+  const prefijo = path.basename(prefijoOpencode())
+  try {
+    for (const f of fs.readdirSync(dirInicio())) {
+      if (f.startsWith(prefijo)) fs.rmSync(path.join(dirInicio(), f), { force: true })
+    }
+  } catch {}
 }
 
 /**
@@ -485,15 +613,28 @@ function fin(argv) {
   try {
     ini = JSON.parse(fs.readFileSync(archivo, 'utf8'))
   } catch {}
-  fs.rmSync(archivo, { force: true })
-  const opencode = opencodeDe()
+  const { datos: opencode, archivos: archivosOpencode } = opencodeDe()
   const lectura = leer()
+  const cuenta = ini?.cuenta ?? configDe()
   const limites = resumen(ini?.lectura, lectura)
-  console.log(`LÍMITES: ${limites}${ini ? '' : ' (sin lectura inicial)'}`)
-  if (!ini) return
+  let partes
+  if (ini) {
+    try {
+      const ruta = path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)
+      partes = partesDe(limites, costosDeCuenta(cuenta, ruta, ini.t, lectura.t))
+    } catch {}
+  }
+  console.log(`LÍMITES: ${partes ? lineaParte(limites, partes) : limites}${ini ? '' : ' (sin lectura inicial)'}`)
+  if (!ini) {
+    try {
+      fs.rmSync(archivo, { force: true })
+      for (const f of archivosOpencode) fs.rmSync(f, { force: true })
+    } catch {}
+    return
+  }
   try {
-    const sesion = path.join(carpetaProyecto(ini.cwd), `${sesionId()}.jsonl`)
-    const { roles, veredictos, escalados, pedido, modo, flujo } = consumoDe(sesion, ini.t, lectura.t)
+    const sesion = path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)
+    const { roles, veredictos, escalados, pedido, modo, flujo, espera, colgado } = consumoDe(sesion, ini.t, lectura.t)
     // En /impl-o:o los trabajadores Opus salen solo de la escalada: cuenta los frentes distintos que escalaron.
     if (opencode) roles.opencode = { ...opencode, fallas: undefined, escalados }
     const fila = {
@@ -501,6 +642,8 @@ function fin(argv) {
       t: lectura.t,
       inicio: ini.t,
       minutos: Math.round((Date.parse(lectura.t) - Date.parse(ini.t)) / 600) / 100,
+      ...(espera > 0 ? { espera } : {}),
+      ...(colgado > 0 ? { colgado } : {}),
       raiz: ini.raiz,
       version: version(),
       sesion,
@@ -513,6 +656,8 @@ function fin(argv) {
       // como ruta lo que empieza con `/` o trae `=/`. En /impl-d:d, del cierre de `impl`.
       fallas: fallasEnLinea(argv.includes('--fallas') ? fs.readFileSync(0, 'utf8') : opencode?.fallas),
       limites,
+      ...(partes ? { parte: partes } : {}),
+      cuenta,
       // Segundos del snapshot en cada lectura, para ver de dónde salen los `s/d` (falta sin snapshot o roto).
       edad: { inicio: ini.lectura?.edad, fin: lectura.edad },
       roles,
@@ -521,6 +666,10 @@ function fin(argv) {
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
     fs.appendFileSync(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
+    try {
+      fs.rmSync(archivo, { force: true })
+      for (const f of archivosOpencode) fs.rmSync(f, { force: true })
+    } catch {}
   } catch (e) {
     console.log(`REGISTRO: no (${e.message})`)
   }

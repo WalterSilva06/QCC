@@ -1,0 +1,113 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { PASOS, deducir, lineasDeducidas } from './verificar.mjs'
+
+const LOCK = ['pnpm-lock.yaml']
+const cmds = (r) => r.pasos.map((p) => p.cmd)
+
+test('PASOS tiene typecheck, lint, test y build en ese orden', () => {
+  assert.deepEqual(PASOS, ['typecheck', 'lint', 'test', 'build'])
+})
+
+test('deducir toma typecheck, lint, test y build en orden y nunca dev, start ni preview', () => {
+  const r = deducir({ scripts: { dev: 'vp dev', build: 'vp build', start: 'node s.mjs', preview: 'vp preview', test: 'vp test run', lint: 'vp lint .', typecheck: 'tsc --noEmit' } }, LOCK)
+  assert.deepEqual(cmds(r), ['pnpm typecheck', 'pnpm lint', 'pnpm test', 'pnpm build'])
+})
+
+test('deducir agrega --run a vitest o vp test sin run, y no a los que ya lo traen', () => {
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest' } }, LOCK)), ['pnpm test --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vp test' } }, LOCK)), ['pnpm test --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest --coverage' } }, LOCK)), ['pnpm test --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest run' } }, LOCK)), ['pnpm test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vp test run' } }, LOCK)), ['pnpm test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest --run' } }, LOCK)), ['pnpm test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'node --test' } }, LOCK)), ['pnpm test'])
+  // `vitest` detrás de otro script: también watch.
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'pnpm test:unit', 'test:unit': 'vitest' } }, LOCK)), ['pnpm test --run'])
+})
+
+test('deducir omite scripts peligrosos por texto y por llamar a otro peligroso', () => {
+  const r = deducir({ scripts: { test: 'vitest watch', lint: 'eslint . --fix', build: 'pnpm build:web && pnpm deploy:web', 'build:web': 'vite build', 'deploy:web': 'vercel --prod', typecheck: 'tsc --watch' } }, LOCK)
+  assert.deepEqual(cmds(r), [])
+  assert.deepEqual(r.omitidos, ['typecheck: «--watch»', 'lint: «--fix»', 'test: «watch»', 'build: «deploy»'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'jest --watchAll=false' } }, LOCK)), ['pnpm test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest', build: 'vite build --mode .env.production', lint: 'pnpm db' , db: 'prisma migrate dev' } }, LOCK)), ['pnpm test --run'])
+  assert.deepEqual(deducir({ scripts: { build: 'node --env-file=.env.local build.mjs', test: 'vitest run --env-file=.env' } }, LOCK).omitidos, ['test: «--env-file»', 'build: «--env-file»'])
+})
+
+test('deducir conserva rutas y argumentos con dev o start y descarta llamadas a dev, start o preview', () => {
+  const seguro = deducir({ scripts: { test: 'node --test test/dev.test.mjs', lint: 'eslint src/start', build: 'vitest run --project dev' } }, LOCK)
+  assert.deepEqual([cmds(seguro), seguro.omitidos], [['pnpm lint', 'pnpm test', 'pnpm build'], []])
+  assert.deepEqual(deducir({ scripts: { build: 'pnpm run dev' } }, LOCK).omitidos, ['build: «dev»'])
+  assert.deepEqual(deducir({ scripts: { test: 'npm run start', lint: 'yarn preview' } }, LOCK).omitidos, ['lint: «preview»', 'test: «start»'])
+  assert.deepEqual(deducir({ scripts: { build: 'vite build', preview: 'vite preview' } }, LOCK).omitidos, [])
+})
+
+test('deducir omite servidores, deploys, publicaciones, migraciones y servidores de desarrollo directos', () => {
+  const casos = [
+    [{ build: 'vite build && gh-pages -d dist' }, 'build: «gh-pages»'],
+    [{ build: 'tsc && npm publish' }, 'build: «publish»'],
+    [{ build: 'prisma db push && next build' }, 'build: «db push»'],
+    [{ build: 'vite build && vite preview' }, 'build: «vite preview»'],
+    [{ test: 'serve dist' }, 'test: «serve»'],
+    [{ test: 'next dev' }, 'test: «next dev»'],
+    [{ test: 'next start' }, 'test: «next start»'],
+    [{ test: 'vite dev' }, 'test: «vite dev»'],
+    [{ test: 'astro dev' }, 'test: «astro dev»'],
+    [{ test: 'astro preview' }, 'test: «astro preview»'],
+    [{ test: 'nuxt dev' }, 'test: «nuxt dev»'],
+  ]
+  for (const [scripts, motivo] of casos) {
+    const r = deducir({ scripts }, LOCK)
+    assert.deepEqual([r.pasos, r.omitidos], [[], [motivo]])
+  }
+})
+
+test('deducir omite el test por defecto de npm sin tests especificados', () => {
+  const r = deducir({ scripts: { test: 'echo "Error: no test specified" && exit 1' } }, LOCK)
+  assert.deepEqual([r.pasos, r.omitidos], [[], ['test: «no test specified»']])
+  assert.deepEqual(deducir({ scripts: { test: 'vitest run' } }, LOCK).omitidos, [])
+})
+
+test('deducir omite vitest sin run encadenado en cualquier orden', () => {
+  const primero = deducir({ scripts: { test: 'vitest && node otro.mjs' } }, LOCK)
+  assert.deepEqual([cmds(primero), primero.omitidos], [[], ['test: vitest sin run encadenado']])
+  const ultimo = deducir({ scripts: { test: 'tsc --noEmit && vitest' } }, LOCK)
+  assert.deepEqual([cmds(ultimo), ultimo.omitidos], [[], ['test: vitest sin run encadenado']])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest run && node otro.mjs' } }, LOCK)), ['pnpm test'])
+})
+
+test('deducir no se cuelga con scripts que se llaman en ciclo', () => {
+  assert.deepEqual(cmds(deducir({ scripts: { build: 'pnpm run build', test: 'pnpm a', a: 'pnpm test' } }, LOCK)), ['pnpm test', 'pnpm build'])
+})
+
+test('sin pnpm-lock.yaml no se deducen pasos y se avisa', () => {
+  const npm = deducir({ scripts: { build: 'vite build' } }, ['package-lock.json'])
+  assert.deepEqual([npm.pasos, npm.avisos], [[], ['lockfile package-lock.json sin pnpm-lock.yaml: no se deduce']])
+  const nada = deducir({ scripts: { build: 'vite build' } })
+  assert.deepEqual([nada.pasos, nada.omitidos, nada.avisos], [[], [], ['sin pnpm-lock.yaml: no se deduce']])
+  const yarn = deducir({ scripts: { test: 'vitest' } }, ['yarn.lock'])
+  assert.deepEqual([yarn.pasos, yarn.avisos], [[], ['lockfile yarn.lock sin pnpm-lock.yaml: no se deduce']])
+})
+
+test('deducir avisa lockfiles ajenos junto a pnpm-lock.yaml y packageManager ajeno', () => {
+  assert.deepEqual(deducir({ scripts: {}, packageManager: 'yarn@4.1.0' }, ['yarn.lock', 'pnpm-lock.yaml']).avisos, ['lockfile yarn.lock junto a pnpm-lock.yaml', 'packageManager yarn@4.1.0'])
+  assert.deepEqual(deducir(undefined, LOCK).pasos, [])
+})
+
+test('sin scripts utiles no hay pasos y no se avisa nada juntos a pnpm-lock.yaml', () => {
+  const r = deducir({ scripts: { dev: 'vp dev', start: 'node s.mjs', preview: 'vp preview' } }, LOCK)
+  assert.deepEqual([r.pasos, r.omitidos, r.avisos], [[], [], []])
+  assert.deepEqual(deducir({ scripts: { test: 'vitest run' } }, LOCK).pasos, [{ nombre: 'test', cmd: 'pnpm test' }])
+})
+
+test('lineasDeducidas imprime los pasos con su formato y devuelve vacio sin pasos', () => {
+  assert.deepEqual(lineasDeducidas(deducir({ scripts: { test: 'vitest', build: 'vp build' } }, LOCK)), [
+    'VERIFICAR (deducido de package.json):',
+    '- test: `pnpm test --run`',
+    '- build: `pnpm build`',
+    'y los del CLAUDE.md o AGENTS.md',
+  ])
+  assert.deepEqual(lineasDeducidas(deducir({ scripts: { dev: 'vp dev' } }, LOCK)), [])
+  assert.deepEqual(lineasDeducidas(deducir({ scripts: { build: 'vp build' } }, ['package-lock.json'])), [])
+})

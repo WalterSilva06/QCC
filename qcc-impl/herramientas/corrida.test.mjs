@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, filasDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, filasDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas de `./qcc-impl` del marketplace del repo, en su orden. */
@@ -154,6 +154,21 @@ test('mapa parte en subcarpetas lo que pasa del tope y nombra los archivos grand
   assert.deepEqual(mapa([]), ['MAPA: 0 líneas de texto (versionadas y sin commit, sin lockfiles):'])
 })
 
+test('filasDe excluye lockfiles sin quitar rutas que contienen lock', () => {
+  const dir = repo()
+  fs.mkdirSync(path.join(dir, 'src', 'block'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'src', 'clock.js'), 'uno\ndos\n')
+  fs.writeFileSync(path.join(dir, 'src', 'block', 'a.js'), 'uno\n')
+  const lockfiles = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'Cargo.lock', 'bun.lockb', '.terraform.lock.hcl', 'gradle.lockfile']
+  for (const ruta of lockfiles) fs.writeFileSync(path.join(dir, ruta), 'cero\n')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '-qm', 'rutas')
+  const rutas = filasDe(dir, arbolActual(dir)).map((f) => f.ruta)
+  assert.ok(rutas.includes('src/clock.js'), rutas.join(', '))
+  assert.ok(rutas.includes('src/block/a.js'), rutas.join(', '))
+  for (const ruta of lockfiles) assert.equal(rutas.includes(ruta), false, ruta)
+})
+
 test('filasDe deja las rutas con tilde sin comillas ni escapes', () => {
   const dir = repo()
   fs.mkdirSync(path.join(dir, 'módulos'))
@@ -174,6 +189,32 @@ test('verificacionDe y reglasDe leen la configuración del repo con su respaldo'
   assert.match(verificacionDe(dir)[0], /^VERIFICAR: \.claude\/qcc-implementador\.json roto/)
   fs.writeFileSync(path.join(dir, '.claude', 'qcc-implementador.md'), '')
   assert.equal(reglasDe(dir), 'REGLAS: .claude/qcc-implementador.md (para todos)')
+})
+
+test('verificacionDe deduce los pasos de package.json con pnpm-lock.yaml y descarta los peligrosos', () => {
+  const dir = temporal('verificar')
+  const mensaje = ['VERIFICAR: sin .claude/qcc-implementador.json: los del CLAUDE.md o AGENTS.md']
+  const escribir = (scripts, lock = true) => {
+    fs.rmSync(path.join(dir, 'package.json'), { force: true })
+    fs.rmSync(path.join(dir, 'pnpm-lock.yaml'), { force: true })
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts }))
+    if (lock) fs.writeFileSync(path.join(dir, 'pnpm-lock.yaml'), '')
+  }
+  assert.deepEqual(verificacionDe(dir), mensaje)
+  escribir({ test: 'node --test', build: 'tsc' })
+  assert.deepEqual(verificacionDe(dir), ['VERIFICAR (deducido de package.json):', '- test: `pnpm test`', '- build: `pnpm build`', 'y los del CLAUDE.md o AGENTS.md'])
+  escribir({ test: 'vitest' })
+  assert.deepEqual(verificacionDe(dir), ['VERIFICAR (deducido de package.json):', '- test: `pnpm test --run`', 'y los del CLAUDE.md o AGENTS.md'])
+  escribir({ test: 'vitest run' })
+  assert.deepEqual(verificacionDe(dir), ['VERIFICAR (deducido de package.json):', '- test: `pnpm test`', 'y los del CLAUDE.md o AGENTS.md'])
+  escribir({ test: 'node --test', build: 'vite build --watch' })
+  assert.deepEqual(verificacionDe(dir), ['VERIFICAR (deducido de package.json):', '- test: `pnpm test`', 'y los del CLAUDE.md o AGENTS.md'])
+  escribir({ test: 'node --test' }, false)
+  assert.deepEqual(verificacionDe(dir), mensaje)
+  escribir({ dev: 'vite' })
+  assert.deepEqual(verificacionDe(dir), mensaje)
+  fs.writeFileSync(path.join(dir, 'package.json'), '{ roto')
+  assert.deepEqual(verificacionDe(dir), mensaje)
 })
 
 test('arbolActual y --diff incluyen lo sin seguimiento y no tocan el índice real', () => {
@@ -266,6 +307,25 @@ test('consumoDe anota el modo solo-opencode de /impl-d:d, escrito o lanzado con 
     assert.equal(r.pedido, '-p aplica plan.md')
     assert.equal(r.modo, 'solo-opencode')
   }
+})
+
+test('consumoDe suma la espera de AskUserQuestion y los comandos colgados', () => {
+  const dir = temporal('consumo-espera')
+  const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
+  const sesion = path.join(dir, 's.jsonl')
+  fs.writeFileSync(sesion, lineas([
+    { type: 'assistant', timestamp: '2026-11-14T01:01:00Z', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }], usage: { input_tokens: 1, output_tokens: 2 } } },
+    { type: 'user', timestamp: '2026-11-14T01:03:00Z', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'respuesta' }] } },
+    { type: 'user', timestamp: '2026-11-14T01:05:00Z', message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'did not complete within its 60s timeout' }] } },
+  ]))
+  const r = consumoDe(sesion, '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
+  assert.equal(r.espera, 2)
+  assert.equal(r.colgado, 1)
+  const vacio = path.join(dir, 'v.jsonl')
+  fs.writeFileSync(vacio, lineas([{ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: 'hola' } }]))
+  const s = consumoDe(vacio, '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
+  assert.equal(s.espera, 0)
+  assert.equal(s.colgado, 0)
 })
 
 test('las cinco entradas de qcc-impl en el marketplace llevan la misma version', () => {
@@ -461,6 +521,225 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   }
 })
 
+test('pedidoDe halla el transcript en otra carpeta de projects cuando el cwd no la tiene', () => {
+  const carpeta = temporal('pedido-otra-carpeta')
+  const cwd = path.join(carpeta, 'repo', 'sub')
+  const config = path.join(carpeta, 'config')
+  const otra = path.join(config, 'projects', 'A')
+  fs.mkdirSync(otra, { recursive: true })
+  const previo = Object.fromEntries(['QCC_IMPL_TMP', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { QCC_IMPL_TMP: carpeta, CLAUDE_CODE_SESSION_ID: 'sesion-otra', CLAUDE_CONFIG_DIR: config })
+  try {
+    const t = '2026-11-14T01:00:00Z'
+    fs.writeFileSync(path.join(carpeta, 'sesion-otra.json'), JSON.stringify({ t, cwd }))
+    fs.writeFileSync(path.join(otra, 'sesion-otra.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>arregla X</command-args>' } }))
+    assert.equal(pedidoDe(), 'arregla X')
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('--inicio desde una subcarpeta y --fin leen el transcript y los subagentes en otra carpeta de projects', () => {
+  const dir = repo()
+  const sub = path.join(dir, 'sub')
+  fs.mkdirSync(sub)
+  const carpeta = temporal('e2e-otra-carpeta')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-sub', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  const salida = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: sub, env, encoding: 'utf8' }).stdout.trim()
+  assert.ok(salida.split('\n').some((l) => /^BASE: [0-9a-f]{40}$/.test(l)), salida)
+  const t = new Date().toISOString()
+  const uso = (id, salida, extra = {}) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: salida }, ...extra } })
+  const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
+  fs.writeFileSync(path.join(proyecto, 'sesion-sub.jsonl'), lineas([
+    { type: 'user', timestamp: t, message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>arregla X</command-args>' } },
+    uso('m1', 9),
+  ]))
+  const subagents = path.join(proyecto, 'sesion-sub', 'subagents')
+  fs.mkdirSync(subagents, { recursive: true })
+  fs.writeFileSync(path.join(subagents, 'agent-e1.meta.json'), JSON.stringify({ agentType: 'impl-n:qcc-explorador' }))
+  fs.writeFileSync(path.join(subagents, 'agent-e1.jsonl'), lineas([uso('e1-1', 3, { content: [{ type: 'text', text: 'ARCHIVOS' }] })]))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  const fin = spawnSync(process.execPath, [SCRIPT, '--fin'], { cwd: sub, env, encoding: 'utf8' }).stdout.trim()
+  assert.equal(fin, 'LÍMITES: 5h +4 % · sem +0 %')
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.sesion, path.join(proyecto, 'sesion-sub.jsonl'))
+  assert.equal(fila.pedido, 'arregla X')
+  assert.ok(fila.roles.sesion.tokens.salida > 0)
+  assert.equal(fila.roles.explorador.agentes, 1)
+})
+
+test('carpetaDeSesion devuelve la del cwd si no hay transcript en otra carpeta y la fila sale s/d', () => {
+  const dir = repo()
+  const sub = path.join(dir, 'sub')
+  fs.mkdirSync(sub)
+  const carpeta = temporal('e2e-sin-transcript')
+  const config = path.join(carpeta, 'config')
+  fs.mkdirSync(path.join(config, 'projects', 'A'), { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-nada', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: sub, env, encoding: 'utf8' })
+  const previo = Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: 'sesion-nada' })
+  try {
+    assert.equal(carpetaDeSesion(sub, 'sesion-nada'), path.join(config, 'projects', path.resolve(sub).replace(/[^a-zA-Z0-9]/g, '-')))
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  spawnSync(process.execPath, [SCRIPT, '--fin'], { cwd: sub, env, encoding: 'utf8' })
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.modo, 's/d')
+  assert.equal(fila.pedido, '')
+})
+
+test('memoriaDe con memoria propia del cwd gana la del cwd sobre la de otra carpeta de projects', () => {
+  const carpeta = temporal('memoria-otra-carpeta-propia')
+  const config = path.join(carpeta, 'config')
+  const cwd = path.join(carpeta, 'repo')
+  const propia = path.join(config, 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
+  const otra = path.join(config, 'projects', 'A')
+  for (const p of [propia, otra]) {
+    fs.mkdirSync(path.join(p, 'memory'), { recursive: true })
+    fs.writeFileSync(path.join(p, 'memory', 'MEMORY.md'), '- [x](x.md)\n')
+  }
+  fs.writeFileSync(path.join(otra, 'sesion-m.jsonl'), '')
+  const previo = Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: 'sesion-m' })
+  try {
+    assert.equal(memoriaDe(cwd), path.join(propia, 'memory', 'MEMORY.md'))
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('memoriaDe sin memoria del cwd halla la de otra carpeta de projects con transcript y cwd de subcarpeta', () => {
+  const carpeta = temporal('memoria-otra-carpeta')
+  const config = path.join(carpeta, 'config')
+  const otra = path.join(config, 'projects', 'A')
+  fs.mkdirSync(path.join(otra, 'memory'), { recursive: true })
+  fs.writeFileSync(path.join(otra, 'sesion-m.jsonl'), '')
+  const memoria = path.join(otra, 'memory', 'MEMORY.md')
+  fs.writeFileSync(memoria, '- [x](x.md)\n')
+  const previo = Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: 'sesion-m' })
+  try {
+    const cwd = path.join(carpeta, 'repo', 'sub')
+    assert.equal(memoriaDe(cwd), memoria)
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('--fin conserva la lectura y el estado de opencode si falla el registro y los borra tras anotar', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-orden')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const noCarpeta = path.join(carpeta, 'no-carpeta')
+  fs.writeFileSync(noCarpeta, 'x\n')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-orden', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: noCarpeta }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  correr('--inicio')
+  const inicio = path.join(tmp, 'sesion-orden.json')
+  const estado = path.join(tmp, 'sesion-orden.opencode-1.json')
+  fs.writeFileSync(estado, JSON.stringify({ rol: 'frente', agentes: 1, pedidos: 2, tokens: { entrada: 10, leidos: 0, escritos: 0, salida: 20 }, costo: 0.01 }))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  const fallido = correr('--fin', '--resultado', 'COMPLETO')
+  assert.match(fallido, /REGISTRO: no \(/)
+  assert.equal(fs.existsSync(inicio), true)
+  assert.equal(fs.existsSync(estado), true)
+  env.FLUJOS_REGISTROS = registros
+  assert.equal(correr('--fin', '--resultado', 'COMPLETO'), 'LÍMITES: 5h +4 % · sem +0 %')
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.roles.opencode.pedidos, 2)
+  assert.deepEqual(fila.roles.opencode.tokens, { entrada: 10, leidos: 0, escritos: 0, salida: 20 })
+  assert.equal(fs.existsSync(inicio), false)
+  assert.equal(fs.existsSync(estado), false)
+})
+
+test('--fin sin lectura inicial o ilegible borra la lectura y el estado de opencode', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-sin-inicio')
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_EFFORT: 'high', FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  const estado = path.join(tmp, 's1.opencode-1.json')
+  const pedido = path.join(tmp, 's1.opencode-pedido.txt')
+  const lecturaInicial = path.join(tmp, 's1.json')
+  for (const inicial of [null, '{']) {
+    if (inicial) fs.writeFileSync(lecturaInicial, inicial)
+    else fs.rmSync(lecturaInicial, { force: true })
+    fs.writeFileSync(estado, '{}')
+    fs.writeFileSync(pedido, 'pedido\n')
+    assert.equal(correr('--fin'), 'LÍMITES: 5h s/d · sem s/d (sin lectura inicial)')
+    assert.equal(fs.existsSync(lecturaInicial), false)
+    assert.equal(fs.existsSync(estado), false)
+    assert.equal(fs.existsSync(pedido), false)
+  }
+})
+
+test('--fin no marca REGISTRO: no si falla un borrado tras anotar la fila', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-borrado')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  correr('--inicio')
+  // Un directorio con el nombre del estado hace fallar `rmSync` sin `recursive`.
+  fs.mkdirSync(path.join(tmp, 's1.opencode-1.json'))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  const salida = correr('--fin', '--resultado', 'COMPLETO')
+  assert.equal(salida, 'LÍMITES: 5h +4 % · sem +0 %')
+  const lineas = fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n')
+  assert.equal(lineas.length, 1)
+  assert.equal(fs.existsSync(path.join(tmp, 's1.json')), false)
+})
+
 test('--fin de una corrida de auditar anota la fila en registros/auditar.jsonl y no en impl.jsonl', () => {
   const dir = repo()
   fs.mkdirSync(path.join(dir, '.claude'))
@@ -613,4 +892,155 @@ test('--fin de /impl-d:d lleva en roles.opencode los subagentes de opencode y en
   assert.equal(sinExport.roles.opencode.roles, undefined)
   assert.deepEqual(sinExport.veredictos, [])
   assert.equal('fallas' in sinExport, false)
+})
+
+test('--fin anota espera y colgado en la fila solo cuando son mayores que 0', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-espera')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-espera', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date(Date.now() - 120_000).toISOString(), 20, 5, reset, reset)))
+  correr('--inicio')
+  const ini = JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-espera.json'), 'utf8'))
+  const despues = new Date(Date.parse(ini.t) + 60_000).toISOString()
+  fs.writeFileSync(path.join(proyecto, 'sesion-espera.jsonl'), [
+    { type: 'assistant', timestamp: ini.t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }], usage: { input_tokens: 1, output_tokens: 2 } } },
+    { type: 'user', timestamp: despues, message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'ok' }] } },
+    { type: 'user', timestamp: ini.t, message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'did not complete within its 60s timeout' }] } },
+  ].map((e) => JSON.stringify(e)).join('\n'))
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600)
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  correr('--fin')
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.ok(fila.espera > 0, JSON.stringify(fila))
+  assert.equal(fila.colgado, 1)
+  correr('--inicio')
+  fs.writeFileSync(path.join(proyecto, 'sesion-espera.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: 'hola' } }))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 28, 5, reset, reset)))
+  correr('--fin')
+  const sin = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n').at(-1))
+  assert.equal('espera' in sin, false)
+  assert.equal('colgado' in sin, false)
+})
+
+test('costosDeCuenta suma la sesión con sus subagentes y los transcripts de la misma cuenta', () => {
+  const config = temporal('costos-cuenta')
+  const proyecto = path.join(config, 'projects', 'p')
+  fs.mkdirSync(proyecto, { recursive: true })
+  const HORA = 3_600_000
+  const desde = new Date(Date.now() - HORA).toISOString()
+  const hasta = new Date(Date.now() + HORA).toISOString()
+  const t = new Date().toISOString()
+  const linea = (...eventos) => eventos.map((e) => JSON.stringify(e)).join('\n')
+  const duenio = (cuenta) => ({ type: 'session-owner', timestamp: t, accountUuid: cuenta })
+  const uso = (id, millones) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: millones * 1_000_000 } } })
+  const sesion = path.join(proyecto, 'sesion-propia.jsonl')
+  fs.writeFileSync(sesion, linea(duenio('cuenta-a'), uso('m1', 1)))
+  const subagents = path.join(proyecto, 'sesion-propia', 'subagents')
+  fs.mkdirSync(subagents, { recursive: true })
+  fs.writeFileSync(path.join(subagents, 'agent-1.jsonl'), linea(uso('s1', 0.5)))
+  fs.writeFileSync(path.join(proyecto, 'sesion-ajena.jsonl'), linea(duenio('cuenta-a'), uso('a1', 1)))
+  fs.writeFileSync(path.join(proyecto, 'sesion-otra.jsonl'), linea(duenio('cuenta-b'), uso('o1', 1)))
+  fs.writeFileSync(path.join(proyecto, 'sesion-sin-duenio.jsonl'), linea(uso('x1', 1)))
+  const vieja = path.join(proyecto, 'sesion-vieja.jsonl')
+  fs.writeFileSync(vieja, linea(duenio('cuenta-a'), uso('v1', 1)))
+  const antiguo = (Date.now() - 2 * HORA) / 1000
+  fs.utimesSync(vieja, antiguo, antiguo)
+  // Opus: 4 USD por millón de entrada → propia 4 + 2 = 6, ajena 4 → total 10.
+  assert.deepEqual(costosDeCuenta(config, sesion, desde, hasta), { propio: 6, total: 10 })
+})
+
+test('partesDe reparte el aumento por costo propio y omite las ventanas sin dato o sin costo ajeno', () => {
+  assert.deepEqual(partesDe('5h +28 %', { propio: 1, total: 8 }), { five_hour: 3.5 })
+  assert.deepEqual(partesDe('5h ≥+25 %', { propio: 1, total: 2 }), { five_hour: 12.5 })
+  assert.equal(partesDe('5h +28 %', { propio: 7.7, total: 8 }), undefined)
+  assert.deepEqual(partesDe('5h +28 % · sem ≥+4 %', { propio: 1, total: 8 }), { five_hour: 3.5, seven_day: 0.5 })
+  assert.equal(partesDe('5h s/d', { propio: 1, total: 8 }), undefined)
+  assert.deepEqual(partesDe('sem ≈+4 %', { propio: 1, total: 4 }), { seven_day: 1 })
+  assert.equal(partesDe('5h +28 %', { propio: 0, total: 0 }), undefined)
+})
+
+test('--fin anota la parte propia y la cuenta cuando hay gasto ajeno de la misma cuenta', () => {
+  const dir = temporal('e2e-parte-repo')
+  const carpeta = temporal('e2e-parte')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-parte', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  correr('--inicio')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-parte.json'), 'utf8')).cuenta, config)
+  const t = new Date().toISOString()
+  const linea = (...eventos) => eventos.map((e) => JSON.stringify(e)).join('\n')
+  const duenio = { type: 'session-owner', timestamp: t, accountUuid: 'cuenta-a' }
+  const uso = (id, millones) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: millones * 1_000_000 } } })
+  fs.writeFileSync(path.join(proyecto, 'sesion-parte.jsonl'), linea(duenio, uso('m1', 1)))
+  fs.writeFileSync(path.join(proyecto, 'sesion-ajena.jsonl'), linea(duenio, uso('a1', 2)))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 48, 5, reset, reset)))
+  const salida = correr('--fin')
+  assert.match(salida, /^LÍMITES: 5h \+9,3 % \(de \+28 % de la cuenta\) · sem \+0 % \(de \+0 % de la cuenta\)$/)
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.cuenta, config)
+  assert.deepEqual(fila.parte, { five_hour: 9.3, seven_day: 0 })
+  assert.equal(fila.limites, '5h +28 % · sem +0 %')
+  assert.equal(fila.limites.includes('(de '), false)
+})
+
+test('costosDeCuenta reparte entre ocho transcripts de la misma cuenta', () => {
+  const config = temporal('costos-ocho')
+  const proyecto = path.join(config, 'projects', 'p')
+  fs.mkdirSync(proyecto, { recursive: true })
+  const HORA = 3_600_000
+  const desde = new Date(Date.now() - HORA).toISOString()
+  const hasta = new Date(Date.now() + HORA).toISOString()
+  const t = new Date().toISOString()
+  const linea = (...eventos) => eventos.map((e) => JSON.stringify(e)).join('\n')
+  const duenio = { type: 'session-owner', timestamp: t, accountUuid: 'cuenta-a' }
+  const uso = (id) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 250_000 } } })
+  for (let i = 0; i < 8; i++) fs.writeFileSync(path.join(proyecto, `sesion-${i}.jsonl`), linea(duenio, uso(`m${i}`)))
+  const sesion = path.join(proyecto, 'sesion-0.jsonl')
+  assert.deepEqual(costosDeCuenta(config, sesion, desde, hasta), { propio: 1, total: 8 })
+  assert.deepEqual(partesDe('5h +28 %', { propio: 1, total: 8 }), { five_hour: 3.5 })
+})
+
+test('--fin deja la línea de límites sin parte y anota la cuenta cuando no hay gasto ajeno', () => {
+  const dir = temporal('e2e-sin-ajeno-repo')
+  const carpeta = temporal('e2e-sin-ajeno')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-sola', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  correr('--inicio')
+  const t = new Date().toISOString()
+  fs.writeFileSync(path.join(proyecto, 'sesion-sola.jsonl'), [
+    { type: 'session-owner', timestamp: t, accountUuid: 'cuenta-a' },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1_000_000 } } },
+  ].map((e) => JSON.stringify(e)).join('\n'))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  assert.equal(correr('--fin'), 'LÍMITES: 5h +4 % · sem +0 %')
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.cuenta, config)
+  assert.equal('parte' in fila, false)
+  assert.equal(fila.limites, '5h +4 % · sem +0 %')
 })
