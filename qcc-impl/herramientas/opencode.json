@@ -44,7 +44,18 @@
       "git revert*": "deny",
       "git cherry-pick*": "deny",
       "git apply*": "deny",
-      "git am*": "deny"
+      "git am*": "deny",
+      "git branch -d*": "deny",
+      "git branch -D*": "deny",
+      "git branch -m*": "deny",
+      "git branch -M*": "deny",
+      "git branch --delete*": "deny",
+      "git branch --move*": "deny",
+      "git tag *": "deny",
+      "git worktree *": "deny",
+      "git tag -l*": "allow",
+      "git tag --list*": "allow",
+      "git worktree list*": "allow"
     }
   }
 }

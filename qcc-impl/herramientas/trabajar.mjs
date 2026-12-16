@@ -3,7 +3,7 @@
  * deepseek-v4.1-flash, un frente (con esfuerzo high) y reporta como `impl-o:qcc-trabajador`, más lo que hizo fuera de su
  * frente; o un rol de solo lectura (`--rol`: el explorador de /impl-o:o o el inspector de /auditar-o:o, con esfuerzo
  * low) con el cuerpo de su agente. `--lote` corre varios a la vez.
- * La sesión lo lanza con Bash y el encargo por stdin. Una entrada corrige (`corrige`) con `--corregir` o, en un frente,
+ * La sesión lo lanza con Bash y el encargo por stdin o con `--entrada <ruta>`. Una entrada corrige (`corrige`) con `--corregir` o, en un frente,
  * con una línea `ANTERIOR:` y ninguna `FRENTE:`, así que un lote junta correcciones y frentes nuevos. Con alguna que
  * corrige, imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir; con alguna nueva, le antepone el pedido
  * literal de la corrida e imprime `PEDIDO EN: <archivo>`.
@@ -11,9 +11,9 @@
  * `--impl` es /impl-d:d: lanza en un proceso aparte (`--impl-correr`) el flujo entero en el agente `impl` de `../opencode/`,
  * sin entrada, y lo espera como `--esperar`, hasta 9 min: imprime su reporte o, si sigue, `SIGUE (<n> min)`.
  *
- *   trabajar.mjs --frente <n> [--corregir] < encargo
- *   trabajar.mjs --rol explorador|inspector [--frente <n>] [--corregir] < prompt
- *   trabajar.mjs --lote [--rol <rol>] [--corregir] < partes, cada una abierta por una línea «>>> <id>»
+ *   trabajar.mjs --frente <n> [--corregir] [--entrada <ruta>] < encargo
+ *   trabajar.mjs --rol explorador|inspector [--frente <n>] [--corregir] [--entrada <ruta>] < prompt
+ *   trabajar.mjs --lote [--rol <rol>] [--corregir] [--entrada <ruta>] < partes, cada una abierta por una línea «>>> <id>»
  *   trabajar.mjs --impl | --esperar
  *   trabajar.mjs --preflight
  */
@@ -54,7 +54,7 @@ const TOPE_ESPERA_MS = 9 * 60 * 1000
 /** Pasado esto sin `.fin`, el corredor murió sin dejarlo (su propio corte es `TOPE_IMPL_MS`, más su cierre y los exports). */
 const TOPE_CORREDOR_MS = TOPE_IMPL_MS + 10 * 60 * 1000
 const TOPE_EXPORT_MS = 60 * 1000
-const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador|inspector [--frente <n>] [--corregir] | --lote … < encargo | --impl | --esperar | --preflight'
+const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador|inspector [--frente <n>] [--corregir] | --lote … < encargo | --impl | --esperar | --preflight (la entrada va por stdin o con --entrada <ruta>)'
 const SCRIPT = fileURLToPath(import.meta.url)
 /**
  * Permisos de opencode. Los frentes (`opencode.json`) niegan toda herramienta salvo read, glob, grep, edit y la shell,
@@ -75,7 +75,7 @@ const PASOS = JSON.parse(fs.readFileSync(CONFIG, 'utf8')).agents.build.steps
 /** Los minutos de `ms`, con coma decimal. */
 const minutos = (ms) => String(ms / 60_000).replace('.', ',')
 const TIEMPO = [
-  `TIEMPO: esta corrida se corta a los ${TOPE_MS / 60_000} min y tienes unos ${PASOS} pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Haz primero el código y su test; la documentación, al final.`,
+  `TIEMPO: esta corrida se corta a los ${TOPE_MS / 60_000} min y tienes unos ${PASOS} pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Haz primero el código y su test; la documentación, al final. Instala dependencias siempre sin confirmación: \`pnpm install --config.confirm-modules-purge=false\` (y \`CI=true\` en el entorno si el shell lo admite). Un install que pide confirmación cuelga el comando hasta su timeout.`,
   'Si recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque ESTADO…NOTAS del reporte y lo que tengas.',
 ].join('\n')
 /**
@@ -104,11 +104,12 @@ const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
 const SHELL = /^(bash|shell)$/
 /**
  * Comandos de shell que escriben en git o crean o modifican archivos, mirados al principio de cada tramo del comando
- * (tras `|`, `;`, `&&`, `||`, `&`, `(` o un salto de línea, sin los `PREFIJOS`), para que una ruta o un texto con
- * esas palabras no cuente. La primera alternativa de las opciones de git son las que llevan su valor tras un espacio: lo
- * que sigue a otra es el subcomando.
+ * (tras `|`, `;`, `&&`, `||`, `&`, `(`, una comilla invertida o un salto de línea, sin los `PREFIJOS`), para que una
+ * ruta o un texto con esas palabras no cuente. Las opciones de git que llevan su valor tras un espacio van primero: lo
+ * que sigue a otra es el subcomando. En git, `branch` cuenta si borra o renombra (aunque vaya tras otras opciones, sin
+ * contar el valor de las que lo llevan tras un espacio), `tag` si no es `-l` ni `--list`, y `worktree` si no es `list`.
  */
-const GIT_ESCRIBE = /^git\b(?:\s+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\s+\S+|(?!-[Cc]\s|--(?:git-dir|work-tree|namespace|config-env|attr-source)\s)-{1,2}[\w-]+(?:=\S+)?))*\s+(commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv|merge(?!-base)|rebase|pull|switch|revert|cherry-pick|apply|am)\b/
+const GIT_ESCRIBE = /^git\b(?:\s+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\s+\S+|(?!-[Cc]\s|--(?:git-dir|work-tree|namespace|config-env|attr-source)\s)-{1,2}[\w-]+(?:=\S+)?))*\s+(?:(?:commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv|merge(?!-base)|rebase|pull|switch|revert|cherry-pick|apply|am)\b|branch\b(?=(?:\s+(?:--(?:sort|format|contains|no-contains|merged|no-merged|points-at)(?:=\S+|\s+\S+)|(?!(?:--(?:delete|move)|--(?:sort|format|contains|no-contains|merged|no-merged|points-at))(?:\s|=|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$))\S+))*\s+(?:--(?:delete|move)(?=\s|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$)))|tag\b(?!\s+(?:-l|--list)(?=\s|$))(?=\s+\S)|worktree\b(?!\s+list(?=\s|$))(?=\s+\S))/
 const PROHIBIDOS = [
   GIT_ESCRIBE,
   /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,
@@ -119,8 +120,11 @@ const PROHIBIDOS = [
 /** `node -e` y `node -p`: escriben archivos sin pasar por la herramienta de edición. */
 const NODE_EVAL = /^node\b.*\s(-e|--eval|-p|--print)(\s|=|$)/
 
-/** Lo que corre delante de un comando sin cambiar cuál es: `VAR=x`, `env`, `sudo`, `nohup`, `timeout <n>` y `xargs`. */
-const PREFIJOS = /^(\w+=\S*\s+|env\s+|sudo\s+|nohup\s+|timeout\s+(-\S+\s+)*\S+\s+|xargs\s+(-\S+\s+)*)+/
+/**
+ * Lo que corre delante de un comando sin cambiar cuál es: `VAR=x`, `env`, `sudo`, `nohup`, `timeout <n>`, `xargs`,
+ * `{`, `!` o una palabra clave de shell (`if`, `then`, `elif`, `else`, `while`, `until`, `do`).
+ */
+const PREFIJOS = /^(\w+=\S*\s+|env\s+|sudo\s+|nohup\s+|timeout\s+(-\S+\s+)*\S+\s+|xargs\s+(-\S+\s+)*|[{!]\s+|(?:if|then|elif|else|while|until|do)\s+)+/
 
 /**
  * El comando con cada texto entre comillas cambiado por `"<n>"`, su índice en `textos`: lo de adentro no es un comando
@@ -148,7 +152,7 @@ const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?
 export const prohibido = (cmd, soloGit = false) => {
   if (!cmd) return false
   const { limpio, textos } = sinComillas(cmd)
-  const tramos = limpio.split(/\|\|?|&&?|;|\n|\(/).map((t) => t.trim().replace(PREFIJOS, ''))
+  const tramos = limpio.split(/\|\|?|&&?|;|\n|\(|`/).map((t) => t.trim().replace(PREFIJOS, ''))
   if (/(^|[^\w.-])\.env/.test(cmd)) return true
   if (soloGit) return tramos.some((t) => GIT_ESCRIBE.test(t) || prohibido(envuelto(t, textos), true))
   return redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || NODE_EVAL.test(t) || prohibido(envuelto(t, textos)))
@@ -439,7 +443,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const ruta = prefijoOpencode() + id
   const estado = leerJson(`${ruta}.json`)
   if (corregir && !estado?.sesion) throw new Error(`sin sesión de opencode de ${id}: lánzalo como ${rol ? 'rol' : 'frente'} nuevo, sin --corregir${rol ? '' : ' y con FRENTE:'}`)
-  const archivos = [...new Set([...(estado?.archivos ?? []), ...(rol ? [] : archivosDe(entrada))])]
+  const archivos = [...new Set([...(corregir ? estado?.archivos ?? [] : []), ...(rol ? [] : archivosDe(entrada))])]
   // Una corrección no trae `TESTS`: su `ANTERIOR` puede citar la línea `TESTS` de un reporte, que no es un comando.
   const tests = rol ? '' : corregir ? estado.tests : testsDe(entrada)
   const cuerpo = fs.readFileSync(agente(rol || 'trabajador'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim()
@@ -503,7 +507,7 @@ export async function lote(argv, entrada, ejecutar = opencode) {
   const partes = partesDe(entrada)
   if (!partes.length) throw new Error('--lote sin partes: cada una abre en una línea «>>> <id>»')
   if (partes.length > LOTE_MAX) throw new Error(`--lote con ${partes.length} partes: hasta ${LOTE_MAX}; el resto va en el lote siguiente`)
-  const repetido = partes.find((p, i) => partes.findIndex((q) => q.id === p.id) !== i)
+  const repetido = partes.find((p, i) => partes.findIndex((q) => q.id.toLowerCase() === p.id.toLowerCase()) !== i)
   if (repetido) throw new Error(`--lote con el id ${repetido.id} repetido`)
   const resto = argv.filter((a) => a !== '--lote')
   const pedido = partes.every((p) => corrige(argv, p.texto)) ? '' : pedidoLiteral().texto
@@ -514,7 +518,7 @@ export async function lote(argv, entrada, ejecutar = opencode) {
       const i = siguiente++
       const { id, texto } = partes[i]
       try {
-        salidas[i] = `>>> ${id}\n${await trabajar([...resto, '--frente', id], texto, ejecutar, pedido)}`
+        salidas[i] = `>>> ${id}\n${await trabajar(['--frente', id, ...resto], texto, ejecutar, pedido)}`
       } catch (e) {
         salidas[i] = `>>> ${id}\nERROR: ${e.message}`
       }
@@ -741,7 +745,18 @@ async function main(argv) {
       process.exitCode = codigo
       return
     }
-    const entrada = fs.readFileSync(0, 'utf8')
+    const rutaEntrada = valor(argv, '--entrada')
+    let entrada
+    if (argv.includes('--entrada')) {
+      if (!rutaEntrada) throw new Error('--entrada: falta la ruta')
+      try {
+        entrada = fs.readFileSync(rutaEntrada, 'utf8')
+      } catch {
+        throw new Error(`--entrada: no se pudo leer ${rutaEntrada}`)
+      }
+    } else {
+      entrada = fs.readFileSync(0, 'utf8')
+    }
     const textos = argv.includes('--lote') ? partesDe(entrada).map((p) => p.texto) : [entrada]
     const nuevas = textos.filter((t) => !corrige(argv, t))
     if (nuevas.length < textos.length) console.log(`ÁRBOL: ${arbolActual() ?? 's/d (no es un repo git)'}`)
