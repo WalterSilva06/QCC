@@ -285,6 +285,16 @@ export function filasDe(cwd, base) {
     .map(([n, , ruta]) => ({ ruta, lineas: Number(n) }))
 }
 
+/** Las líneas del MAPA del árbol `base`; `MAPA: s/d (sin git)` sin árbol o si git falla. */
+export function mapaDe(cwd, base) {
+  if (base) {
+    try {
+      return mapa(filasDe(cwd, base))
+    } catch {}
+  }
+  return ['MAPA: s/d (sin git)']
+}
+
 /**
  * Las líneas de VERIFICAR, de `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`); sin ellos, los
  * pasos deducidos de `package.json` con `deducir` si los hay, y si no, el mensaje que remite a CLAUDE.md o AGENTS.md.
@@ -519,17 +529,11 @@ function inicio() {
   limpiarEstadoOpencode()
   fs.mkdirSync(dirInicio(), { recursive: true })
   fs.writeFileSync(rutaInicio(), JSON.stringify({ t: lectura.t, lectura, base, cwd, raiz, cuenta: configDe() }))
-  let lineasMapa = ['MAPA: s/d (sin git)']
-  if (base) {
-    try {
-      lineasMapa = mapa(filasDe(cwd, base))
-    } catch {}
-  }
   const memoria = memoriaDe(cwd)
   console.log([
     lineaLimites(lectura),
     `BASE: ${base ?? 's/d (no es un repo git)'}`,
-    ...lineasMapa,
+    ...mapaDe(cwd, base),
     ...verificacionDe(raiz),
     reglasDe(raiz),
     `MEMORIA: ${memoria ?? 'ninguna'}`,

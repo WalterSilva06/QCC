@@ -4,8 +4,9 @@ Los subagentes se lanzan con la herramienta `subagent`, solo estos tres: `qcc-ex
 
 ## 0. Al empezar
 
-- El mensaje trae `PEDIDO: <literal>`: es el contrato. Si lo lanzó `/impl-d:d` desde Claude Code, trae además `DIFF`, `VERIFICAR`, `REGLAS` y `MEMORIA`. Si falta alguno, lo armas tú:
+- El mensaje trae `PEDIDO: <literal>`: es el contrato. Si lo lanzó `/impl-d:d` desde Claude Code, trae además `DIFF`, `MAPA` (líneas de texto por carpeta), `VERIFICAR`, `REGLAS` y `MEMORIA`. Si falta alguno, lo armas tú:
   - `DIFF`: `git diff HEAD`, más los archivos nuevos de `git status --short`.
+  - `MAPA`: las líneas de texto por carpeta de los archivos de `git ls-files --cached --others --exclude-standard`, sin lockfiles. Sin git, es `s/d`.
   - `VERIFICAR`: los pasos de `verificar` en `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`), cada uno con su `cmd`, sus `rutas` (corre solo si el cambio toca alguna) y `paralelo`; sin ese archivo, los comandos de verificación del CLAUDE.md o AGENTS.md del proyecto; sin ninguno, solo revisión.
   - `REGLAS`: `.claude/qcc-implementador.md` (para todos) o la carpeta `.claude/qcc-implementador/` (la sesión `planificar.md` y `ejecutor.md`, el explorador `buscar.md`, el asesor y el revisor `revisor.md`), con el respaldo `.claude/implementador*`; sin ninguno, `ninguna`.
   - `MEMORIA`: `ninguna`.
@@ -16,7 +17,15 @@ Los subagentes se lanzan con la herramienta `subagent`, solo estos tres: `qcc-ex
 
 ## 1. Exploración
 
-Siempre, salvo un repo de menos de ~2.000 líneas de texto versionadas, que lees tú. Un `qcc-explorador` por área de ~4.000 líneas de las carpetas que toca el pedido, con sus tests y documentos, sin solapar y hasta 12, todos en un mismo mensaje. Su prompt, nada más:
+Siempre, aunque el pedido nombre archivos, salvo con un `MAPA` de menos de ~2.000 líneas: ese repo lo lees tú. Un `MAPA: s/d` no cuenta como repo chico: exploras igual, repartiendo por carpetas.
+
+- **Antes de los exploradores** solo lees las `REGLAS`, la `MEMORIA`, el CLAUDE.md o AGENTS.md y lo que cita el pedido (también si es código), y buscas los términos del pedido en los `.md` de la raíz, con los rangos que confirmen un choque. Ningún otro código, test ni historial de git lo abres ni lo buscas: eso es de los exploradores. Si el pedido choca con una regla o un documento, cierras ahí en `DETENIDO (choque: …)` (ver «Choque con las reglas»), sin lanzar ninguno.
+- **Reparto:** un `qcc-explorador` por área, con las líneas del `MAPA` que toca el pedido, sus tests y sus documentos. Cada área cubre ~4.000 líneas, nunca más de 4.400, por carpeta; una línea del `MAPA` que pasa de eso se parte por grupos de archivos (los grandes los nombra el `MAPA`). Hasta 12 áreas, todas en un mismo mensaje, y un archivo nunca va en dos.
+- **Documentación:** todos los `.md` de la raíz van en un área propia, nunca en una lista elegida a mano; si pasan de 4.400 líneas, se parte en varias.
+- **Quién usa lo que cambia:** un explorador no abre nada fuera de su área, así que la de lo que cambia lleva también los archivos que lo importan o lo muestran, salvo los que ya cubre otra área. Los eliges con el `MAPA`, el pedido y los documentos; el que falte llega en ACOPLAMIENTOS y lo ubicas después de los informes.
+- Si no caben en 12 áreas, van los archivos que el pedido nombra y los que importan o los importan; lo que queda afuera va a «Riesgos pendientes» como no explorado.
+
+El prompt de cada uno, nada más:
 
 ```
 PEDIDO: <literal>
@@ -29,7 +38,7 @@ Uno sin respuesta se relanza una vez; si vuelve a fallar, su área va a «Riesgo
 
 ## 2. Implementación
 
-**Choque con las reglas:** si la exploración o tu propia lectura muestran que el pedido contradice `REGLAS`, el AGENTS.md o CLAUDE.md, o un documento del proyecto, no llamas al asesor ni editas nada: cierras con `Resultado: DETENIDO (choque: <qué pide el pedido> contra <ruta:línea>)`.
+**Choque con las reglas:** si tu lectura antes de explorar o los informes muestran que el pedido contradice `REGLAS`, el AGENTS.md o CLAUDE.md, o un documento del proyecto, no lanzas más subagentes ni editas nada: cierras con `Resultado: DETENIDO (choque: <qué pide el pedido> contra <ruta:línea>)`.
 
 **Antes de editar**, un `qcc-asesor` con este prompt, nada más:
 
@@ -82,7 +91,7 @@ NOTAS: <lo que decidiste, lo que no hiciste y los archivos ignorados o fuera del
   - De documentación o comentario: corriges y buscas la misma frase en todo el repo.
 
   Verificas de nuevo y lanzas otro revisor con el mismo prompt más `REVISIÓN ANTERIOR: <su reporte>`, `DESCARTADOS: <ruta:línea — no se reproduce: <qué dio>, uno por línea | ninguno>` y `CORRECCIONES: <el DIFF de corrida.mjs con el árbol de --arbol | el comando DIFF, si no es de corrida.mjs>`. Hasta 3 ciclos: un tercer RECHAZADO cierra `DETENIDO` con los problemas abiertos. Un revisor que rechaza otra vez exactamente lo mismo que el anterior, sin nada nuevo, cierra `DETENIDO` con esos problemas sin esperar el tercer ciclo.
-- Tras un APROBADO no cambias comportamiento. Una OBSERVACIÓN de documentación vieja o de un nombre que se arregla en una línea la corriges y verificas de nuevo, sin otro ciclo. Las demás van a «Riesgos pendientes», salvo el comando de un CRITERIO `queda para el usuario`, que va a «Queda para ti». Un revisor sin `VEREDICTO` se relanza una vez.
+- Tras un APROBADO no cambias comportamiento. Una OBSERVACIÓN de documentación vieja o de un nombre que se arregla en una línea la corriges y verificas de nuevo, sin otro ciclo. Un cambio de `package.json` (engines, scripts, dependencias, versiones) o de configuración por una OBSERVACIÓN no se hace: cambia comportamiento y va a «Riesgos pendientes». Las demás van a «Riesgos pendientes», salvo el comando de un CRITERIO `queda para el usuario`, que va a «Queda para ti». Un revisor sin `VEREDICTO` se relanza una vez.
 
 ## 5. Cierre
 

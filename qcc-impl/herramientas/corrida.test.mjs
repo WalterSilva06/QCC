@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, filasDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas de `./qcc-impl` del marketplace del repo, en su orden. */
@@ -174,6 +174,13 @@ test('filasDe deja las rutas con tilde sin comillas ni escapes', () => {
   fs.mkdirSync(path.join(dir, 'módulos'))
   fs.writeFileSync(path.join(dir, 'módulos', 'canción.txt'), 'uno\ndos\n')
   assert.deepEqual(filasDe(dir, arbolActual(dir)).find((f) => f.ruta.includes('canci')), { ruta: 'módulos/canción.txt', lineas: 2 })
+})
+
+test('mapaDe da el mapa del árbol y, sin árbol o con uno que no existe, s/d', () => {
+  const dir = repo()
+  assert.deepEqual(mapaDe(dir, arbolActual(dir)), mapa(filasDe(dir, arbolActual(dir))))
+  assert.deepEqual(mapaDe(dir, null), ['MAPA: s/d (sin git)'])
+  assert.deepEqual(mapaDe(dir, '0'.repeat(40)), ['MAPA: s/d (sin git)'])
 })
 
 test('verificacionDe y reglasDe leen la configuración del repo con su respaldo', () => {

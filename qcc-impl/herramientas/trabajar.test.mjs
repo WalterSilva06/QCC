@@ -6,7 +6,7 @@ import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, impl, subagentesDe, fallasDe, lanzar, esperar, entornoDe, MODELO, LOTE_MAX } from './trabajar.mjs'
-import { arbolActual } from './corrida.mjs'
+import { arbolActual, mapaDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
 
@@ -680,6 +680,11 @@ test('impl corre el flujo entero en el agente impl con la carpeta opencode, el p
   assert.ok(fs.existsSync(path.join(config, 'opencode.json')))
   assert.equal(tope, 60 * 60_000)
   assert.match(mensaje, /^PEDIDO: arregla x\nDIFF: (node "[^"\n]*\/corrida\.mjs" --diff [0-9a-f]{40}|git diff HEAD)\n/)
+  const hash = mensaje.match(/--diff ([0-9a-f]{40})/)?.[1]
+  const lineas = mensaje.split('\n')
+  const mapa = mapaDe(process.cwd(), hash)
+  assert.deepEqual(lineas.slice(2, 2 + mapa.length), mapa)
+  assert.match(lineas[2 + mapa.length], /^VERIFICAR/)
   assert.match(mensaje, /^VERIFICAR/m)
   assert.match(mensaje, /^REGLAS: /m)
   assert.match(mensaje, /\nMEMORIA: [^\n]+$/)

@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { arbolActual, memoriaDe, pedidoDe, prefijoOpencode, reglasDe, verificacionDe } from './corrida.mjs'
+import { arbolActual, mapaDe, memoriaDe, pedidoDe, prefijoOpencode, reglasDe, verificacionDe } from './corrida.mjs'
 
 /** El único modelo que corren /impl-o:o, en frentes y roles, y los inspectores de /auditar-o:o: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
@@ -614,7 +614,7 @@ export const fallasDe = (cierre) => [...cierre.replace(/\r\n/g, '\n').matchAll(/
 
 /**
  * /impl-d:d: corre el flujo entero en el agente `impl` de `CONFIG_IMPL` con el `pedido` de la corrida (`pedidoLiteral`, si
- * no llega) más lo que /impl-n:n recibe al empezar: `DIFF` (desde el árbol actual), `VERIFICAR`, `REGLAS` y `MEMORIA`.
+ * no llega) más lo que /impl-n:n recibe al empezar: `DIFF` (desde el árbol actual), `MAPA`, `VERIFICAR`, `REGLAS` y `MEMORIA`.
  * Después lee con `exportarSesion` (`opencode session export`) sus subagentes y lo que gastaron. Su estado (con
  * `agentes`, `pedidos`, `tokens` y `costo` de `impl` y sus subagentes, `roles` y `veredictos`, o `subagentes: 's/d'`, y las
  * `fallas` de su cierre, si trae) queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en
@@ -638,6 +638,7 @@ export async function impl(ejecutar = opencode, pedido, exportarSesion = exporta
   fs.writeFileSync(`${ruta}.md`, [
     `PEDIDO: ${literal}`,
     `DIFF: ${base ? `node "${CORRIDA.split(path.sep).join('/')}" --diff ${base}` : 'git diff HEAD'}`,
+    ...mapaDe(cwd, base),
     ...verificacionDe(raiz),
     reglasDe(raiz),
     `MEMORIA: ${memoriaDe(cwd) ?? 'ninguna'}`,
