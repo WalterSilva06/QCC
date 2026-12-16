@@ -73,6 +73,8 @@ test('leerRespuesta lee commits, rama, excluidos y nota, con cercos, CRLF y «ni
   })
   assert.equal(leerRespuesta('ALCANCE: sin cambios').sinCambios, true)
   assert.deepEqual(leerRespuesta('COMMIT 1\nARCHIVOS:\n- a\nRESUMEN: X\nDESCRIPCIÓN:\nninguna\nEXCLUIDOS:\nninguno\nNOTA: ninguna').commits[0].vinetas, [])
+  assert.equal(leerRespuesta('NOTA:\nninguna').nota, 'ninguna')
+  assert.equal(leerRespuesta('NOTA:\nninguna').nota, leerRespuesta('NOTA: ninguna').nota)
   assert.deepEqual(leerRespuesta('COMMIT 1\nARCHIVOS:\n- a\nRESUMEN: X\nDESCRIPCIÓN:\n- Una viñeta que\n  sigue en otra línea\n- Otra').commits[0].vinetas, ['Una viñeta que sigue en otra línea', 'Otra'])
 })
 
@@ -270,6 +272,37 @@ test('repo sin commits: el commit raíz incluye el archivo en stage y el nuevo, 
   assert.equal(git(conRama.dir, 'status', '--short'), '')
 })
 
+test('un archivo con comillas en el nombre se commitea y no queda sin commit', { skip: process.platform === 'win32' }, () => {
+  const { dir } = repo()
+  escribir(dir, 'a"b.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a"b.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, '-c', 'core.quotePath=false', 'show', '--name-only', '--format=', 'HEAD'), 'a"b.txt')
+  assert.equal(git(dir, 'status', '--short'), '')
+  assert.doesNotMatch(r.stdout, /Quedó sin commit/)
+})
+
+test('un archivo cuyo nombre lleva « -> » se commitea entero y no se parte en dos rutas', { skip: process.platform === 'win32' }, () => {
+  const { dir } = repo()
+  escribir(dir, 'a -> b.txt', 'x\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a -> b.txt'], 'Agrega a -> b']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, '-c', 'core.quotePath=false', 'show', '--name-only', '--format=', 'HEAD'), 'a -> b.txt')
+  assert.equal(git(dir, 'status', '--short'), '')
+})
+
+test('una carpeta sin barra final en ARCHIVOS incluye sus archivos; una ruta inexistente aborta', () => {
+  const { dir } = repo()
+  escribir(dir, 'docs/x.md', 'x\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['docs'], 'Agrega docs']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'docs/x.md')
+  assert.equal(git(dir, 'status', '--short'), '')
+  const fallo = correr(dir, 'solo', respuesta({ commits: [[['no-existe'], 'Agrega otro']] }))
+  assert.equal(fallo.status, 1, fallo.stdout + fallo.stderr)
+  assert.match(fallo.stdout, /^Falló: rutas que no están entre los cambios: no-existe$/m)
+})
+
 test('una ruta con $ en ARCHIVOS se commitea sin pasar por un shell', () => {
   const { dir } = repo()
   escribir(dir, 'sucursales/$id.tsx', 'export default 1\n')
@@ -296,6 +329,17 @@ test('corta en el primer fallo: no sigue con los demás commits ni con el push y
   assert.equal(remotoTiene(remoto, 'main'), '')
 })
 
+test('un push fallido devuelve 1, dice que falló y deja el commit en local', () => {
+  const { dir } = repo()
+  git(dir, 'remote', 'set-url', 'origin', path.join(dir, 'no-existe.git'))
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'push', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Rama: main · push: falló$/m)
+  assert.match(r.stdout, /^Falló: git push -u origin HEAD:/m)
+  assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Agrega a')
+})
+
 test('una ruta que no está entre los cambios frena antes del primer commit', () => {
   const { dir } = repo()
   escribir(dir, 'a.txt', 'a\n')
@@ -315,6 +359,19 @@ test('rama nueva: si el nombre existe usa -2, y sube la rama', () => {
   assert.equal(git(dir, 'branch', '--show-current'), 'feat/agrega-a-2')
   assert.match(r.stdout, /^Rama: feat\/agrega-a-2 · push: hecho$/m)
   assert.equal(remotoTiene(remoto, 'feat/agrega-a-2'), git(dir, 'rev-parse', 'HEAD'))
+})
+
+test('rama nueva: si ya existen el nombre y su -2, corta sin commitear y sigue en la rama actual', () => {
+  const { dir } = repo()
+  git(dir, 'branch', 'feat/agrega-a')
+  git(dir, 'branch', 'feat/agrega-a-2')
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'rama', respuesta({ rama: 'feat/agrega-a', commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.equal(git(dir, 'branch', '--show-current'), 'main')
+  assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Base')
+  assert.match(r.stdout, /^sin commit$/m)
+  assert.match(r.stdout, /^Falló: git switch -c feat\/agrega-a:/m)
 })
 
 test('una respuesta inválida sale con 2 sin tocar git, ni el stage', () => {

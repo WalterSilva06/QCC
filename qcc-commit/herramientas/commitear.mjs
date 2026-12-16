@@ -45,7 +45,7 @@ export function leerRespuesta(texto) {
     if (linea === '' || linea.startsWith('```')) continue
     const m = linea.match(/^(ALCANCE|RAMA|COMMIT|ARCHIVOS|RESUMEN|DESCRIPCI[ÓO]N|EXCLUIDOS|NOTA)\b:?\s*(.*)$/)
     if (!m) {
-      if (clave === 'NOTA') r.nota += ` ${linea}`
+      if (clave === 'NOTA') r.nota = `${r.nota ?? ''} ${linea}`.trim()
       else if (lista && linea.startsWith('- ')) lista.push(linea.slice(2).trim())
       // Una viñeta partida en dos líneas: la continuación se une a la anterior.
       // Sin viñeta previa, la línea abre una (el agente no puso «- »).
@@ -146,19 +146,20 @@ function operacionEnCurso() {
 
 /**
  * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los que tienen nombre de secreto. Un
- * renombre en stage llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas. Una carpeta vieja
- * junto a su carpeta nueva (`viejo/` y `nuevo/`) abre todo lo borrado y todo lo agregado, que git muestra como renombres.
+ * renombre en stage llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas salvo que la ruta
+ * entera exista en disco. Una carpeta vieja junto a su carpeta nueva (`viejo/` y `nuevo/`) abre todo lo borrado y todo lo
+ * agregado, que git muestra como renombres.
  * @param {string[]} archivos
  * @param {string[]} excluidos
  * @returns {{ versionados: string[], nuevos: string[], sacados: string[], faltan: string[] }}
  */
 function abrir(archivos, excluidos) {
-  const rutas = archivos.flatMap((a) => a.split(' -> '))
+  const rutas = archivos.flatMap((a) => (fs.existsSync(a) ? [a] : a.split(' -> ')))
   const sacados = rutas.filter((a) => esSecreto(a) || estaExcluida(a, excluidos))
   const pedidas = rutas.filter((a) => !sacados.includes(a))
   if (!pedidas.length) return { versionados: [], nuevos: [], sacados, faltan: [] }
   const todos = { versionados: listar(pedidas, false), nuevos: listar(pedidas, true) }
-  const cae = (f, a) => f === a || (a.endsWith('/') && f.startsWith(a))
+  const cae = (f, a) => f === a || f.startsWith(a.endsWith('/') ? a : a + '/')
   const faltan = pedidas.filter((a) => !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)))
   const fuera = (f) => esSecreto(f) || estaExcluida(f, excluidos)
   for (const f of [...todos.versionados, ...todos.nuevos]) if (fuera(f) && !sacados.includes(f)) sacados.push(f)
@@ -168,7 +169,7 @@ function abrir(archivos, excluidos) {
 /** Las rutas de `git status --short -uall`, sin el código de estado ni comillas (de un renombre, la nueva). */
 function pendientes() {
   const r = git(['-c', 'core.quotePath=false', 'status', '--short', '-uall'])
-  return r.stdout.split('\n').filter(Boolean).map((l) => l.slice(3).split(' -> ').at(-1).replace(/^"(.*)"$/, '$1'))
+  return r.stdout.split('\n').filter(Boolean).map((l) => l.slice(3).split(' -> ').at(-1).replace(/^"(.*)"$/, (_, s) => s.replace(/\\(["\\])/g, '$1')))
 }
 
 /**
