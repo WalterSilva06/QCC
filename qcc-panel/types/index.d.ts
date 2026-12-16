@@ -50,7 +50,7 @@ export type Desglose = {
 export type FilaSemana = {
   /** Familia y versión: «Opus 5.5», «Sonnet 3.5», «Fable 5.1»; solo la familia sin versión, o el id tal cual si no se reconoce. */
   modelo: string
-  /** «bajo», «medio», «alto», «muy alto», «máximo»; «—» para un modelo sin esfuerzo. */
+  /** `low`, `medium`, `high`, `xhigh`, `max`; `—` para un modelo sin esfuerzo. */
   esfuerzo: string
   /** Quién respondió: el hilo principal o un subagente. Las filas del registro vienen separadas por origen; al dibujar, «Esta sesión» y «Esta semana» las unen (origen 'principal'). */
   origen: 'principal' | 'subagente'

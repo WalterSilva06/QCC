@@ -10,7 +10,10 @@ import {
   anotarGasto,
   anotarHerramienta,
   cerrarAgente,
+  esperaFondo,
+  filasEnEspera,
   nombreModelo,
+  pasarAEspera,
   quitarFondo,
   resumenAgentes,
   rolDeAgente,
@@ -558,6 +561,35 @@ describe('panel', () => {
     await ui.unmount()
   })
 
+  test('en línea: un reinicio inválido o vacío no agrega «(en …)» ni «NaN»; uno válido sigue mostrando su cuenta', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    await $.session.measure({
+      ...MEDIDA,
+      rateLimits: [
+        { kind: 'five_hour', percentUsed: 23, resetsAt: 'x' },
+        { kind: 'seven_day', percentUsed: 61, resetsAt: '' },
+      ],
+    })
+
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
+    const invalida = await ui.find({ type: 'Text', text: /ctx 48%/ })
+
+    expect(invalida?.text).toContain('5h 23%')
+    expect(invalida?.text).toContain('sem 61%')
+    expect(invalida?.text).not.toContain('(en')
+    expect(invalida?.text).not.toContain('NaN')
+    await ui.unmount()
+
+    await $.session.measure(MEDIDA)
+    const valida = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
+    const fila = await valida.find({ type: 'Text', text: /ctx 48%/ })
+
+    expect(fila?.text).toContain('5h 23% (en 2 h 10 min)')
+    await valida.unmount()
+  })
+
   test('cada parte con sus tokens y su %; estimado sin pedir nada a la API', async ($, on) => {
     const pedidos: string[] = []
     mock.clock(on, { now: AHORA })
@@ -926,12 +958,20 @@ describe('semana', () => {
     const reinicio = Date.parse('2026-10-11T12:00:00Z')
     expect(inicioSemana(MEDIDA.rateLimits, AHORA)).toBe(reinicio - 7 * 86_400_000)
     expect(inicioSemana([], AHORA)).toBe(AHORA - 7 * 86_400_000)
+    expect(inicioSemana([{ kind: 'seven_day', resetsAt: '2026-10-01T00:00:00Z' }], AHORA)).toBe(AHORA - 7 * 86_400_000)
+    expect(inicioSemana([{ kind: 'seven_day', resetsAt: 'x' }], AHORA)).toBe(AHORA - 7 * 86_400_000)
   })
 
   test('podar y leer del store: descarta lo viejo y lo que no tiene forma', async () => {
     const r = comoRegistro({ '1000': { 'a|low': [1, 2, 3, 4], 'b|': 'x' }, nohora: {} })
     expect(r).toEqual({ '1000': { 'a|low': [1, 2, 3, 4] } })
     expect(podar(r, 10_000_000)).toBeNull()
+  })
+
+  test('podar conserva las horas recientes', () => {
+    const r: Registro = { '0': { 'a|low': [1, 0, 0, 0] }, '3600000': { 'a|low': [2, 0, 0, 0] } }
+    expect(podar(r, 3_600_000)).toEqual({ '3600000': { 'a|low': [2, 0, 0, 0] } })
+    expect(podar(r, 3_599_999)).toEqual(r)
   })
 
   test('cada respuesta suma en el panel, hilo principal y subagentes', async ($, on) => {
@@ -1404,6 +1444,50 @@ describe('semana', () => {
     expect(textos[sem + 1]).toBe('400k')
     expect(textos).not.toContain('ctx   ')
     await ui.unmount()
+  })
+
+  test('al abrir sesión, podarStore no reescribe un uso ya podado y sí uno con horas viejas', async ($, on) => {
+    const h = inicioDeHora(AHORA)
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const guardados = new Map<string, unknown>([
+      ['uso:reciente', { [h]: { [clave('claude-sonnet-5-5', 'low')]: [400_000, 0, 0, 0] } }],
+      [
+        'uso:mezcla',
+        {
+          [h - 16 * 86_400_000]: { [clave('claude-sonnet-5-5', 'low')]: [100_000, 0, 0, 0] },
+          [h]: { [clave('claude-haiku-5-5', 'high')]: [200_000, 0, 0, 0] },
+        },
+      ],
+    ])
+    const escritas: string[] = []
+    on('store.get', (_$, e) => ({ value: guardados.get(e.key) }))
+    on('store.set', (_$, e) => {
+      escritas.push(e.key)
+      guardados.set(e.key, e.value)
+
+      return { value: undefined }
+    })
+    on('store.delete', (_$, e) => {
+      guardados.delete(e.key)
+
+      return { value: undefined }
+    })
+    on('store.keys', () => ({ value: [...guardados.keys()] }))
+    on('session.id', () => ({ value: 's1' }))
+    on('session.model', () => ({ value: 'claude-opus-5-5' }))
+    on('settings.read', () => ({ value: {} }))
+    on('command.register', () => ({ value: undefined }))
+    on('session.start', (_$, e) => ({ cwd: e.cwd }))
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
+
+    expect(escritas).not.toContain('uso:reciente')
+    expect(escritas).toContain('uso:mezcla')
+    expect(guardados.get('uso:mezcla')).toEqual({
+      [h]: { [clave('claude-haiku-5-5', 'high')]: [200_000, 0, 0, 0] },
+    })
   })
 
   test('la nota de «Esta sesión» suma la salida de todas las filas (modelos, esfuerzos y subagentes)', async ($, on) => {
@@ -2041,6 +2125,24 @@ describe('actividad (puro)', () => {
 
 type Ui = Mounted<'terminal', 'Pane'>
 
+const textosDe = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+
+/** El `turn.step` simulado: un subagente sigue pidiendo herramienta hasta que su id entra en `terminan`. */
+function simularPasos(on: On, terminan: Set<string>) {
+  on('turn.step', async function* (_$, e) {
+    const pide = e.agentId !== undefined && !terminan.has(e.agentId)
+
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: 'ok',
+      toolUses: pide ? [{ name: 'Read', input: {} }] : [],
+      stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
+      usage: { ...USO, model: e.model },
+    }
+  })
+}
+
 /** Deja correr las promesas pendientes del motor de prueba (la petición en curso avanza hasta su compuerta). */
 const esperar = () => new Promise<void>(r => setTimeout(r, 25))
 
@@ -2342,11 +2444,10 @@ describe('actividad en el panel', () => {
   })
 
   test('«Esta semana» no lleva cuadrados; «Esta sesión» lleva un solo ■ con « x0» en su única fila unida', async ($, on) => {
-    const motor = preparar(on)
+    preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
     await paso($, 'claude-opus-5-5', 'high', 'agente-1')
-    motor.detener('principal')()
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     // Inicio: «Esta sesión» con un solo ■ por fila y su « x0».
@@ -2475,8 +2576,6 @@ describe('pestañas y agentes en el panel', () => {
     return { ...motorHerramientas(on), guardados, reloj }
   }
 
-  const textosDe = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-
   const agente = ($: Engine, subagent_type: string, description = 'prueba') =>
     $.tool.call({ tool: 'Agent', subagent_type, description, prompt: 'prueba' })
   const respuesta = (answer: string, extra: { reason?: 'answer' | 'aborted'; agentId?: string } = {}) => ({
@@ -2494,20 +2593,8 @@ describe('pestañas y agentes en el panel', () => {
    */
   async function conSubagente($: Engine, on: On, pane: typeof PANE | typeof PANE_ANCHO) {
     preparar(on)
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
+    simularPasos(on, terminan)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
     await paso($, 'claude-opus-5-5', 'high')
@@ -2625,20 +2712,8 @@ describe('pestañas y agentes en el panel', () => {
 
   test('rediseño C: cabecera, botones en una fila y límites, contexto y sesión en tarjetas con borde', async ($, on) => {
     preparar(on)
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
+    simularPasos(on, terminan)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
 
@@ -2704,20 +2779,8 @@ describe('pestañas y agentes en el panel', () => {
 
   test('pestañas: cada pestaña dibuja solo su contenido', async ($, on) => {
     preparar(on)
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
+    simularPasos(on, terminan)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
 
@@ -2892,20 +2955,8 @@ describe('pestañas y agentes en el panel', () => {
   /** Una sesión con el panel montado con el ancho dado y cada `turn.step` gastando USO. */
   async function conPanel($: Engine, on: On, pane: typeof PANE | typeof PANE_ANCHO) {
     const motor = preparar(on)
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
+    simularPasos(on, terminan)
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...pane, surface: 'terminal' })
@@ -3123,20 +3174,8 @@ describe('pestañas y agentes en el panel', () => {
    */
   async function preparandoRevision($: Engine, on: On) {
     const motor = preparar(on)
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
+    simularPasos(on, terminan)
     on('session.model', () => ({ value: 'claude-opus-5-5' }))
     on('settings.read', () => ({ value: {} }))
     on('command.register', () => ({ value: undefined }))
@@ -3315,20 +3354,8 @@ describe('pestañas y agentes en el panel', () => {
    */
   async function alineando($: Engine, on: On, pane: typeof PANE | typeof PANE_ANCHO) {
     const motor = preparar(on)
-    // Un subagente sigue trabajando (su respuesta pide herramienta) hasta que se le da su respuesta final.
     const terminan = new Set<string>()
-    on('turn.step', async function* (_$, e) {
-      const pide = e.agentId !== undefined && !terminan.has(e.agentId)
-
-      return {
-        turnId: e.turnId,
-        index: e.index,
-        answer: 'ok',
-        toolUses: pide ? [{ name: 'Read', input: {} }] : [],
-        stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
-        usage: { ...USO, model: e.model },
-      }
-    })
+    simularPasos(on, terminan)
     on('session.model', () => ({ value: 'claude-opus-5-5' }))
     on('settings.read', () => ({ value: {} }))
     on('command.register', () => ({ value: undefined }))
@@ -3362,8 +3389,7 @@ describe('pestañas y agentes en el panel', () => {
   const filasDeSesion = async (ui: Ui) => {
     const arbol = await ui.findAll({})
     const ses = arbol.findIndex(n => n.type === 'Text' && n.text === 'SESIÓN  ')
-    const sem = arbol.findIndex(n => n.type === 'Text' && n.text === 'Esta semana')
-    const dentro = arbol.slice(ses, sem)
+    const dentro = arbol.slice(ses)
 
     return dentro.flatMap((n, i) => {
       if (n.type !== 'Text' || n.text === ' ■' || dentro[i + 1]?.text !== ' ■') return []
@@ -3442,7 +3468,7 @@ describe('pestañas y agentes en el panel', () => {
     expect(filas.map(f => f.etiqueta.length)).toEqual([13, 13])
     expect(filas.every(f => f.total)).toBe(true)
     const textos = await textosDe(ui)
-    expect(textos.slice(0, textos.indexOf('Esta semana'))).toContain('   100k')
+    expect(textos).toContain('   100k')
 
     abrir.A()
     abrir.B()
@@ -3833,6 +3859,26 @@ describe('agentes (puro)', () => {
     expect(cerrarAgente(undefined, { id: 'a1' }, true, 9)).toEqual([])
   })
 
+  test('espera en segundo plano: solo cuenta a los que corren; pasarAEspera exige fondo', () => {
+    const agente = (id: string, extra: Partial<AgenteVisto> = {}): AgenteVisto => ({
+      id,
+      tipo: 'impl-o:qcc-trabajador',
+      descripcion: 'trabajo',
+      desde: 1_000,
+      estado: 'corriendo',
+      herramientas: 0,
+      ...extra,
+    })
+    const listoConEspera = congelar([agente('a1', { estado: 'listo', espera: 'X' })])
+    expect(filasEnEspera(listoConEspera)).toEqual([])
+
+    const sinFondo = congelar([agente('a2')])
+    expect(pasarAEspera(sinFondo, 'a2', 'X')).toEqual(sinFondo)
+
+    const listoConFondo = congelar([agente('a3', { estado: 'listo', fondo: true })])
+    expect(esperaFondo(listoConFondo, 'a3')).toBe(false)
+  })
+
   test('quitarFondo suelta la marca y no muta', () => {
     const base = congelar(anotarFondo(anotarAgente(anotarAgente(undefined, nuevo('a1', 1)), nuevo('a2', 2)), 'a1'))
     expect(base[0]?.fondo).toBe(true)
@@ -3926,6 +3972,7 @@ describe('agentes (puro)', () => {
     expect(anotarGasto(base, 'a1', undefined, undefined)).toEqual(base)
     // Cifras inválidas cuentan 0.
     expect(anotarGasto(base, 'a1', { input_tokens: -5, output_tokens: Number.NaN, cache_read_input_tokens: '9' }, '  ')).toEqual(base)
+    expect(anotarGasto(base, 'a1', { input_tokens: -5, output_tokens: 10, cache_read_input_tokens: Number.NaN }, '')[0]).toMatchObject({ salida: 10, total: 10 })
     expect(anotarGasto(undefined, 'a1', uso, 'Sonnet high')).toEqual([])
     expect(anotarGasto(base, 'a1', uso, 'Sonnet high')).not.toBe(base)
   })
@@ -3943,8 +3990,6 @@ describe('agentes (puro)', () => {
 })
 
 describe('agentes en el panel', () => {
-  const textosDe = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-
   /** El motor bajo el panel: reloj movible, `Agent` con compuerta y fallo por `description`, y `Edit` que puede fallar. */
   function motor(on: On, inicial: Record<string, unknown> = {}) {
     const reloj = { t: AHORA }

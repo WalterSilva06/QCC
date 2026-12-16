@@ -194,9 +194,10 @@ async function podarStore($: EngineInterface) {
     const desde = (await $.clock.now()) - RETENCION_MS
     for (const k of await $.store.keys()) {
       if (!k.startsWith(PREFIJO)) continue
-      const queda = podar(comoRegistro(await $.store.get(k)), desde)
+      const leido = comoRegistro(await $.store.get(k))
+      const queda = podar(leido, desde)
       if (queda === null) await $.store.delete(k)
-      else await $.store.set(k, queda)
+      else if (Object.keys(queda).length < Object.keys(leido).length) await $.store.set(k, queda)
     }
   })
 }
@@ -558,7 +559,7 @@ export const register: Register = on => {
 
     // Mueve la cuenta regresiva y suma lo que otras sesiones anotaron; no llama a ningún modelo.
     $.clock.every(TICK_MS, () => {
-      void $.clock.now().then(t => update($, ahora, () => t))
+      void $.clock.now().then(t => update($, ahora, () => t)).catch(() => undefined)
       void releerSemana($)
     })
 
@@ -578,7 +579,7 @@ export const register: Register = on => {
       // Sin redibujo se corrige con el próximo cambio de estado.
     }
 
-    void abrir($)
+    void abrir($).catch(() => undefined)
 
     return next(e)
   })
@@ -940,7 +941,8 @@ export const register: Register = on => {
       const partes = [
         `ctx ${m?.porcentaje === undefined ? '—' : `${m.porcentaje}%`}`,
         ...limites.map(l => {
-          const reinicio = l.resetsAt === undefined ? '' : ` (${falta(t, Date.parse(l.resetsAt))})`
+          const hasta = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)
+          const reinicio = Number.isNaN(hasta) ? '' : ` (${falta(t, hasta)})`
 
           return `${nombreCorto(l.kind)} ${l.percentUsed}%${reinicio}`
         }),
