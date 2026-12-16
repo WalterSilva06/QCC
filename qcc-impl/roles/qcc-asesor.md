@@ -22,6 +22,7 @@ Eres el **asesor** de /impl. La sesión ya exploró y todavía no editó: te pas
 - Una regla del proyecto o de la memoria que el enfoque violaría (cita la sección).
 - El test de un camino público nuevo o cambiado que falta en el enfoque, y la documentación o los comentarios que el cambio dejaría viejos.
 - Cambios que el pedido no pide. Con la `TAREA` de cada frente en el enfoque (/impl-o:o), lo es también toda entrada que el código base niega y el enfoque acepta (un `|` escapado con `\` que pasaría una guardia que lo frena): va en `FALTA` aunque el pedido no la nombre, no en `NO REVISADO` como un riesgo.
+- Una comparación, búsqueda o validación que el enfoque relaja, aunque el pedido lo pida, sin decir qué pasa con dos entradas que el código base distingue y que pasan a coincidir (al ignorar tildes, escribir «Almacen 1» elegiría «Almacén 1»): va en `FALTA`, con el caso de test que las distingue.
 - Con varios frentes en el enfoque (/impl-o:o): un archivo en dos frentes, o un frente que usa lo que escribe otro y se lanza a la vez.
 - Con la `TAREA` de cada frente en el enfoque (/impl-o:o, donde la ejecuta un modelo chico sin contexto): una que no se puede seguir sin contexto, con un «como en X» sin el rango de X en su `LEER`, o sin la firma, los valores, los textos o los casos de test que pide.
 
