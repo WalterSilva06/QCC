@@ -1,6 +1,6 @@
 // Tokens de la semana por modelo y esfuerzo. Puro: sin `$`, para poder probarlo solo.
 
-import type { Actividad, DiaSemana, FilaSemana, Semana } from '../types'
+import type { Actividad, AgenteOpencode, DatosOpencode, DiaSemana, FilaSemana, RegistroOpencode, Semana } from '../types'
 
 const HORA = 3_600_000
 const DIA = 24 * HORA
@@ -161,6 +161,16 @@ function porDia(totales: ReadonlyMap<number, number>, ahora?: number): DiaSemana
  * Con `ahora`, la lista de días llega hasta el día de `ahora`.
  */
 export function resumir(registros: readonly Registro[], desde: number, ahora?: number): Semana {
+  return resumirCon(registros, desde, ahora, familia)
+}
+
+/** Como `resumir`, con la función que nombra cada modelo; los nombres ya puestos pasan tal cual. */
+function resumirCon(
+  registros: readonly Registro[],
+  desde: number,
+  ahora: number | undefined,
+  nombreModelo: (modelo: string) => string,
+): Semana {
   const filas = new Map<string, FilaSemana>()
   const totales = new Map<number, number>()
   let primera: number | null = null
@@ -178,7 +188,7 @@ export function resumir(registros: readonly Registro[], desde: number, ahora?: n
         const subagente = partes.length >= 3 && partes[partes.length - 1] === 'sub'
         if (subagente) partes.pop()
         const nivel = partes.length > 1 ? (partes.pop() ?? '') : ''
-        const modelo = familia(partes.join('|'))
+        const modelo = nombreModelo(partes.join('|'))
         const esfuerzo = nombreEsfuerzo(nivel)
         const origen = subagente ? 'subagente' : 'principal'
         const id = `${modelo}|${esfuerzo}|${origen}`
@@ -220,6 +230,136 @@ export function unirOrigenes(s: Semana): Semana {
   }
 
   return { ...s, filas: [...unidas.values()].sort((a, b) => b.total - a.total) }
+}
+
+/** `true` si `x` es un objeto plano (no null, no arreglo). */
+function esObjetoPlano(x: unknown): x is Record<string, unknown> {
+  return typeof x === 'object' && x !== null && !Array.isArray(x)
+}
+
+/** Valida las cuentas de un uso: cuatro números finitos no negativos. */
+function cuentasValidas(c: unknown): c is [number, number, number, number] {
+  return Array.isArray(c) && c.length === 4 && c.every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+}
+
+/** Copia las horas y modelos válidos de un registro de opencode; descarta el resto. */
+function registroOpencodeValido(x: unknown): RegistroOpencode | null {
+  if (!esObjetoPlano(x)) return null
+  const r: RegistroOpencode = {}
+  for (const [hora, porClave] of Object.entries(x)) {
+    if (!Number.isFinite(Number(hora)) || !esObjetoPlano(porClave)) continue
+    const limpio: Record<string, [number, number, number, number]> = {}
+    for (const [k, c] of Object.entries(porClave)) {
+      if (cuentasValidas(c)) limpio[k] = [c[0], c[1], c[2], c[3]]
+    }
+    if (Object.keys(limpio).length > 0) r[hora] = limpio
+  }
+
+  return r
+}
+
+/** Copia un agente de opencode válido; `null` si le falta o sobra un campo con forma incorrecta. */
+function agenteOpencodeValido(x: unknown): AgenteOpencode | null {
+  if (!esObjetoPlano(x)) return null
+  const { id, titulo, modelo, esfuerzo, desde, fin, estado, salida, total } = x
+  if (typeof id !== 'string' || typeof titulo !== 'string' || typeof modelo !== 'string' || typeof esfuerzo !== 'string') return null
+  if (typeof desde !== 'number' || !Number.isFinite(desde)) return null
+  if (estado !== 'corriendo' && estado !== 'listo' && estado !== 'fallo') return null
+  if (typeof salida !== 'number' || !Number.isFinite(salida) || typeof total !== 'number' || !Number.isFinite(total)) return null
+  if (fin !== undefined && (typeof fin !== 'number' || !Number.isFinite(fin))) return null
+  const agente: AgenteOpencode = { id, titulo, modelo, esfuerzo, desde, estado, salida, total }
+  if (fin !== undefined) agente.fin = fin
+
+  return agente
+}
+
+/** Lee los datos que deja la extensión panel-opencode; `null` si no tienen la forma esperada. */
+export function leerDatosOpencode(valor: unknown): DatosOpencode | null {
+  if (!esObjetoPlano(valor)) return null
+  const registro = registroOpencodeValido(valor.registro)
+  const sesion = registroOpencodeValido(valor.sesion)
+  if (registro === null || sesion === null || !Array.isArray(valor.agentes)) return null
+  const agentes: AgenteOpencode[] = []
+  for (const a of valor.agentes) {
+    const limpio = agenteOpencodeValido(a)
+    if (limpio !== null) agentes.push(limpio)
+  }
+
+  return { registro, sesion, agentes }
+}
+
+/**
+ * Suma las filas de opencode a la semana de Claude desde `desde`, sin pasar los nombres de
+ * opencode por `familia`; devuelve la semana combinada y los totales de cada origen.
+ */
+export function conOpencode(
+  base: Semana | null,
+  registro: RegistroOpencode | null | undefined,
+  origen: 'directo' | 'sub',
+  desde: number,
+  ahora: number,
+): { semana: Semana | null, claude: number, opencode: number } {
+  const claude = base?.total ?? 0
+  const sinOpencode = { semana: base, claude, opencode: 0 }
+  if (registro === null || registro === undefined) return sinOpencode
+
+  const recorte: Registro = {}
+  for (const [hora, porClave] of Object.entries(registro)) {
+    const h = Number(hora)
+    if (!Number.isFinite(h) || h < desde) continue
+    const limpio: Record<string, Cuentas> = {}
+    for (const [k, c] of Object.entries(porClave)) {
+      if (!cuentasValidas(c)) continue
+      const claveFila = origen === 'sub' ? `${k}|sub` : k
+      limpio[claveFila] = [c[0], c[1], c[2], c[3]]
+    }
+    if (Object.keys(limpio).length > 0) recorte[hora] = limpio
+  }
+  if (Object.keys(recorte).length === 0) return sinOpencode
+
+  const semanaOpencode = resumirCon([recorte], desde, ahora, m => m)
+  // La barra pinta el tramo de subagentes con `sub`, que en la base pone `unirOrigenes`.
+  for (const f of semanaOpencode.filas) if (f.origen === 'subagente') f.sub = f.total
+  if (semanaOpencode.total === 0) return sinOpencode
+  if (base === null) return { semana: semanaOpencode, claude: 0, opencode: semanaOpencode.total }
+
+  const filas = new Map<string, FilaSemana>()
+  for (const f of base.filas) filas.set(`${f.modelo}|${f.esfuerzo}|${f.origen}`, { ...f })
+  for (const f of semanaOpencode.filas) {
+    const id = `${f.modelo}|${f.esfuerzo}|${f.origen}`
+    const previa = filas.get(id)
+    if (previa === undefined) filas.set(id, { ...f })
+    else {
+      previa.total += f.total
+      previa.salida += f.salida
+      previa.sub = (previa.sub ?? 0) + (f.sub ?? 0)
+    }
+  }
+  const lista = [...filas.values()].sort((a, b) => b.total - a.total)
+
+  const dias = new Map<number, number>()
+  for (const d of base.dias) dias.set(d.inicio, (dias.get(d.inicio) ?? 0) + d.total)
+  for (const d of semanaOpencode.dias) dias.set(d.inicio, (dias.get(d.inicio) ?? 0) + d.total)
+  const listaDias = [...dias.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .slice(-MAX_DIAS)
+    .map(([inicio, total]) => ({ inicio, total }))
+
+  const fechas = [base.registroDesde, semanaOpencode.registroDesde].filter((x): x is number => x !== null)
+  const registroDesde = fechas.length > 0 ? Math.min(...fechas) : null
+
+  return {
+    semana: {
+      desde: base.desde,
+      filas: lista,
+      total: claude + semanaOpencode.total,
+      salida: base.salida + semanaOpencode.salida,
+      registroDesde,
+      dias: listaDias,
+    },
+    claude,
+    opencode: semanaOpencode.total,
+  }
 }
 
 /** Cuánto vale una espera (respuesta que pidió una herramienta) antes de darla por perdida: 30 min. */

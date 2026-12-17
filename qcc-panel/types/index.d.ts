@@ -152,8 +152,51 @@ export type Cache = {
   t: number
 }
 
+/** Cuentas de una hora y un modelo: [entrada sin caché, salida con razonamiento, caché leída, caché escrita]. */
+export type CuentasOpencode = [number, number, number, number]
+
+/** Hora (ms, inicio de la hora, como texto) → «modelo|esfuerzo» → cuentas; mismo formato que `Registro` de qcc-panel/hooks/semana.ts. */
+export type RegistroOpencode = Record<string, Record<string, CuentasOpencode>>
+
+/** Una sesión de opencode, tal como la muestra el panel. */
+export type AgenteOpencode = {
+  /** Id de la sesión de opencode. */
+  id: string
+  /** Título de la sesión; `''` si no tiene. */
+  titulo: string
+  /** Modelo ya con su nombre («DeepSeek 4.1»). */
+  modelo: string
+  /** Esfuerzo; `''` si no lo tiene. */
+  esfuerzo: string
+  /** Hora (ms) de inicio. */
+  desde: number
+  /** Hora (ms) de fin; falta mientras corre. */
+  fin?: number
+  /** `corriendo`, `listo` o `fallo`. */
+  estado: 'corriendo' | 'listo' | 'fallo'
+  /** Tokens de salida con razonamiento. */
+  salida: number
+  /** Entrada + salida + caché leída + caché escrita. */
+  total: number
+}
+
+/** Lo que la extensión lee de la base de opencode. */
+export type DatosOpencode = {
+  /** Todo lo que corrió en opencode en los últimos 8 días, por hora. */
+  registro: RegistroOpencode
+  /** Solo lo vinculado a la sesión de Claude abierta (y sus hijas). */
+  sesion: RegistroOpencode
+  /** Las sesiones de opencode de esa sesión de Claude, la más vieja primero. */
+  agentes: AgenteOpencode[]
+}
+
 declare module 'claude-code' {
   interface PluginState {
+    /** Lo que deja la extensión opcional panel-opencode; el panel solo lo lee. */
+    'panel-opencode': {
+      /** La última lectura de la base de opencode; `null` si aún no se leyó o si no se pudo leer (sin base, sin node:sqlite, otra estructura o salida inválida). */
+      datos: DatosOpencode | null
+    }
     panel: {
       medida: Medida | null
       esfuerzo: Esfuerzo | null

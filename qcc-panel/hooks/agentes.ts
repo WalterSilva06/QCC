@@ -1,6 +1,6 @@
 // Pestaña «Agentes»: los subagentes vistos en la sesión (con sus herramientas) y los archivos que se editaron. Puro: sin `$`, para poder probarlo solo.
 
-import type { AgenteVisto, ArchivoTocado } from '../types'
+import type { AgenteOpencode, AgenteVisto, ArchivoTocado } from '../types'
 import { duracion, tokens } from './formato'
 import { familia, nombreEsfuerzo } from './semana'
 
@@ -197,6 +197,21 @@ export function agentesEnCurso(lista: readonly AgenteVisto[], config: string): n
 }
 
 /**
+ * Cuántos agentes de opencode corren con `modelo` y `esfuerzo`: el esfuerzo se compara ya mostrado,
+ * así que `''` y `—` son el mismo. Sin lista, 0.
+ */
+export function enCursoOpencode(agentes: AgenteOpencode[] | null | undefined, modelo: string, esfuerzo: string): number {
+  const nivel = nombreEsfuerzo(esfuerzo)
+
+  return (agentes ?? []).filter(a => a.estado === 'corriendo' && a.modelo === modelo && nombreEsfuerzo(a.esfuerzo) === nivel).length
+}
+
+/** Cuántos agentes de opencode están `corriendo`. Sin lista, 0. */
+export function totalEnCursoOpencode(agentes: AgenteOpencode[] | null | undefined): number {
+  return (agentes ?? []).filter(a => a.estado === 'corriendo').length
+}
+
+/**
  * Anota una edición de `ruta` por el agente de rol `agente` (`principal` para el hilo principal) a la hora `t`. El archivo pasa a ser el más
  * reciente y suma una edición. Una `ruta` que no es un texto no vacío deja la lista como estaba. Con más de `TOPE_ARCHIVOS` se cae el más viejo.
  * Nunca muta `lista`.
@@ -231,36 +246,119 @@ function detalleDe(a: AgenteVisto): string {
   return `  ${[cifras, modelo].filter(x => x !== '').join(' · ')}`
 }
 
+/** La línea de detalle de un agente de opencode: solo el total (sin `sal`) y su modelo con esfuerzo, recortada a `ancho`. */
+function detalleOpencode(a: AgenteOpencode, ancho: number): string {
+  const total = cantidad(a.total)
+  const modelo = texto(a.modelo)
+  const cifras = total > 0 ? `total ${tokens(total)}` : ''
+  const nombre = modelo === '' ? '' : `${modelo} ${nombreEsfuerzo(texto(a.esfuerzo))}`
+  const detalle = cifras === '' && nombre === '' ? '' : `  ${[cifras, nombre].filter(x => x !== '').join(' · ')}`
+  const limite = Math.max(1, ancho)
+  if (detalle.length <= limite) return detalle
+
+  return `${detalle.slice(0, limite - 1).trimEnd()}…`
+}
+
+/** Los glifos y colores de estado, comunes a los agentes de Claude y de opencode. */
+function glifoDe(estado: 'corriendo' | 'listo' | 'fallo'): Pick<LineaAgente, 'glifo' | 'color'> {
+  return {
+    glifo: estado === 'corriendo' ? '▸' : estado === 'listo' ? '✓' : '✗',
+    color: estado === 'corriendo' ? 'warning' : estado === 'listo' ? 'success' : 'error',
+  }
+}
+
+/** Una entrada de la mezcla de agentes, con su hora y si terminó, para ordenar y aplicar el tope. */
+type EntradaAgente = {
+  orden: number
+  desde: number
+  hora: number
+  terminado: boolean
+  esClaude: boolean
+  herramientas: number
+  linea: LineaAgente
+}
+
 /**
  * Lo que dibuja la pestaña, en la hora `t` y con `ancho` columnas: el resumen («3 agentes · 1 corriendo · 12 herramientas»), una línea por
- * agente y una por archivo, la más reciente primero. El tiempo de un agente en curso corre hasta `t`; el de uno terminado queda fijo.
- * Cada agente trae su `detalle` («  sal 2k · total 100k · Sonnet high»), con lo que se sepa de sus tokens y su modelo; '' si no se sabe nada.
+ * agente y una por archivo, el más reciente primero. El tiempo de un agente en curso corre hasta `t`; el de uno terminado queda fijo.
+ * Con `opencode`, sus agentes se mezclan con los de Claude por su hora de inicio; el tope `TOPE_AGENTES` vale para los dos juntos.
+ * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet high»), con lo que se sepa de sus tokens y su modelo; '' si no se sabe nada.
+ * El de opencode trae solo el total y su modelo con esfuerzo, y nunca cuenta herramientas.
  */
 export function resumenAgentes(
   agentes: readonly AgenteVisto[] | undefined,
   archivos: readonly ArchivoTocado[] | undefined,
   t: number,
   ancho: number,
+  opencode: AgenteOpencode[] = [],
 ): { resumen: string; agentes: LineaAgente[]; archivos: LineaArchivo[] } {
   const vistos = agentes ?? []
-  const corriendo = vistos.filter(a => a.estado === 'corriendo').length
-  const herramientas = vistos.reduce((suma, a) => suma + a.herramientas, 0)
+  const entradasClaude: EntradaAgente[] = [...vistos].reverse().map((a, i) => {
+    const estado = a.estado
+    const fin = estado === 'corriendo' ? t : (a.fin ?? t)
+
+    return {
+      orden: i,
+      desde: a.desde,
+      hora: estado === 'corriendo' ? a.desde : (a.fin ?? a.desde),
+      terminado: estado !== 'corriendo',
+      esClaude: true,
+      herramientas: a.herramientas,
+      linea: {
+        ...glifoDe(estado),
+        rol: rolDeAgente(a.tipo) || 'agente',
+        descripcion: a.descripcion,
+        cola: ` ${duracion(fin - a.desde)} · ${a.herramientas} herr.`,
+        detalle: detalleDe(a),
+      },
+    }
+  })
+  const entradasOpencode: EntradaAgente[] = [...opencode].reverse().map((a, i) => {
+    const estado = a.estado
+    const fin = estado === 'corriendo' ? t : (a.fin ?? t)
+
+    return {
+      orden: vistos.length + i,
+      desde: a.desde,
+      hora: estado === 'corriendo' ? a.desde : (a.fin ?? a.desde),
+      terminado: estado !== 'corriendo',
+      esClaude: false,
+      herramientas: 0,
+      linea: {
+        ...glifoDe(estado),
+        rol: texto(a.titulo) || 'agente',
+        descripcion: '',
+        cola: ` ${duracion(fin - a.desde)}`,
+        detalle: detalleOpencode(a, ancho),
+      },
+    }
+  })
+  let entradas = [...entradasClaude, ...entradasOpencode]
+  if (entradasOpencode.length > 0) {
+    entradas = entradas.sort((a, b) => b.desde - a.desde || a.orden - b.orden)
+  }
+  while (entradas.length > TOPE_AGENTES) {
+    const terminados = entradas.filter(e => e.terminado)
+    const candidatos = terminados.length > 0 ? terminados : entradas
+    let fuera = candidatos[0] as EntradaAgente
+    for (const e of candidatos) {
+      if (e.hora < fuera.hora || (e.hora === fuera.hora && e.desde < fuera.desde)) fuera = e
+    }
+    entradas = entradas.filter(e => e !== fuera)
+  }
+  const corriendo = entradas.filter(e => !e.terminado).length
+  const herramientas = entradas.reduce((suma, e) => suma + e.herramientas, 0)
+  const hayClaude = entradas.some(e => e.esClaude)
+  const mostrarHerramientas = opencode.length === 0 || hayClaude
   const resumen = [
-    `${vistos.length} ${vistos.length === 1 ? 'agente' : 'agentes'}`,
+    `${entradas.length} ${entradas.length === 1 ? 'agente' : 'agentes'}`,
     `${corriendo} corriendo`,
-    `${herramientas} ${herramientas === 1 ? 'herramienta' : 'herramientas'}`,
+    ...(mostrarHerramientas ? [`${herramientas} ${herramientas === 1 ? 'herramienta' : 'herramientas'}`] : []),
   ].join(' · ')
 
   return {
     resumen,
-    agentes: [...vistos].reverse().map(a => ({
-      glifo: a.estado === 'corriendo' ? '▸' : a.estado === 'listo' ? '✓' : '✗',
-      color: a.estado === 'corriendo' ? 'warning' : a.estado === 'listo' ? 'success' : 'error',
-      rol: rolDeAgente(a.tipo) || 'agente',
-      descripcion: a.descripcion,
-      cola: ` ${duracion((a.fin ?? t) - a.desde)} · ${a.herramientas} herr.`,
-      detalle: detalleDe(a),
-    })),
+    agentes: entradas.map(e => e.linea),
     archivos: [...(archivos ?? [])].reverse().map(a => {
       const cola = ` ×${a.veces} · ${a.agente}`
 

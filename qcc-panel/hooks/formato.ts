@@ -110,6 +110,20 @@ export function etiquetasAlineadas(filas: readonly Pick<FilaSemana, 'modelo' | '
   })
 }
 
+/**
+ * La línea de subtotales por origen: «Claude 119M · opencode 220M». Si no cabe en `ancho` (mínimo 1),
+ * se recorta por el final con «…».
+ */
+export function lineaSubtotales(claude: number, opencode: number, ancho: number): string {
+  const completa = `Claude ${tokens(claude)} · opencode ${tokens(opencode)}`
+  const limite = Math.max(0, ancho)
+  if (limite === 0) return ''
+  if (completa.length <= limite) return completa
+  if (limite === 1) return '…'
+
+  return `${completa.slice(0, limite - 1).trimEnd()}…`
+}
+
 /** Color de tema según cuánto se usó: verde, ámbar o rojo. */
 export function tono(porcentaje: number): 'success' | 'warning' | 'error' {
   if (porcentaje >= 85) return 'error'

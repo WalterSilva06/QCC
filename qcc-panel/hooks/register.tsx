@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Color, EngineInterface, Register, SessionContextUsage, SessionRateLimit, TurnStepResult } from 'claude-code'
 
-import type { Actividad, Esfuerzo, FilaSemana, Medida, Pestana, Semana } from '../types'
+import type { Actividad, DatosOpencode, Esfuerzo, FilaSemana, Medida, Pestana, RegistroOpencode, Semana } from '../types'
 import {
   agentesEnCurso,
   anotarAgente,
@@ -9,6 +9,7 @@ import {
   anotarGasto,
   anotarHerramienta,
   cerrarAgente,
+  enCursoOpencode,
   anotarFondo,
   esperaFondo,
   nombreModelo,
@@ -17,6 +18,7 @@ import {
   filasEnEspera,
   resumenAgentes,
   rolDeAgente,
+  totalEnCursoOpencode,
 } from './agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from './cache'
 import { comandoCarpeta, tipoDeRuta } from './carpeta'
@@ -34,6 +36,7 @@ import {
   falta,
   lineaContexto,
   lineaLimite,
+  lineaSubtotales,
   marcador,
   nombreCorto,
   ordenar,
@@ -58,6 +61,7 @@ import {
   anotar,
   clave,
   comoRegistro,
+  conOpencode,
   estadoActividad,
   estadoDeFila,
   etiquetaDia,
@@ -65,7 +69,9 @@ import {
   idFila,
   idsDeActividad,
   inicioSemana,
+  leerDatosOpencode,
   iniciarPeticion,
+  nombreEsfuerzo,
   limpiarPendientes,
   podar,
   resumir,
@@ -105,6 +111,8 @@ const avisoContexto = atom({ plugin: 'panel', key: 'avisoContexto' } as const, 0
 const agentes = atom({ plugin: 'panel', key: 'agentes' } as const, [])
 const archivos = atom({ plugin: 'panel', key: 'archivos' } as const, [])
 const fase = atom({ plugin: 'panel', key: 'fase' } as const, 0)
+// Solo se lee: lo escribe la extensión opcional panel-opencode.
+const datosOpencode = atom({ plugin: 'panel-opencode', key: 'datos' } as const, null)
 
 /** Color de cada ■ de «Esta sesión» según el estado de su origen (el del principal y el del subagente pueden diferir). */
 const COLOR_ACTIVIDAD = { activo: 'success', espera: 'warning', inactivo: 'subtle' } as const
@@ -129,6 +137,21 @@ function enFila<T>(trabajo: () => Promise<T>): Promise<T> {
   cola = hecho.catch(() => undefined)
 
   return hecho
+}
+
+/** Las claves «modelo|esfuerzo» de las filas que vienen de un registro de opencode; ignora el tramo `sub`. */
+function clavesDeOpencode(registro: RegistroOpencode | null | undefined): Set<string> {
+  const claves = new Set<string>()
+  for (const porClave of Object.values(registro ?? {})) {
+    for (const k of Object.keys(porClave)) {
+      const partes = k.split('|')
+      if (partes.length >= 3 && partes[partes.length - 1] === 'sub') partes.pop()
+      const esfuerzo = partes.length > 1 ? (partes.pop() ?? '') : ''
+      claves.add(`${partes.join('|')}|${nombreEsfuerzo(esfuerzo)}`)
+    }
+  }
+
+  return claves
 }
 
 /**
@@ -564,12 +587,20 @@ export const register: Register = on => {
       void releerSemana($)
     })
 
-    // El pulso solo avanza (y redibuja) mientras alguna fila tiene una petición en curso; en reposo no redibuja.
+    // El pulso solo avanza (y redibuja) mientras alguna fila o agente de opencode está en curso; en reposo no redibuja.
     $.clock.every(PULSO_MS, () => {
       void (async () => {
         const act = (await read($, actividad)) ?? {}
+        let datos: DatosOpencode | null = null
+        try {
+          datos = leerDatosOpencode(await read($, datosOpencode))
+        } catch {
+          // Sin la extensión, solo cuenta la actividad de Claude.
+        }
         const t = await $.clock.now()
-        if (Object.keys(act).some(id => estadoActividad(act, id, t) === 'activo')) await update($, fase, n => (n ?? 0) + 1)
+        const hayActividad =
+          totalEnCursoOpencode(datos?.agentes) > 0 || Object.keys(act).some(id => estadoActividad(act, id, t) === 'activo')
+        if (hayActividad) await update($, fase, n => (n ?? 0) + 1)
       })().catch(() => undefined)
     })
 
@@ -783,10 +814,18 @@ export const register: Register = on => {
     const arcs = (await read($, archivos)) ?? []
     await read($, ahora)
     const paso = (await read($, fase)) ?? 0
+    let datos: DatosOpencode | null = null
+    try {
+      datos = leerDatosOpencode(await read($, datosOpencode))
+    } catch {
+      // Sin la extensión, el panel se dibuja como sin opencode.
+    }
+    const corriendoOpencode = totalEnCursoOpencode(datos?.agentes)
+    const hayAgentes = ags.length > 0 || (datos?.agentes.length ?? 0) > 0
     const t = await $.clock.now()
 
     // «Agentes» solo existe con algún agente anotado: oculta, dibuja «Inicio» y la preferencia guardada no se borra.
-    const pest = pestanaValida(pestGuardada, { agentes: ags.length > 0 })
+    const pest = pestanaValida(pestGuardada, { agentes: hayAgentes })
 
     // Todo va en tarjetas con borde: lo de dentro mide el cuerpo menos el marco.
     const interior = Math.max(1, e.props.bodyColumns - MARCO)
@@ -838,10 +877,19 @@ export const register: Register = on => {
       conDesglose = false,
       conDias = false,
       cabecera: JSX.Element | null = null,
+      subtotales: { claude: number; opencode: number } | null = null,
+      clavesOpencode: ReadonlySet<string> = new Set(),
     ) => {
       const conSalida = s === null ? '' : totalConSalida(s.total, s.salida)
+      // Una fila de opencode sale de las claves de su registro; las de Claude conservan su actividad.
+      const esDeOpencode = (f: FilaSemana) => clavesOpencode.has(`${f.modelo}|${nombreEsfuerzo(f.esfuerzo)}`)
       // El « xN» de una fila: N = agentes en curso con su modelo·esfuerzo (x0 sin ninguno).
-      const enCurso = (f: FilaSemana) => agentesEnCurso(ags, `${f.modelo} ${f.esfuerzo}`)
+      const enCurso = (f: FilaSemana) =>
+        esDeOpencode(f)
+          ? enCursoOpencode(datos?.agentes, f.modelo, f.esfuerzo)
+          : agentesEnCurso(ags, `${f.modelo} ${f.esfuerzo}`)
+      const estadoFila = (f: FilaSemana) =>
+        esDeOpencode(f) ? (enCurso(f) > 0 ? 'activo' : 'inactivo') : estadoDeFila(act, idsDeActividad(f), t)
       // Las etiquetas van en columnas y dejan sitio a las cifras y, con `conActividad`, al sufijo « ■ xN».
       const anchoSufijo =
         conActividad && s !== null ? Math.max(0, ...s.filas.map(f => ' ■ x'.length + String(enCurso(f)).length)) : 0
@@ -884,7 +932,7 @@ export const register: Register = on => {
                       <Box flexGrow={1}>
                         <Text wrap="truncate-end">{etiquetas[indice] ?? ''}</Text>
                         {conActividad && (
-                          <Text color={COLOR_ACTIVIDAD[estadoDeFila(act, idsDeActividad(f), t)]}>{' ■'}</Text>
+                          <Text color={COLOR_ACTIVIDAD[estadoFila(f)]}>{' ■'}</Text>
                         )}
                         {conActividad && <Text dimColor>{` x${enCurso(f)}`}</Text>}
                       </Box>
@@ -896,7 +944,7 @@ export const register: Register = on => {
                         parte,
                         ((f.sub ?? 0) / s.total) * 100,
                         Math.max(1, ancho - 7),
-                        conActividad && estadoDeFila(act, idsDeActividad(f), t) === 'activo',
+                        conActividad && estadoFila(f) === 'activo',
                       )}
                       <Text dimColor>{pct(parte).padStart(7)}</Text>
                     </Box>
@@ -909,6 +957,11 @@ export const register: Register = on => {
                 )
               })}
             </Box>
+          )}
+          {subtotales !== null && subtotales.opencode > 0 && (
+            <Text key={`subtotales-${prefijo}`} dimColor wrap="truncate-end">
+              {lineaSubtotales(subtotales.claude, subtotales.opencode, Math.min(interior, COLUMNAS))}
+            </Text>
           )}
           {conDias && s !== null && s.dias.length > 0 && (
             <Box flexDirection="column" marginTop={1}>
@@ -960,7 +1013,7 @@ export const register: Register = on => {
     const botones = [
       { clave: 'pestana-inicio', pestana: 'inicio', hotkey: 'i', label: 'Inicio', alPulsar: () => elegirPestana($, 'inicio') },
       { clave: 'pestana-semana', pestana: 'semana', hotkey: 's', label: 'Semana', alPulsar: () => elegirPestana($, 'semana') },
-      ...(ags.length > 0 ? [{ clave: 'pestana-agentes', pestana: 'agentes', hotkey: 'a', label: 'Agentes', alPulsar: () => elegirPestana($, 'agentes') }] : []),
+      ...(hayAgentes ? [{ clave: 'pestana-agentes', pestana: 'agentes', hotkey: 'a', label: 'Agentes', alPulsar: () => elegirPestana($, 'agentes') }] : []),
     ]
     const filaPestanas = (
       <Box key="pestanas" flexDirection="column">
@@ -1016,7 +1069,13 @@ export const register: Register = on => {
 
     // La sesión unida por modelo·esfuerzo: la tabla de Inicio y el estado de la cabecera.
     const sesionUnida = ses === null ? null : unirOrigenes(ses)
-    const estadoSesion = estadoDeFila(act, (sesionUnida?.filas ?? []).flatMap(idsDeActividad), t)
+    const sesionCon = conOpencode(sesionUnida, datos?.sesion, 'sub', 0, t)
+    const sesionVista = sesionCon.semana
+    const semanaCon = conOpencode(sem, datos?.registro, 'directo', inicioSemana(limites, t), t)
+    const semanaVista = semanaCon.semana
+    const clavesSesion = clavesDeOpencode(datos?.sesion)
+    const clavesSemana = clavesDeOpencode(datos?.registro)
+    const estadoSesion = corriendoOpencode > 0 ? 'activo' : estadoDeFila(act, (sesionUnida?.filas ?? []).flatMap(idsDeActividad), t)
 
     /** La cabecera del panel, en todas las vistas: el nombre y el estado de la sesión (el de su fila más activa). */
     const cabeceraPanel = (
@@ -1066,7 +1125,7 @@ export const register: Register = on => {
      * La pestaña «Agentes»: el resumen, por subagente una línea con el glifo de su estado, el rol, el tiempo y las herramientas y debajo su
      * descripción, y los archivos tocados, de lo más reciente a lo más viejo.
      */
-    const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS))
+    const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [])
     const bloqueAgentes = (
       <Box key="agentes-bloque" flexDirection="column">
         {tarjeta(
@@ -1184,15 +1243,18 @@ export const register: Register = on => {
               {tabla(
                 'Esta semana',
                 's',
-                sem,
-                sem === null
+                semanaVista,
+                semanaVista === null
                   ? null
-                  : sem.registroDesde !== null && sem.registroDesde > sem.desde
-                    ? `anotado desde ${cuando(t, sem.registroDesde)}`
-                    : `desde ${cuando(t, sem.desde)}`,
+                  : semanaVista.registroDesde !== null && semanaVista.registroDesde > semanaVista.desde
+                    ? `anotado desde ${cuando(t, semanaVista.registroDesde)}`
+                    : `desde ${cuando(t, semanaVista.desde)}`,
                 false,
                 false,
                 true,
+                null,
+                { claude: semanaCon.claude, opencode: semanaCon.opencode },
+                clavesSemana,
               )}
             </Box>,
           )}
@@ -1351,10 +1413,21 @@ export const register: Register = on => {
           <Box key="sesion" flexDirection="column">
             {/* La hora anotada se redondea a la hora entera: «desde» mentiría en la sesión. */}
             <Box key="sesion-tabla" flexDirection="column">
-              {tabla('Esta sesión', 'n', sesionUnida, null, true, true, false, cabeceraSesion)}
+              {tabla(
+                'Esta sesión',
+                'n',
+                sesionVista,
+                null,
+                true,
+                true,
+                false,
+                cabeceraSesion,
+                { claude: sesionCon.claude, opencode: sesionCon.opencode },
+                clavesSesion,
+              )}
             </Box>
 
-            {sesionUnida !== null && sesionUnida.filas.length > 0 && leyenda(true)}
+            {sesionVista !== null && sesionVista.filas.length > 0 && leyenda(true)}
           </Box>,
         )}
 
