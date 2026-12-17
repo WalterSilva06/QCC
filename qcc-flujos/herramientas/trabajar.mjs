@@ -10,6 +10,7 @@
  * Frentes, roles e `impl` cortados por tiempo siguen su sesión sin herramientas para responder con lo que tienen.
  * `--impl` es /impl-d:d: lanza en un proceso aparte (`--impl-correr`) el flujo entero en el agente `impl` de `../impl/opencode/`,
  * sin entrada, y lo espera como `--esperar`, hasta 9 min: imprime su reporte o, si sigue, `SIGUE (<n> min)`.
+ * Cada sesión nueva de opencode se anota en `opencode-sesiones.jsonl` (carpeta de registros) con la sesión de Claude que la lanzó (`CLAUDE_CODE_SESSION_ID`).
  *
  *   trabajar.mjs --frente <n> [--corregir] [--entrada <ruta>] < encargo
  *   trabajar.mjs --rol explorador|inspector [--frente <n>] [--corregir] [--entrada <ruta>] < prompt
@@ -18,6 +19,7 @@
  *   trabajar.mjs --preflight
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -333,8 +335,9 @@ export const falla = (texto) => {
 /**
  * Corre `cmd` por la shell, con `env` sumado al entorno, y junta su salida: `salida` (stdout), `error` (stderr) y
  * `todo`, las dos en el orden en que llegan. Pasado `ms` lo mata con sus hijos (`vencida`).
+ * `alTrozo`, si llega, recibe cada trozo de stdout apenas llega.
  */
-function correr(cmd, ms, env = {}) {
+function correr(cmd, ms, env = {}, alTrozo) {
   return new Promise((resolve) => {
     const windows = process.platform === 'win32'
     const hijo = spawn(cmd, { shell: true, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } })
@@ -345,6 +348,7 @@ function correr(cmd, ms, env = {}) {
     hijo.stdout.setEncoding('utf8').on('data', (d) => {
       salida += d
       todo += d
+      alTrozo?.(d)
     })
     hijo.stderr.setEncoding('utf8').on('data', (d) => {
       error += d
@@ -372,12 +376,49 @@ function correr(cmd, ms, env = {}) {
  */
 export const entornoDe = (config) => ({ ...(config.endsWith('.json') ? { OPENCODE_CONFIG: config } : { OPENCODE_CONFIG_DIR: config }), CLAUDE_CODE_SESSION_ID: undefined })
 
+/** La carpeta de los registros de los flujos: `FLUJOS_REGISTROS` o `~/.claude/flujos/registros`; se lee en cada llamada. */
+const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
+
+/** El `sessionID` de una línea JSON de la salida de opencode, o `undefined` si no es JSON o no es un id `ses_…`. */
+const sesionDe = (linea) => {
+  try {
+    const id = JSON.parse(linea).sessionID
+    return typeof id === 'string' && id.startsWith('ses_') ? id : undefined
+  } catch {}
+}
+
+/**
+ * El `alTrozo` que anota en `opencode-sesiones.jsonl` (carpeta de `rutaRegistros`, que crea si falta) qué sesión de Claude
+ * (`claude`, por defecto `CLAUDE_CODE_SESSION_ID`) lanzó la sesión de opencode: apenas llega el primer evento con
+ * `sessionID`, con el proceso aún corriendo, agrega una línea `{ t, claude, opencode }` con una sola escritura (`append`),
+ * y no repite. Junta los trozos hasta tener una línea entera, porque uno puede partir un evento a la mitad. Sin id de
+ * Claude devuelve `undefined`; un fallo al escribir se ignora, sin cambiar la corrida.
+ */
+export function vinculoDe(claude = process.env.CLAUDE_CODE_SESSION_ID) {
+  if (!claude) return undefined
+  let resto = ''
+  let anotada = false
+  return (trozo) => {
+    if (anotada) return
+    try {
+      const lineas = (resto + trozo).split('\n')
+      resto = lineas.pop()
+      const opencode = lineas.map(sesionDe).find(Boolean)
+      if (!opencode) return
+      anotada = true
+      fs.mkdirSync(rutaRegistros(), { recursive: true })
+      fs.appendFileSync(path.join(rutaRegistros(), 'opencode-sesiones.jsonl'), `${JSON.stringify({ t: Date.now(), claude, opencode })}\n`)
+    } catch {}
+  }
+}
+
 /**
  * Corre `opencode` con `args` y junta su salida, con la última línea de su stderr como `error`. Va por la shell porque
  * en Windows `opencode` es un shim `.cmd`: por eso el mensaje viaja en un archivo (`--file`) y no como argumento.
+ * `alTrozo`, si llega, recibe cada trozo de stdout apenas llega.
  */
-async function opencode(args, ms = TOPE_MS, config = CONFIG) {
-  const { salida, error, codigo, vencida } = await correr(['opencode', ...args.map(cita)].join(' '), ms, entornoDe(config))
+async function opencode(args, ms = TOPE_MS, config = CONFIG, alTrozo) {
+  const { salida, error, codigo, vencida } = await correr(['opencode', ...args.map(cita)].join(' '), ms, entornoDe(config), alTrozo)
   return { salida, error: ultima(error), codigo, vencida }
 }
 
@@ -456,7 +497,8 @@ async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = []) {
  * `--fin`. Un frente o una corrección suya que se corta por tiempo sigue su sesión con `CIERRE` (corte blando), cuyo
  * texto, si llega, reemplaza al parcial, y corre ese comando con `probar` (por `shell`), con su resultado en la línea
  * `TESTS` del reporte. Un rol cortado sigue la suya con `cierreRol`: si responde con su bloque, es su respuesta, con
- * `CORTE`; si no, `SIN RESPUESTA` con su texto parcial.
+ * `CORTE`; si no, `SIN RESPUESTA` con su texto parcial. Un frente o un rol nuevo anota su sesión de opencode con
+ * `vinculoDe`; una corrección no.
  */
 export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell = correr) {
   const frente = valor(argv, '--frente')
@@ -480,7 +522,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#${rol ? 'low' : 'high'}`]
   if (corregir) args.push('--session', estado.sesion)
   args.push('--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.')
-  const { salida, error, codigo, vencida } = await ejecutar(args, tope, rol ? CONFIG_LECTURA : CONFIG)
+  const { salida, error, codigo, vencida } = await ejecutar(args, tope, rol ? CONFIG_LECTURA : CONFIG, corregir ? undefined : vinculoDe())
   const r = analizar(salida, archivos, process.cwd())
   let motivo = vencida ? `se pasó de ${minutos(tope)} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
   let corte = ''
@@ -700,7 +742,8 @@ export const fallasDe = (cierre) => [...cierre.replace(/\r\n/g, '\n').matchAll(/
  * `Resultado:` (el bloque de cierre; sin él, su última respuesta) como un rol: con `TOKENS` de todos y, si los hubo, lo que `EDITÓ`, los `COMANDOS PROHIBIDOS`
  * (solo git que escribe y `.env*`), lo que cada trabajador editó `FUERA DE FRENTE` y lo que `EDITÓ SIN HERRAMIENTA`. Si se corta en `TOPE_IMPL_MS` sin haber cerrado,
  * sigue su sesión con `CIERRE_IMPL` en el agente `build` (corte blando): su bloque, con `Resultado: DETENIDO`, es el
- * cierre, con `CORTE`; sin él, `SIN RESPUESTA` con su texto parcial.
+ * cierre, con `CORTE`; sin él, `SIN RESPUESTA` con su texto parcial. Anota la sesión del agente `impl` con `vinculoDe`;
+ * el cierre de un corte (`cerrar`) sigue esa sesión y no la repite.
  */
 export async function impl(ejecutar = opencode, pedido, exportarSesion = exportar) {
   const literal = pedido ?? pedidoLiteral().texto
@@ -722,7 +765,7 @@ export async function impl(ejecutar = opencode, pedido, exportarSesion = exporta
     `MEMORIA: ${memoriaDe(cwd) ?? 'ninguna'}`,
   ].join('\n'))
   const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--agent', 'impl', '--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.']
-  const { salida, error, codigo, vencida } = await ejecutar(args, TOPE_IMPL_MS, CONFIG_IMPL)
+  const { salida, error, codigo, vencida } = await ejecutar(args, TOPE_IMPL_MS, CONFIG_IMPL, vinculoDe())
   const r = analizar(salida, [], cwd, prohibidoImpl)
   const corte = vencida ? `se pasó de ${minutos(TOPE_IMPL_MS)} min y se cortó` : ''
   if (corte && r.sesion && !r.cierre) {

@@ -15,8 +15,9 @@ import { preflight } from './trabajar.mjs'
 const TRABAJAR = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-humo-repo-'))
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-humo-estado-'))
+const registros = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-humo-registros-'))
 after(() => {
-  for (const dir of [repo, tmp]) fs.rmSync(dir, { recursive: true, force: true })
+  for (const dir of [repo, tmp, registros]) fs.rmSync(dir, { recursive: true, force: true })
 })
 
 /** Corre trabajar.mjs en `repo` con `args` y `entrada` por stdin; su estado queda en `tmp`. */
@@ -26,7 +27,7 @@ const correr = (args, entrada) => spawnSync(process.execPath, [TRABAJAR, ...args
   encoding: 'utf8',
   timeout: 16 * 60_000,
   windowsHide: true,
-  env: { ...process.env, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'humo' },
+  env: { ...process.env, QCC_IMPL_TMP: tmp, FLUJOS_REGISTROS: registros, CLAUDE_CODE_SESSION_ID: 'humo' },
 })
 
 const OPENCODE = preflight()

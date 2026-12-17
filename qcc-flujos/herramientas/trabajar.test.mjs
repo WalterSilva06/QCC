@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, impl, subagentesDe, fallasDe, lanzar, esperar, entornoDe, raizDe, MODELO, LOTE_MAX } from './trabajar.mjs'
+import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, impl, subagentesDe, fallasDe, lanzar, esperar, entornoDe, raizDe, vinculoDe, MODELO, LOTE_MAX } from './trabajar.mjs'
 import { arbolActual, mapaDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
@@ -20,6 +20,8 @@ const temporal = (nombre) => {
 after(() => {
   for (const dir of temporales) fs.rmSync(dir, { recursive: true, force: true })
 })
+const REGISTROS = temporal('registros')
+process.env.FLUJOS_REGISTROS = REGISTROS
 /** Un repo git temporal con un commit inicial en `a.txt`; devuelve su ruta real. */
 const repoGit = (nombre) => {
   const dir = fs.realpathSync(temporal(nombre))
@@ -37,6 +39,57 @@ const herramienta = (tool, input, extra = {}) => ({ type: 'tool_use', part: { to
 const texto = (text) => ({ type: 'text', part: { text } })
 const paso = (input, output, reasoning, read, write, cost) => ({ type: 'step_finish', part: { tokens: { input, output, reasoning, cache: { read, write } }, cost } })
 const BLOQUE = 'ESTADO: HECHO\nARCHIVOS:\nsrc/a.mjs — suma el caso vacío\nTESTS: node --test · VERDE\nFUERA: nada\nNOTAS: ninguna'
+/** Una carpeta de registros nueva (de `opencode-sesiones.jsonl`) y un lector de sus líneas ya parseadas. */
+const registrosNuevos = (nombre) => {
+  const carpeta = path.join(temporal(nombre), 'registros')
+  process.env.FLUJOS_REGISTROS = carpeta
+  return () => {
+    const archivo = path.join(carpeta, 'opencode-sesiones.jsonl')
+    if (!fs.existsSync(archivo)) return []
+    return fs.readFileSync(archivo, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l))
+  }
+}
+/** Comprueba la forma exacta de una línea de `opencode-sesiones.jsonl`. */
+const assertVinculo = (linea, claude, opencode) => {
+  assert.equal(typeof linea.t, 'number')
+  assert.deepEqual(linea, { t: linea.t, claude, opencode })
+}
+/** El JSON de un evento de opencode partido en dos trozos por la mitad. */
+const eventoPartido = (evento) => {
+  const json = JSON.stringify(evento)
+  const mitad = Math.floor(json.length / 2)
+  return [json.slice(0, mitad), json.slice(mitad)]
+}
+/** Un `opencode` falso en un `bin/` temporal: `run` parte un evento, espera el vínculo y responde si lo vio. */
+const opencodeFalso = () => {
+  const bin = path.join(temporal('opencode-falso'), 'bin')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.writeFileSync(path.join(bin, 'fake.mjs'), `import fs from 'node:fs'
+import path from 'node:path'
+if (process.argv[2] !== 'run') process.exit(1)
+const archivo = path.join(process.env.FLUJOS_REGISTROS, 'opencode-sesiones.jsonl')
+const evento = JSON.stringify({ type: 'step_start', sessionID: 'ses_fake' })
+const mitad = Math.floor(evento.length / 2)
+process.stdout.write(evento.slice(0, mitad))
+await new Promise((r) => setTimeout(r, 200))
+process.stdout.write(evento.slice(mitad) + '\\n')
+let visto = false
+for (let i = 0; i < 100 && !visto; i++) {
+  try {
+    if (fs.readFileSync(archivo, 'utf8').trim()) visto = true
+  } catch {}
+  if (!visto) await new Promise((r) => setTimeout(r, 50))
+}
+process.stdout.write(JSON.stringify({ type: 'text', sessionID: 'ses_fake', part: { text: visto ? 'vinculo visto' : 'vinculo ausente' } }) + '\\n')
+`)
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'opencode.cmd'), '@node "%~dp0fake.mjs" %*\r\n')
+  else {
+    const ruta = path.join(bin, 'opencode')
+    fs.writeFileSync(ruta, '#!/bin/sh\nexec node "$(dirname "$0")/fake.mjs" "$@"\n')
+    fs.chmodSync(ruta, 0o755)
+  }
+  return bin
+}
 /** La línea que lleva todo mensaje de un frente, también el de una corrección. */
 const TIEMPO = 'TIEMPO: esta corrida se corta a los 7 min y tienes unos 60 pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Haz primero el código y su test; la documentación, al final. Instala dependencias siempre sin confirmación: `pnpm install --config.confirm-modules-purge=false` (y `CI=true` en el entorno si el shell lo admite). Un install que pide confirmación cuelga el comando hasta su timeout.\nSi recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque ESTADO…NOTAS del reporte y lo que tengas.'
 /** La que lleva todo mensaje de un rol, por rol. */
@@ -1277,4 +1330,277 @@ test('preflight pide que opencode corra y liste flash, sin pedir pro', () => {
   assert.equal(preflight(correr({ status: 0, stdout: 'opencode v2.4.3' }, { status: 0, stdout: 'opencode/deepseek-v4.1-flash-free' })), `OPENCODE: no (opencode models no lista ${MODELO})`)
   assert.equal(preflight(correr({ status: 0, stdout: 'opencode v2.4.3' }, { status: 0, stdout: 'deepseek/deepseek-flash\r\nopencode-go/deepseek-v4-pro' })), `OPENCODE: no (opencode models no lista ${MODELO})`)
   assert.equal(preflight(correr({ status: null, error: new Error('spawn opencode ENOENT') }, {})), 'OPENCODE: no (opencode --version no corrió: spawn opencode ENOENT)')
+})
+
+test('el vínculo anota la sesión de opencode de un frente apenas llega su primer evento', async () => {
+  const leer = registrosNuevos('vinculo-frente')
+  process.env.QCC_IMPL_TMP = temporal('vinculo-frente-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-frente'
+  try {
+    const ejecutar = async (args, ms, config, alTrozo) => {
+      assert.equal(typeof alTrozo, 'function')
+      alTrozo(jsonl({ type: 'step_start' }))
+      const lineas = leer()
+      assert.equal(lineas.length, 1)
+      assertVinculo(lineas[0], 'claude-frente', 'ses_abc')
+      return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+    }
+    const r = await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+    assert.match(r, /^ESTADO: HECHO\n/)
+    assert.equal(leer().length, 1)
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('el vínculo anota la sesión de opencode de un rol apenas llega su primer evento', async () => {
+  const leer = registrosNuevos('vinculo-rol')
+  process.env.QCC_IMPL_TMP = temporal('vinculo-rol-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-rol'
+  try {
+    const ejecutar = async (args, ms, config, alTrozo) => {
+      assert.equal(typeof alTrozo, 'function')
+      alTrozo(jsonl({ type: 'step_start' }))
+      const lineas = leer()
+      assert.equal(lineas.length, 1)
+      assertVinculo(lineas[0], 'claude-rol', 'ses_abc')
+      return { salida: jsonl(texto('ARCHIVOS\n- a.mjs:1 — x')), error: '', codigo: 0, vencida: false }
+    }
+    const r = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: a', ejecutar)
+    assert.match(r, /^ARCHIVOS\n- a\.mjs:1 — x/)
+    assert.equal(leer().length, 1)
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('un lote anota una línea íntegra por cada parte con su propio sessionID', async () => {
+  const leer = registrosNuevos('vinculo-lote')
+  process.env.QCC_IMPL_TMP = temporal('vinculo-lote-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-lote'
+  try {
+    const ejecutar = async (args, ms, config, alTrozo) => {
+      assert.equal(typeof alTrozo, 'function')
+      const id = path.basename(args[args.indexOf('--file') + 1]).match(/opencode-(\w+)\.md$/)[1]
+      const sessionID = `ses_${id}`
+      alTrozo(jsonl({ type: 'step_start', sessionID }))
+      assert.equal(leer().filter((l) => l.opencode === sessionID).length, 1)
+      await new Promise((r) => setTimeout(r, 20))
+      return { salida: jsonl({ type: 'step_start', sessionID }, texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+    }
+    const salida = await lote(['--lote'], '>>> 1\nPEDIDO: x\nARCHIVOS: a.mjs\nTAREA: y\n>>> 2\nPEDIDO: x\nARCHIVOS: b.mjs\nTAREA: z', ejecutar)
+    assert.match(salida, /^>>> 1\nESTADO: HECHO\n[\s\S]*\n\n>>> 2\nESTADO: HECHO\n/)
+    const lineas = leer()
+    assert.equal(lineas.length, 2)
+    assert.deepEqual(lineas.map((l) => l.opencode).sort(), ['ses_1', 'ses_2'])
+    for (const linea of lineas) assertVinculo(linea, 'claude-lote', linea.opencode)
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('el vínculo anota la sesión de opencode de impl apenas llega su primer evento', async () => {
+  const leer = registrosNuevos('vinculo-impl')
+  process.env.QCC_IMPL_TMP = temporal('vinculo-impl-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-impl'
+  try {
+    const ejecutar = async (args, ms, config, alTrozo) => {
+      assert.equal(typeof alTrozo, 'function')
+      alTrozo(jsonl({ type: 'step_start', sessionID: 'ses_impl' }))
+      const lineas = leer()
+      assert.equal(lineas.length, 1)
+      assertVinculo(lineas[0], 'claude-impl', 'ses_impl')
+      return { salida: jsonl({ type: 'step_start', sessionID: 'ses_impl' }, texto('Resultado: COMPLETO\nCambios: a.mjs — x'), paso(10, 4, 0, 100, 0, 0.002)), error: '', codigo: 0, vencida: false }
+    }
+    const sinExport = async () => {
+      throw new Error('sin export')
+    }
+    const r = await impl(ejecutar, 'arregla x', sinExport)
+    assert.match(r, /^Resultado: COMPLETO\n/)
+    assert.equal(leer().length, 1)
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('una corrección no repite la línea del vínculo', async () => {
+  const leer = registrosNuevos('vinculo-correccion')
+  process.env.QCC_IMPL_TMP = temporal('vinculo-correccion-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-correccion'
+  try {
+    const encargo = 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y'
+    const nuevo = async (args, ms, config, alTrozo) => {
+      assert.equal(typeof alTrozo, 'function')
+      alTrozo(jsonl({ type: 'step_start', sessionID: 'ses_abc' }))
+      assert.equal(leer().length, 1)
+      return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+    }
+    await trabajar(['--frente', '1'], encargo, nuevo)
+    const correccion = async (args, ms, config, alTrozo) => {
+      assert.equal(alTrozo, undefined)
+      assert.ok(args.includes('--session'))
+      return { salida: jsonl({ type: 'step_start', sessionID: 'ses_abc' }, texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+    }
+    const r = await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: x', correccion)
+    assert.match(r, /^ESTADO: HECHO\n/)
+    const lineas = leer()
+    assert.equal(lineas.length, 1)
+    assertVinculo(lineas[0], 'claude-correccion', 'ses_abc')
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('el cierre de un frente cortado no anota otra línea del vínculo', async () => {
+  const leer = registrosNuevos('vinculo-cierre')
+  process.env.QCC_IMPL_TMP = temporal('vinculo-cierre-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-cierre'
+  try {
+    const llamadas = []
+    const ejecutar = async (args, ms, config, alTrozo) => {
+      llamadas.push(args)
+      if (llamadas.length === 1) {
+        assert.equal(typeof alTrozo, 'function')
+        alTrozo(jsonl({ type: 'step_start', sessionID: 'ses_corte' }))
+        const lineas = leer()
+        assert.equal(lineas.length, 1)
+        assertVinculo(lineas[0], 'claude-cierre', 'ses_corte')
+        return { salida: jsonl({ type: 'step_start', sessionID: 'ses_corte' }, herramienta('write', { path: 'a.mjs' }), texto('voy por el test'), paso(10, 4, 0, 100, 0, 0.001)), error: '', codigo: null, vencida: true }
+      }
+      assert.ok(args.includes('--session'))
+      assert.equal(alTrozo, undefined)
+      return { salida: jsonl(texto('cerré con lo que tenía')), error: '', codigo: 0, vencida: false }
+    }
+    const r = await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+    assert.match(r, /^ESTADO: PARCIAL\n/)
+    assert.equal(llamadas.length, 2)
+    const lineas = leer()
+    assert.equal(lineas.length, 1)
+    assertVinculo(lineas[0], 'claude-cierre', 'ses_corte')
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('el vínculo junta un evento partido en dos trozos, directo y dentro de trabajar', async () => {
+  const leer = registrosNuevos('vinculo-trozos')
+  process.env.QCC_IMPL_TMP = temporal('vinculo-trozos-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-trozos'
+  try {
+    const alTrozo = vinculoDe('c1')
+    const [uno, dos] = eventoPartido({ type: 'step_start', sessionID: 'ses_parte' })
+    alTrozo(uno)
+    assert.equal(fs.existsSync(path.join(process.env.FLUJOS_REGISTROS, 'opencode-sesiones.jsonl')), false)
+    alTrozo(`${dos}\r\n`)
+    assert.equal(leer().length, 1)
+    assertVinculo(leer()[0], 'c1', 'ses_parte')
+    alTrozo(jsonl({ type: 'step_start', sessionID: 'ses_otro' }))
+    assert.equal(leer().length, 1)
+    const leerTrabajo = registrosNuevos('vinculo-trozos-trabajar')
+    const ejecutar = async (args, ms, config, alTrozoTrabajo) => {
+      assert.equal(typeof alTrozoTrabajo, 'function')
+      const [a, b] = eventoPartido({ type: 'step_start', sessionID: 'ses_partido' })
+      alTrozoTrabajo(a)
+      assert.equal(fs.existsSync(path.join(process.env.FLUJOS_REGISTROS, 'opencode-sesiones.jsonl')), false)
+      alTrozoTrabajo(`${b}\n`)
+      const lineas = leerTrabajo()
+      assert.equal(lineas.length, 1)
+      assertVinculo(lineas[0], 'claude-trozos', 'ses_partido')
+      return { salida: jsonl({ type: 'step_start', sessionID: 'ses_partido' }, texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+    }
+    await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+    assert.equal(leerTrabajo().length, 1)
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('sin CLAUDE_CODE_SESSION_ID no hay vínculo ni se crea la carpeta de registros', async () => {
+  const leer = registrosNuevos('vinculo-sin-id')
+  const carpeta = process.env.FLUJOS_REGISTROS
+  const previo = process.env.CLAUDE_CODE_SESSION_ID
+  process.env.QCC_IMPL_TMP = temporal('vinculo-sin-id-tmp')
+  try {
+    delete process.env.CLAUDE_CODE_SESSION_ID
+    assert.equal(vinculoDe(), undefined)
+    const ejecutar = async (args, ms, config, alTrozo) => {
+      assert.equal(alTrozo, undefined)
+      return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+    }
+    await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+    assert.equal(fs.existsSync(carpeta), false)
+    assert.deepEqual(leer(), [])
+  } finally {
+    if (previo === undefined) delete process.env.CLAUDE_CODE_SESSION_ID
+    else process.env.CLAUDE_CODE_SESSION_ID = previo
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('si no se puede escribir el vínculo, la corrida no cambia ni falla', async () => {
+  const archivo = path.join(temporal('vinculo-imposible'), 'normal.txt')
+  fs.writeFileSync(archivo, 'x')
+  const ejecutar = async (args, ms, config, alTrozo) => {
+    alTrozo?.(jsonl({ type: 'step_start' }))
+    return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+  }
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-imposible'
+  const entrada = 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y'
+  try {
+    const leer = registrosNuevos('vinculo-buena')
+    process.env.QCC_IMPL_TMP = temporal('vinculo-buena-tmp')
+    const bueno = await trabajar(['--frente', '1'], entrada, ejecutar)
+    assert.equal(leer().length, 1)
+    process.env.FLUJOS_REGISTROS = path.join(archivo, 'sub')
+    process.env.QCC_IMPL_TMP = temporal('vinculo-mala-tmp')
+    const malo = await trabajar(['--frente', '1'], entrada, ejecutar)
+    assert.equal(malo, bueno)
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('opencode() reenvía los trozos reales al vínculo y el rol lo ve antes de terminar', async () => {
+  const bin = opencodeFalso()
+  const previoPath = process.env.PATH
+  const previo = process.env.CLAUDE_CODE_SESSION_ID
+  const leer = registrosNuevos('opencode-real-rol')
+  process.env.QCC_IMPL_TMP = temporal('opencode-real-rol-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'claude-real'
+  try {
+    process.env.PATH = `${bin}${path.delimiter}${previoPath ?? ''}`
+    const r = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: a')
+    assert.match(r, /vinculo visto/)
+    const lineas = leer()
+    assert.equal(lineas.length, 1)
+    assertVinculo(lineas[0], 'claude-real', 'ses_fake')
+  } finally {
+    if (previoPath === undefined) delete process.env.PATH
+    else process.env.PATH = previoPath
+    if (previo === undefined) delete process.env.CLAUDE_CODE_SESSION_ID
+    else process.env.CLAUDE_CODE_SESSION_ID = previo
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('--impl-correr anota el vínculo del flujo que corre en el proceso aparte', () => {
+  const bin = opencodeFalso()
+  const previoPath = process.env.PATH
+  const leer = registrosNuevos('impl-correr-real')
+  const tmp = temporal('impl-correr-real-tmp')
+  const cwd = repoGit('impl-correr-real-repo')
+  fs.writeFileSync(path.join(tmp, 'sesion-x.opencode-pedido.txt'), 'arregla x')
+  try {
+    process.env.PATH = `${bin}${path.delimiter}${previoPath ?? ''}`
+    const env = { ...process.env, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-x', CLAUDE_CONFIG_DIR: temporal('impl-correr-real-config') }
+    const r = spawnSync(process.execPath, [SCRIPT, '--impl-correr'], { cwd, env, encoding: 'utf8', windowsHide: true })
+    assert.equal(r.status, 0, r.stderr)
+    const lineas = leer()
+    assert.equal(lineas.length, 1)
+    assertVinculo(lineas[0], 'sesion-x', 'ses_fake')
+  } finally {
+    if (previoPath === undefined) delete process.env.PATH
+    else process.env.PATH = previoPath
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
 })
