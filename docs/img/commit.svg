@@ -1,34 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="374" viewBox="0 0 760 374" role="img" aria-label="Uso de /commit: agrupa los cambios, hace un commit por grupo y los sube con push">
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="484" viewBox="0 0 760 484" role="img" aria-label="Pasos de /commit (lee, agrupa, revisa, hace un commit por grupo y push) y un ejemplo de su salida">
+  <defs>
+    <marker id="flecha" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8c8882"/></marker>
+  </defs>
   <style>
     text { font-family: 'Cascadia Mono', 'JetBrains Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace; font-size: 13px; fill: #e6e3dd; white-space: pre; }
     .dim { fill: #8c8882; }
     .b { font-weight: 700; }
+    .m { text-anchor: middle; }
+    .medio { font-size: 12px; }
+    .chico { font-size: 11px; }
     .claude { fill: #d97757; }
     .ok { fill: #5fb871; }
     .warn { fill: #e0a43a; }
-    .azul { fill: #7aa2f7; }
+    .linea { stroke: #8c8882; stroke-width: 1.4; fill: none; }
+    .agente { fill: #21201e; stroke: #7aa2f7; stroke-width: 1.4; }
+    .script { fill: #21201e; stroke: #5fb871; stroke-width: 1.4; }
   </style>
+  <rect x="0.5" y="0.5" width="759" height="483" rx="12" fill="#1a1a19" stroke="#34332f"/>
 
-  <rect x="0.5" y="0.5" width="759" height="373" rx="12" fill="#1a1a19" stroke="#34332f"/>
-  <circle cx="22" cy="18" r="5.5" fill="#e5534b"/>
-  <circle cx="40" cy="18" r="5.5" fill="#e0a43a"/>
-  <circle cx="58" cy="18" r="5.5" fill="#5fb871"/>
-  <text x="380" y="22" text-anchor="middle" class="dim" style="font-size:12px">claude · /commit</text>
-  <line x1="0" y1="36" x2="760" y2="36" stroke="#34332f"/>
+  <!-- Pasos -->
+  <rect x="24" y="19" width="10" height="10" rx="2" fill="#7aa2f7"/><text x="40" y="28" class="dim chico">qcc-generador-commit (Haiku high, en un fork)</text>
+  <rect x="372" y="19" width="10" height="10" rx="2" fill="#5fb871"/><text x="388" y="28" class="dim chico">commitear.mjs</text>
+  <rect x="24" y="46" width="128" height="68" rx="10" class="agente"/>
+  <text x="88" y="67" class="b m medio">Lee</text>
+  <text x="88" y="85" class="dim chico m">git de lectura</text>
+  <text x="88" y="101" class="dim chico m">guardia solo-git</text>
+  <path d="M153,80 H167" class="linea" marker-end="url(#flecha)"/>
+  <rect x="170" y="46" width="128" height="68" rx="10" class="agente"/>
+  <text x="234" y="67" class="b m medio">Agrupa</text>
+  <text x="234" y="85" class="dim chico m">≤8 grupos con</text>
+  <text x="234" y="101" class="dim chico m">su mensaje</text>
+  <path d="M299,80 H313" class="linea" marker-end="url(#flecha)"/>
+  <rect x="316" y="46" width="128" height="68" rx="10" class="script"/>
+  <text x="380" y="67" class="b m medio">Revisa</text>
+  <text x="380" y="85" class="dim chico m">sin secretos ni</text>
+  <text x="380" y="101" class="dim chico m">merge a medias</text>
+  <path d="M445,80 H459" class="linea" marker-end="url(#flecha)"/>
+  <rect x="462" y="46" width="128" height="68" rx="10" class="script"/>
+  <text x="526" y="67" class="b m medio">Commits</text>
+  <text x="526" y="85" class="dim chico m">uno por grupo,</text>
+  <text x="526" y="101" class="dim chico m">en español</text>
+  <path d="M591,80 H605" class="linea" marker-end="url(#flecha)"/>
+  <rect x="608" y="46" width="128" height="68" rx="10" class="script"/>
+  <text x="672" y="67" class="b m medio">Push</text>
+  <text x="672" y="85" class="dim chico m">origin HEAD</text>
+  <text x="672" y="101" class="dim chico m">salvo --solo</text>
 
-  <text x="24" y="64"><tspan class="dim">&gt; </tspan><tspan class="claude b">/commit</tspan><tspan> imágenes del README</tspan></text>
+  <!-- Terminal -->
+  <line x1="0" y1="136" x2="760" y2="136" stroke="#34332f"/>
+  <circle cx="22" cy="154" r="5.5" fill="#e5534b"/>
+  <circle cx="40" cy="154" r="5.5" fill="#e0a43a"/>
+  <circle cx="58" cy="154" r="5.5" fill="#5fb871"/>
+  <text x="380" y="158" class="dim m medio">claude · /commit</text>
+  <line x1="0" y1="172" x2="760" y2="172" stroke="#34332f"/>
 
-  <text x="24" y="100"><tspan class="ok">● </tspan><tspan class="b">commit:qcc-generador-commit</tspan><tspan class="dim"> (Haiku · high · fork)</tspan></text>
-  <text x="24" y="120" class="dim">  ⎿  2 grupos · sin excluidos</text>
-  <text x="24" y="146"><tspan class="dim">     </tspan><tspan class="ok">● </tspan><tspan class="b">Bash</tspan><tspan class="dim">(node …/commitear.mjs --modo push)</tspan></text>
-  <text x="24" y="168" class="dim">       ⎿  2 commits · push hecho</text>
+  <text x="24" y="200"><tspan class="dim">&gt; </tspan><tspan class="claude b">/commit</tspan><tspan> imágenes del README</tspan></text>
+  <text x="24" y="234"><tspan class="ok">● </tspan><tspan class="b">commit:qcc-generador-commit</tspan><tspan class="dim"> (Haiku · high · fork)</tspan></text>
+  <text x="24" y="258"><tspan class="dim">  ⎿  </tspan><tspan class="b">Bash</tspan><tspan class="dim">(node …/commitear.mjs --modo push)</tspan></text>
 
-  <rect x="24" y="188" width="712" height="128" rx="8" fill="#222220" stroke="#34332f"/>
-  <text x="40" y="214"><tspan class="warn">a1f3c9e</tspan><tspan> Agrega imágenes del panel y de /commit al README</tspan></text>
-  <text x="40" y="234" class="dim">- Suma docs/img con el panel, /commit y los flujos</text>
-  <text x="40" y="254" class="dim">- Muestra el panel junto a lo que trae cada pestaña</text>
-  <text x="40" y="284"><tspan class="warn">7d02b4e</tspan><tspan> Anota docs/img en la estructura de AGENTS.md</tspan></text>
-  <text x="40" y="304" class="dim">- Una línea para las imágenes del README</text>
+  <rect x="24" y="278" width="712" height="140" rx="8" fill="#222220" stroke="#34332f"/>
+  <text x="40" y="304"><tspan class="warn">a1f3c9e</tspan><tspan> Agrega imágenes del panel y de /commit al README</tspan></text>
+  <text x="40" y="324" class="dim">- Suma docs/img con el panel, /commit y los flujos</text>
+  <text x="40" y="344" class="dim">- Muestra el panel junto a lo que trae cada pestaña</text>
+  <text x="40" y="378"><tspan class="warn">7d02b4e</tspan><tspan> Anota docs/img en la estructura de AGENTS.md</tspan></text>
+  <text x="40" y="398" class="dim">- Una línea para las imágenes del README</text>
 
-  <text x="24" y="348"><tspan class="dim">Rama: </tspan><tspan>master</tspan><tspan class="dim"> · push: </tspan><tspan class="ok">hecho</tspan></text>
+  <text x="24" y="450"><tspan class="dim">Rama: </tspan><tspan>master</tspan><tspan class="dim"> · push: </tspan><tspan class="ok">hecho</tspan></text>
 </svg>

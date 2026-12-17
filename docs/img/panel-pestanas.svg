@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="530" viewBox="0 0 800 530" role="img" aria-label="Panel QCC: a la izquierda la pestaña Semana, con el gasto por modelo y por día; a la derecha la pestaña Agentes, con los subagentes y los archivos tocados">
+  <style>
+    text { font-family: 'Cascadia Mono', 'JetBrains Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace; font-size: 12px; fill: #e6e3dd; white-space: pre; }
+    .dim { fill: #8c8882; }
+    .b { font-weight: 700; }
+    .fin { text-anchor: end; }
+    .claude { fill: #d97757; }
+    .ok { fill: #5fb871; }
+    .warn { fill: #e0a43a; }
+    .error { fill: #e5534b; }
+    .azul { fill: #7aa2f7; }
+    .purple { fill: #b57bee; }
+    .vacio { fill: #34332f; }
+  </style>
+
+  <!-- Semana -->
+  <rect x="0.5" y="0.5" width="391" height="529" rx="12" fill="#1a1a19" stroke="#34332f"/>
+  <text x="20" y="28"><tspan class="claude b">◆ QCC</tspan><tspan class="dim"> · panel</tspan></text>
+  <text x="372" y="28" class="dim fin">○ en reposo</text>
+  <text x="20" y="50"><tspan class="dim">[ Inicio ]</tspan><tspan class="claude b">[ Semana ]</tspan></text>
+  <rect x="14" y="62" width="364" height="74" rx="10" fill="none" stroke="#e0a43a" stroke-width="1.5"/>
+  <text x="28" y="82" class="warn b">LÍMITES</text>
+  <text x="28" y="102">5h</text>
+  <rect x="70" y="93" width="80" height="10" class="warn"/><rect x="150" y="93" width="40" height="10" class="vacio"/>
+  <text x="222" y="102" class="warn b fin">64%</text><text x="230" y="102" class="dim">1 h 40 min</text>
+  <text x="28" y="122">sem</text>
+  <rect x="70" y="113" width="30" height="10" class="ok"/><rect x="100" y="113" width="90" height="10" class="vacio"/>
+  <text x="222" y="122" class="ok b fin">23%</text><text x="230" y="122" class="dim">3 d 5 h</text>
+
+  <rect x="14" y="146" width="364" height="338" rx="10" fill="none" stroke="#d97757" stroke-width="1.5"/>
+  <text x="28" y="168"><tspan class="claude">■</tspan><tspan class="dim"> directo  </tspan><tspan class="purple">■</tspan><tspan class="dim"> subagentes</tspan></text>
+  <text x="28" y="196" class="claude b">Esta semana</text>
+  <text x="364" y="196" class="fin">14,4M · sal 148k</text>
+  <text x="28" y="214" class="dim">modelo · esfuerzo</text>
+  <text x="312" y="214" class="dim fin">total</text><text x="364" y="214" class="dim fin">salida</text>
+
+  <text x="28" y="234">Opus   5.5 high</text>
+  <text x="312" y="234" class="fin">7,9M</text><text x="364" y="234" class="dim fin">88k</text>
+  <rect x="28" y="241" width="106" height="8" class="claude"/><rect x="134" y="241" width="50" height="8" class="purple"/><rect x="184" y="241" width="128" height="8" class="vacio"/>
+  <text x="364" y="250" class="dim fin">54,9%</text>
+  <text x="28" y="270">Sonnet 5.5 high</text>
+  <text x="312" y="270" class="fin">4,3M</text><text x="364" y="270" class="dim fin">41k</text>
+  <rect x="28" y="277" width="65" height="8" class="claude"/><rect x="93" y="277" width="20" height="8" class="purple"/><rect x="113" y="277" width="199" height="8" class="vacio"/>
+  <text x="364" y="286" class="dim fin">29,9%</text>
+  <text x="28" y="306">Haiku  5.5 low</text>
+  <text x="312" y="306" class="fin">2,2M</text><text x="364" y="306" class="dim fin">19k</text>
+  <rect x="28" y="313" width="43" height="8" class="purple"/><rect x="71" y="313" width="241" height="8" class="vacio"/>
+  <text x="364" y="322" class="dim fin">15,3%</text>
+
+  <text x="28" y="350" class="dim">por día</text>
+  <text x="28" y="370">jue 10</text><rect x="80" y="361" width="50" height="10" class="claude"/><rect x="130" y="361" width="182" height="10" class="vacio"/><text x="364" y="370" class="dim fin">1,2M</text>
+  <text x="28" y="390">vie 11</text><rect x="80" y="381" width="170" height="10" class="claude"/><rect x="250" y="381" width="62" height="10" class="vacio"/><text x="364" y="390" class="dim fin">4,1M</text>
+  <text x="28" y="410">sáb 12</text><rect x="80" y="401" width="37" height="10" class="claude"/><rect x="117" y="401" width="195" height="10" class="vacio"/><text x="364" y="410" class="dim fin">900k</text>
+  <text x="28" y="430">dom 13</text><rect x="80" y="421" width="108" height="10" class="claude"/><rect x="188" y="421" width="124" height="10" class="vacio"/><text x="364" y="430" class="dim fin">2,6M</text>
+  <text x="28" y="450">lun 14</text><rect x="80" y="441" width="232" height="10" class="claude"/><text x="364" y="450" class="dim fin">5,6M</text>
+  <text x="28" y="472" class="dim">desde jue 10, 21:00 · total incluye caché</text>
+  <text x="20" y="512">[ Carpeta ]</text>
+
+  <!-- Agentes -->
+  <rect x="408.5" y="0.5" width="391" height="529" rx="12" fill="#1a1a19" stroke="#34332f"/>
+  <text x="428" y="28"><tspan class="claude b">◆ QCC</tspan><tspan class="dim"> · panel</tspan></text>
+  <text x="780" y="28" class="ok fin">● trabajando</text>
+  <text x="428" y="50"><tspan class="dim">[ Inicio ][ Semana ]</tspan><tspan class="claude b">[ Agentes ]</tspan></text>
+  <rect x="422" y="62" width="364" height="74" rx="10" fill="none" stroke="#e0a43a" stroke-width="1.5"/>
+  <text x="436" y="82" class="warn b">LÍMITES</text>
+  <text x="436" y="102">5h</text>
+  <rect x="478" y="93" width="80" height="10" class="warn"/><rect x="558" y="93" width="40" height="10" class="vacio"/>
+  <text x="630" y="102" class="warn b fin">64%</text><text x="638" y="102" class="dim">1 h 40 min</text>
+  <text x="436" y="122">sem</text>
+  <rect x="478" y="113" width="30" height="10" class="ok"/><rect x="508" y="113" width="90" height="10" class="vacio"/>
+  <text x="630" y="122" class="ok b fin">23%</text><text x="638" y="122" class="dim">3 d 5 h</text>
+
+  <rect x="422" y="146" width="364" height="232" rx="10" fill="none" stroke="#7aa2f7" stroke-width="1.5"/>
+  <text x="436" y="168" class="azul b">4 agentes · 1 corriendo · 29 herramientas</text>
+  <text x="436" y="192"><tspan class="warn">▸ </tspan><tspan class="b">revisor</tspan></text><text x="772" y="192" class="dim fin">1 min 12 s · 6 herr.</text>
+  <text x="436" y="208" class="dim">  Revisar el cambio</text>
+  <text x="436" y="224" class="dim">  sal 2,1k · total 240k · Opus 5.5 xhigh</text>
+  <text x="436" y="244"><tspan class="ok">✓ </tspan><tspan class="b">asesor</tspan></text><text x="772" y="244" class="dim fin">53 s · 11 herr.</text>
+  <text x="436" y="260" class="dim">  Asesorar el enfoque</text>
+  <text x="436" y="276" class="dim">  sal 3k · total 410k · Opus 5.5 high</text>
+  <text x="436" y="296"><tspan class="ok">✓ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="296" class="dim fin">41 s · 11 herr.</text>
+  <text x="436" y="312" class="dim">  Explorar qcc-commit</text>
+  <text x="436" y="328" class="dim">  sal 1,9k · total 180k · Haiku 5.5 low</text>
+  <text x="436" y="348"><tspan class="error">✗ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="348" class="dim fin">8 s · 1 herr.</text>
+  <text x="436" y="364" class="dim">  Explorar qcc-panel</text>
+
+  <rect x="422" y="388" width="364" height="96" rx="10" fill="none" stroke="#5fb871" stroke-width="1.5"/>
+  <text x="436" y="410" class="ok b">Archivos tocados</text>
+  <text x="436" y="432"><tspan>README.md</tspan><tspan class="dim"> ×4 · principal</tspan></text>
+  <text x="436" y="450"><tspan>docs/img/panel.svg</tspan><tspan class="dim"> ×2 · principal</tspan></text>
+  <text x="436" y="468"><tspan>AGENTS.md</tspan><tspan class="dim"> ×1 · principal</tspan></text>
+  <text x="428" y="512">[ Carpeta ]</text>
+</svg>

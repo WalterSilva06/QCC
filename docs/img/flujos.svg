@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="606" viewBox="0 0 800 606" role="img" aria-label="Pasos de /impl-n:n, /impl-o:o, /impl-d:d y /commit con el modelo de cada uno">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="560" viewBox="0 0 800 560" role="img" aria-label="Pasos de /impl-n:n, /impl-o:o y /impl-d:d, con el modelo, el esfuerzo y los topes de cada uno">
   <defs>
     <marker id="flecha" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8c8882"/></marker>
   </defs>
@@ -7,123 +7,148 @@
     .dim { fill: #8c8882; }
     .b { font-weight: 700; }
     .chico { font-size: 11px; }
-    .linea { stroke: #8c8882; stroke-width: 1.4; }
+    .m { text-anchor: middle; }
+    .linea { stroke: #8c8882; stroke-width: 1.4; fill: none; }
+    .claude { fill: #21201e; stroke: #7aa2f7; stroke-width: 1.4; }
+    .flash { fill: #21201e; stroke: #e0a43a; stroke-width: 1.4; }
+    .script { fill: #21201e; stroke: #5fb871; stroke-width: 1.4; }
   </style>
-  <rect x="0.5" y="0.5" width="799" height="605" rx="12" fill="#1a1a19" stroke="#34332f"/>
+  <rect x="0.5" y="0.5" width="799" height="559" rx="12" fill="#1a1a19" stroke="#34332f"/>
   <rect x="24" y="19" width="10" height="10" rx="2" fill="#7aa2f7"/><text x="40" y="28" class="dim chico">Claude</text>
   <rect x="104" y="19" width="10" height="10" rx="2" fill="#e0a43a"/><text x="120" y="28" class="dim chico">opencode (flash: deepseek-v4.1-flash)</text>
-  <rect x="384" y="19" width="10" height="10" rx="2" fill="#5fb871"/><text x="400" y="28" class="dim chico">commitear.mjs</text>
+  <rect x="384" y="19" width="10" height="10" rx="2" fill="#5fb871"/><text x="400" y="28" class="dim chico">corrida.mjs y trabajar.mjs</text>
 
   <!-- /impl-n:n -->
-  <text x="24" y="68"><tspan class="b" fill="#7aa2f7" style="font-size:15px">/impl-n:n</tspan><tspan class="dim">  recomendado: implementa la sesión</tspan></text>
-  <rect x="24" y="84" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="80" y="106" text-anchor="middle" class="b">Exploración</text>
-  <text x="80" y="124" text-anchor="middle" class="dim chico">Haiku low ≤24</text>
-  <line x1="138" y1="110" x2="149" y2="110" class="linea" marker-end="url(#flecha)"/>
-  <rect x="152" y="84" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="208" y="106" text-anchor="middle" class="b">Asesor</text>
-  <text x="208" y="124" text-anchor="middle" class="dim chico">Opus high</text>
-  <line x1="266" y1="110" x2="277" y2="110" class="linea" marker-end="url(#flecha)"/>
-  <rect x="280" y="84" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="336" y="106" text-anchor="middle" class="b">Implementa</text>
-  <text x="336" y="124" text-anchor="middle" class="dim chico">Opus · /effort</text>
-  <line x1="394" y1="110" x2="405" y2="110" class="linea" marker-end="url(#flecha)"/>
-  <rect x="408" y="84" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="464" y="106" text-anchor="middle" class="b">Verificación</text>
-  <text x="464" y="124" text-anchor="middle" class="dim chico">pasos del repo</text>
-  <line x1="522" y1="110" x2="533" y2="110" class="linea" marker-end="url(#flecha)"/>
-  <rect x="536" y="84" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="592" y="106" text-anchor="middle" class="b">Revisión</text>
-  <text x="592" y="124" text-anchor="middle" class="dim chico">Opus high–max</text>
-  <line x1="650" y1="110" x2="661" y2="110" class="linea" marker-end="url(#flecha)"/>
-  <rect x="664" y="84" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="720" y="106" text-anchor="middle" class="b">Cierre</text>
-  <text x="720" y="124" text-anchor="middle" class="dim chico">% de límites</text>
-  <path d="M592,138 V160 H336 V139" class="linea" fill="none" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
-  <rect x="378" y="152" width="180" height="16" fill="#1a1a19"/>
-  <text x="468" y="164" text-anchor="middle" class="dim chico">RECHAZADO: hasta 3 ciclos</text>
+  <text x="24" y="68"><tspan class="b" style="font-size:15px;fill:#7aa2f7">/impl-n:n</tspan><tspan class="dim">  recomendado: implementa la sesión</tspan></text>
+  <rect x="24" y="84" width="98" height="68" rx="10" class="script"/>
+  <text x="73" y="105" class="b m">Inicio</text>
+  <text x="73" y="123" class="dim chico m">límites, base</text>
+  <text x="73" y="139" class="dim chico m">y mapa</text>
+  <path d="M123,118 H130" class="linea" marker-end="url(#flecha)"/>
+  <rect x="133" y="84" width="98" height="68" rx="10" class="claude"/>
+  <text x="182" y="105" class="b m">Exploración</text>
+  <text x="182" y="123" class="dim chico m">Haiku low</text>
+  <text x="182" y="139" class="dim chico m">≤24 áreas</text>
+  <path d="M232,118 H239" class="linea" marker-end="url(#flecha)"/>
+  <rect x="242" y="84" width="98" height="68" rx="10" class="claude"/>
+  <text x="291" y="105" class="b m">Asesor</text>
+  <text x="291" y="123" class="dim chico m">Opus high</text>
+  <text x="291" y="139" class="dim chico m">el enfoque</text>
+  <path d="M341,118 H348" class="linea" marker-end="url(#flecha)"/>
+  <rect x="351" y="84" width="98" height="68" rx="10" class="claude"/>
+  <text x="400" y="105" class="b m">Implementa</text>
+  <text x="400" y="123" class="dim chico m">Opus</text>
+  <text x="400" y="139" class="dim chico m">/effort</text>
+  <path d="M450,118 H457" class="linea" marker-end="url(#flecha)"/>
+  <rect x="460" y="84" width="98" height="68" rx="10" class="claude"/>
+  <text x="509" y="105" class="b m">Verificación</text>
+  <text x="509" y="123" class="dim chico m">pasos del</text>
+  <text x="509" y="139" class="dim chico m">proyecto</text>
+  <path d="M559,118 H566" class="linea" marker-end="url(#flecha)"/>
+  <rect x="569" y="84" width="98" height="68" rx="10" class="claude"/>
+  <text x="618" y="105" class="b m">Revisión</text>
+  <text x="618" y="123" class="dim chico m">Opus high,</text>
+  <text x="618" y="139" class="dim chico m">xhigh o max</text>
+  <path d="M668,118 H675" class="linea" marker-end="url(#flecha)"/>
+  <rect x="678" y="84" width="98" height="68" rx="10" class="script"/>
+  <text x="727" y="105" class="b m">Cierre</text>
+  <text x="727" y="123" class="dim chico m">% de límites</text>
+  <text x="727" y="139" class="dim chico m">impl.jsonl</text>
+  <path d="M618,153 V176 H400 V155" class="linea" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
+  <rect x="422" y="168" width="174" height="16" fill="#1a1a19"/>
+  <text x="509" y="180" class="dim chico m">RECHAZADO: hasta 3 ciclos</text>
 
   <!-- /impl-o:o -->
-  <text x="24" y="208"><tspan class="b" fill="#e0a43a" style="font-size:15px">/impl-o:o</tspan><tspan class="dim">  experimental: la sesión, Sonnet high, reparte; implementa flash</tspan></text>
-  <rect x="24" y="224" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
-  <text x="80" y="246" text-anchor="middle" class="b">Exploración</text>
-  <text x="80" y="264" text-anchor="middle" class="dim chico">flash low ≤12</text>
-  <line x1="138" y1="250" x2="149" y2="250" class="linea" marker-end="url(#flecha)"/>
-  <rect x="152" y="224" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="208" y="246" text-anchor="middle" class="b">Asesor</text>
-  <text x="208" y="264" text-anchor="middle" class="dim chico">Opus high</text>
-  <line x1="266" y1="250" x2="277" y2="250" class="linea" marker-end="url(#flecha)"/>
-  <rect x="280" y="224" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
-  <text x="336" y="246" text-anchor="middle" class="b">Frentes</text>
-  <text x="336" y="264" text-anchor="middle" class="dim chico">flash high</text>
-  <line x1="394" y1="250" x2="405" y2="250" class="linea" marker-end="url(#flecha)"/>
-  <rect x="408" y="224" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="464" y="246" text-anchor="middle" class="b">Verificación</text>
-  <text x="464" y="264" text-anchor="middle" class="dim chico">pasos del repo</text>
-  <line x1="522" y1="250" x2="533" y2="250" class="linea" marker-end="url(#flecha)"/>
-  <rect x="536" y="224" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="592" y="246" text-anchor="middle" class="b">Revisión</text>
-  <text x="592" y="264" text-anchor="middle" class="dim chico">Opus high</text>
-  <line x1="650" y1="250" x2="661" y2="250" class="linea" marker-end="url(#flecha)"/>
-  <rect x="664" y="224" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="720" y="246" text-anchor="middle" class="b">Cierre</text>
-  <text x="720" y="264" text-anchor="middle" class="dim chico">% de límites</text>
-  <path d="M592,278 V300 H352 V279" class="linea" fill="none" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
-  <rect x="378" y="292" width="180" height="16" fill="#1a1a19"/>
-  <text x="468" y="304" text-anchor="middle" class="dim chico">RECHAZADO: hasta 3 ciclos</text>
-  <path d="M308,278 V309 H267" class="linea" fill="none" marker-end="url(#flecha)"/>
-  <rect x="152" y="286" width="112" height="46" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4" stroke-dasharray="4 3"/>
-  <text x="208" y="305" text-anchor="middle" class="b">Escalada</text>
-  <text x="208" y="323" text-anchor="middle" class="dim chico">Opus medium</text>
-  <text x="142" y="306" text-anchor="end" class="dim chico">el frente que</text>
-  <text x="142" y="321" text-anchor="end" class="dim chico">flash no saca</text>
+  <text x="24" y="220"><tspan class="b" style="font-size:15px;fill:#e0a43a">/impl-o:o</tspan><tspan class="dim">  experimental: la sesión, Sonnet high, reparte; implementa flash</tspan></text>
+  <rect x="24" y="236" width="98" height="68" rx="10" class="script"/>
+  <text x="73" y="257" class="b m">Inicio</text>
+  <text x="73" y="275" class="dim chico m">lo mismo y</text>
+  <text x="73" y="291" class="dim chico m">--preflight</text>
+  <path d="M123,270 H130" class="linea" marker-end="url(#flecha)"/>
+  <rect x="133" y="236" width="98" height="68" rx="10" class="flash"/>
+  <text x="182" y="257" class="b m">Exploración</text>
+  <text x="182" y="275" class="dim chico m">flash low</text>
+  <text x="182" y="291" class="dim chico m">≤12 áreas</text>
+  <path d="M232,270 H239" class="linea" marker-end="url(#flecha)"/>
+  <rect x="242" y="236" width="98" height="68" rx="10" class="claude"/>
+  <text x="291" y="257" class="b m">Asesor</text>
+  <text x="291" y="275" class="dim chico m">Opus high</text>
+  <text x="291" y="291" class="dim chico m">los encargos</text>
+  <path d="M341,270 H348" class="linea" marker-end="url(#flecha)"/>
+  <rect x="351" y="236" width="98" height="68" rx="10" class="flash"/>
+  <text x="400" y="257" class="b m">Frentes</text>
+  <text x="400" y="275" class="dim chico m">flash high</text>
+  <text x="400" y="291" class="dim chico m">≤12 a la vez</text>
+  <path d="M450,270 H457" class="linea" marker-end="url(#flecha)"/>
+  <rect x="460" y="236" width="98" height="68" rx="10" class="claude"/>
+  <text x="509" y="257" class="b m">Verificación</text>
+  <text x="509" y="275" class="dim chico m">pasos del</text>
+  <text x="509" y="291" class="dim chico m">proyecto</text>
+  <path d="M559,270 H566" class="linea" marker-end="url(#flecha)"/>
+  <rect x="569" y="236" width="98" height="68" rx="10" class="claude"/>
+  <text x="618" y="257" class="b m">Revisión</text>
+  <text x="618" y="275" class="dim chico m">Opus high</text>
+  <text x="618" y="291" class="dim chico m">un revisor</text>
+  <path d="M668,270 H675" class="linea" marker-end="url(#flecha)"/>
+  <rect x="678" y="236" width="98" height="68" rx="10" class="script"/>
+  <text x="727" y="257" class="b m">Cierre</text>
+  <text x="727" y="275" class="dim chico m">% de límites</text>
+  <text x="727" y="291" class="dim chico m">impl.jsonl</text>
+  <path d="M618,305 V328 H416 V307" class="linea" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
+  <rect x="430" y="320" width="174" height="16" fill="#1a1a19"/>
+  <text x="517" y="332" class="dim chico m">RECHAZADO: hasta 3 ciclos</text>
+  <text x="776" y="332" text-anchor="end" class="dim chico">corte: 7 min/frente</text>
+  <path d="M384,305 V338 H343" class="linea" marker-end="url(#flecha)"/>
+  <rect x="242" y="315" width="98" height="46" rx="10" class="claude" stroke-dasharray="4 3"/>
+  <text x="291" y="334" class="b m">Escalada</text>
+  <text x="291" y="352" class="dim chico m">Opus medium</text>
+  <text x="232" y="335" text-anchor="end" class="dim chico">el frente que</text>
+  <text x="232" y="350" text-anchor="end" class="dim chico">flash no saca</text>
 
   <!-- /impl-d:d -->
-  <text x="24" y="374"><tspan class="b" fill="#e0a43a" style="font-size:15px">/impl-d:d</tspan><tspan class="dim">  experimental: todo en opencode; la sesión, Haiku low, lanza y cierra</tspan></text>
-  <rect x="24" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
-  <text x="80" y="412" text-anchor="middle" class="b">Exploración</text>
-  <text x="80" y="430" text-anchor="middle" class="dim chico">flash low ≤12</text>
-  <line x1="138" y1="416" x2="149" y2="416" class="linea" marker-end="url(#flecha)"/>
-  <rect x="152" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
-  <text x="208" y="412" text-anchor="middle" class="b">Asesor</text>
-  <text x="208" y="430" text-anchor="middle" class="dim chico">flash low</text>
-  <line x1="266" y1="416" x2="277" y2="416" class="linea" marker-end="url(#flecha)"/>
-  <rect x="280" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
-  <text x="336" y="412" text-anchor="middle" class="b">Implementa</text>
-  <text x="336" y="430" text-anchor="middle" class="dim chico">flash high ≤12</text>
-  <line x1="394" y1="416" x2="405" y2="416" class="linea" marker-end="url(#flecha)"/>
-  <rect x="408" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
-  <text x="464" y="412" text-anchor="middle" class="b">Verificación</text>
-  <text x="464" y="430" text-anchor="middle" class="dim chico">pasos del repo</text>
-  <line x1="522" y1="416" x2="533" y2="416" class="linea" marker-end="url(#flecha)"/>
-  <rect x="536" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4"/>
-  <text x="592" y="412" text-anchor="middle" class="b">Revisión</text>
-  <text x="592" y="430" text-anchor="middle" class="dim chico">flash high</text>
-  <line x1="650" y1="416" x2="661" y2="416" class="linea" marker-end="url(#flecha)"/>
-  <rect x="664" y="390" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="720" y="412" text-anchor="middle" class="b">Cierre</text>
-  <text x="720" y="430" text-anchor="middle" class="dim chico">Haiku low</text>
-  <path d="M592,444 V466 H352 V445" class="linea" fill="none" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
-  <rect x="378" y="458" width="180" height="16" fill="#1a1a19"/>
-  <text x="468" y="470" text-anchor="middle" class="dim chico">RECHAZADO: hasta 3 ciclos</text>
-  <path d="M308,444 V475 H267" class="linea" fill="none" marker-end="url(#flecha)"/>
-  <rect x="152" y="452" width="112" height="46" rx="10" fill="#21201e" stroke="#e0a43a" stroke-width="1.4" stroke-dasharray="4 3"/>
-  <text x="208" y="471" text-anchor="middle" class="b">Escalada</text>
-  <text x="208" y="489" text-anchor="middle" class="dim chico">flash max</text>
-  <text x="142" y="472" text-anchor="end" class="dim chico">el frente que</text>
-  <text x="142" y="487" text-anchor="end" class="dim chico">high no saca</text>
-
-  <!-- /commit -->
-  <text x="24" y="514"><tspan class="b" fill="#5fb871" style="font-size:15px">/commit</tspan><tspan class="dim">  un commit en español por grupo de cambios</tspan></text>
-  <rect x="24" y="530" width="112" height="52" rx="10" fill="#21201e" stroke="#7aa2f7" stroke-width="1.4"/>
-  <text x="80" y="552" text-anchor="middle" class="b">Agrupa</text>
-  <text x="80" y="570" text-anchor="middle" class="dim chico">Haiku high</text>
-  <line x1="138" y1="556" x2="149" y2="556" class="linea" marker-end="url(#flecha)"/>
-  <rect x="152" y="530" width="112" height="52" rx="10" fill="#21201e" stroke="#5fb871" stroke-width="1.4"/>
-  <text x="208" y="552" text-anchor="middle" class="b">Commits</text>
-  <text x="208" y="570" text-anchor="middle" class="dim chico">uno por grupo</text>
-  <line x1="266" y1="556" x2="277" y2="556" class="linea" marker-end="url(#flecha)"/>
-  <rect x="280" y="530" width="112" height="52" rx="10" fill="#21201e" stroke="#5fb871" stroke-width="1.4"/>
-  <text x="336" y="552" text-anchor="middle" class="b">Push</text>
-  <text x="336" y="570" text-anchor="middle" class="dim chico">salvo --solo</text>
+  <text x="24" y="400"><tspan class="b" style="font-size:15px;fill:#e0a43a">/impl-d:d</tspan><tspan class="dim">  experimental: todo en opencode; la sesión, Haiku low, lanza y cierra</tspan></text>
+  <rect x="24" y="416" width="98" height="68" rx="10" class="script"/>
+  <text x="73" y="437" class="b m">Inicio</text>
+  <text x="73" y="455" class="dim chico m">lanza el</text>
+  <text x="73" y="471" class="dim chico m">agente impl</text>
+  <path d="M123,450 H130" class="linea" marker-end="url(#flecha)"/>
+  <rect x="133" y="416" width="98" height="68" rx="10" class="flash"/>
+  <text x="182" y="437" class="b m">Exploración</text>
+  <text x="182" y="455" class="dim chico m">flash low</text>
+  <text x="182" y="471" class="dim chico m">≤12 áreas</text>
+  <path d="M232,450 H239" class="linea" marker-end="url(#flecha)"/>
+  <rect x="242" y="416" width="98" height="68" rx="10" class="flash"/>
+  <text x="291" y="437" class="b m">Asesor</text>
+  <text x="291" y="455" class="dim chico m">flash low</text>
+  <text x="291" y="471" class="dim chico m">el enfoque</text>
+  <path d="M341,450 H348" class="linea" marker-end="url(#flecha)"/>
+  <rect x="351" y="416" width="98" height="68" rx="10" class="flash"/>
+  <text x="400" y="437" class="b m">Implementa</text>
+  <text x="400" y="455" class="dim chico m">flash high</text>
+  <text x="400" y="471" class="dim chico m">≤12 a la vez</text>
+  <path d="M450,450 H457" class="linea" marker-end="url(#flecha)"/>
+  <rect x="460" y="416" width="98" height="68" rx="10" class="flash"/>
+  <text x="509" y="437" class="b m">Verificación</text>
+  <text x="509" y="455" class="dim chico m">pasos del</text>
+  <text x="509" y="471" class="dim chico m">proyecto</text>
+  <path d="M559,450 H566" class="linea" marker-end="url(#flecha)"/>
+  <rect x="569" y="416" width="98" height="68" rx="10" class="flash"/>
+  <text x="618" y="437" class="b m">Revisión</text>
+  <text x="618" y="455" class="dim chico m">flash high</text>
+  <text x="618" y="471" class="dim chico m">un revisor</text>
+  <path d="M668,450 H675" class="linea" marker-end="url(#flecha)"/>
+  <rect x="678" y="416" width="98" height="68" rx="10" class="script"/>
+  <text x="727" y="437" class="b m">Cierre</text>
+  <text x="727" y="455" class="dim chico m">% de límites</text>
+  <text x="727" y="471" class="dim chico m">impl.jsonl</text>
+  <path d="M618,485 V508 H416 V487" class="linea" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
+  <rect x="430" y="500" width="174" height="16" fill="#1a1a19"/>
+  <text x="517" y="512" class="dim chico m">RECHAZADO: hasta 3 ciclos</text>
+  <text x="776" y="512" text-anchor="end" class="dim chico">corte: 60 min</text>
+  <path d="M384,485 V518 H343" class="linea" marker-end="url(#flecha)"/>
+  <rect x="242" y="495" width="98" height="46" rx="10" class="flash" stroke-dasharray="4 3"/>
+  <text x="291" y="514" class="b m">Escalada</text>
+  <text x="291" y="532" class="dim chico m">flash max</text>
+  <text x="232" y="515" text-anchor="end" class="dim chico">el frente que</text>
+  <text x="232" y="530" text-anchor="end" class="dim chico">high no saca</text>
 </svg>

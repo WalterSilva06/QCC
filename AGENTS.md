@@ -10,14 +10,14 @@ Herramientas personales para Claude Code, en plugins de un marketplace (`qcc`, e
 
 Los flujos corren como plugins: sus herramientas se llaman con `${CLAUDE_PLUGIN_ROOT}/herramientas/…`, y la guardia de `commit` va en su `hooks/hooks.json` y decide por el `agent_type` del evento (`commit:qcc-generador-commit`), porque los agentes de un plugin ignoran `hooks:` en su frontmatter. Los `subagent_type` llevan el prefijo del plugin (`impl-n:`, `impl-o:`, `auditar-n:`, `auditar-o:`, `commit:`); los agentes conservan su nombre `qcc-…`. Los registros de los flujos (`impl.jsonl`, `auditar.jsonl`, `commit.jsonl`) están en `~/.claude/flujos/registros`, compartidos entre cuentas. Los plugins se leen desde este repo.
 
-[README.md](README.md) es la entrada al repo: resume la instalación y enlaza a todo.
+[README.md](README.md) es la entrada al repo: requisitos, instalación, cómo se usa cada plugin, con sus diagramas, y enlaces a todo.
 
 ## Estructura
 
 ```
-README.md                         entrada al repo e índice
+README.md                         entrada al repo: instalación, uso de cada plugin e índice
 LICENSE                           licencia MIT
-docs/img/                         imágenes SVG del README (panel, flujos y /commit)
+docs/img/                         imágenes SVG del README: mapa, panel, panel-pestanas, flujos (/impl), auditar, commit y limites
 AGENTS.md                         reglas generales (este archivo)
 MODS.md                           documentación del mod panel (carpeta qcc-panel)
 FLUJOS.md                         documentación de los flujos

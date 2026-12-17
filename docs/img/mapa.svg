@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="462" viewBox="0 0 800 462" role="img" aria-label="Mapa de QCC: el marketplace, sus siete plugins en tres carpetas y los archivos que cada uno escribe fuera del repo">
+  <defs>
+    <marker id="flecha" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8c8882"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'Cascadia Mono', 'JetBrains Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace; font-size: 12px; fill: #e6e3dd; white-space: pre; }
+    .dim { fill: #8c8882; }
+    .b { font-weight: 700; }
+    .chico { font-size: 11px; }
+    .linea { stroke: #8c8882; stroke-width: 1.4; fill: none; }
+    .caja { fill: #21201e; stroke-width: 1.4; }
+  </style>
+  <rect x="0.5" y="0.5" width="799" height="461" rx="12" fill="#1a1a19" stroke="#34332f"/>
+
+  <!-- Marketplace -->
+  <rect x="250" y="20" width="300" height="46" rx="10" class="caja" stroke="#d97757"/>
+  <text x="400" y="39" text-anchor="middle" class="b" style="fill:#d97757">marketplace qcc</text>
+  <text x="400" y="56" text-anchor="middle" class="dim chico">.claude-plugin/marketplace.json</text>
+  <path d="M400,66 V95" class="linea" marker-end="url(#flecha)"/>
+  <path d="M400,80 H112 V95" class="linea" marker-end="url(#flecha)"/>
+  <path d="M400,80 H688 V95" class="linea" marker-end="url(#flecha)"/>
+
+  <!-- qcc-panel -->
+  <rect x="24" y="98" width="176" height="160" rx="10" fill="none" stroke="#34332f"/>
+  <text x="40" y="120" class="b">qcc-panel/</text>
+  <rect x="40" y="134" width="144" height="46" rx="8" class="caja" stroke="#7aa2f7"/>
+  <text x="112" y="153" text-anchor="middle" class="b">panel</text>
+  <text x="112" y="170" text-anchor="middle" class="dim chico">/panel</text>
+  <text x="40" y="206" class="dim chico">límites, contexto,</text>
+  <text x="40" y="222" class="dim chico">sesión, semana y</text>
+  <text x="40" y="238" class="dim chico">agentes</text>
+
+  <!-- qcc-flujos -->
+  <rect x="216" y="98" width="368" height="160" rx="10" fill="none" stroke="#34332f"/>
+  <text x="232" y="120" class="b">qcc-flujos/</text>
+  <rect x="232" y="134" width="104" height="46" rx="8" class="caja" stroke="#7aa2f7"/>
+  <text x="284" y="153" text-anchor="middle" class="b">impl-n</text>
+  <text x="284" y="170" text-anchor="middle" class="dim chico">/impl-n:n</text>
+  <rect x="348" y="134" width="104" height="46" rx="8" class="caja" stroke="#e0a43a"/>
+  <text x="400" y="153" text-anchor="middle" class="b">impl-o</text>
+  <text x="400" y="170" text-anchor="middle" class="dim chico">/impl-o:o</text>
+  <rect x="464" y="134" width="104" height="46" rx="8" class="caja" stroke="#e0a43a"/>
+  <text x="516" y="153" text-anchor="middle" class="b">impl-d</text>
+  <text x="516" y="170" text-anchor="middle" class="dim chico">/impl-d:d</text>
+  <rect x="232" y="194" width="162" height="46" rx="8" class="caja" stroke="#7aa2f7"/>
+  <text x="313" y="213" text-anchor="middle" class="b">auditar-n</text>
+  <text x="313" y="230" text-anchor="middle" class="dim chico">/auditar-n:n</text>
+  <rect x="406" y="194" width="162" height="46" rx="8" class="caja" stroke="#e0a43a"/>
+  <text x="487" y="213" text-anchor="middle" class="b">auditar-o</text>
+  <text x="487" y="230" text-anchor="middle" class="dim chico">/auditar-o:o</text>
+
+  <!-- qcc-commit -->
+  <rect x="600" y="98" width="176" height="160" rx="10" fill="none" stroke="#34332f"/>
+  <text x="616" y="120" class="b">qcc-commit/</text>
+  <rect x="616" y="134" width="144" height="46" rx="8" class="caja" stroke="#7aa2f7"/>
+  <text x="688" y="153" text-anchor="middle" class="b">commit</text>
+  <text x="688" y="170" text-anchor="middle" class="dim chico">/commit</text>
+  <text x="616" y="206" class="dim chico">agente, guardia</text>
+  <text x="616" y="222" class="dim chico">solo-git y</text>
+  <text x="616" y="238" class="dim chico">commitear.mjs</text>
+
+  <!-- Fuera del repo -->
+  <path d="M112,258 V321" class="linea" marker-end="url(#flecha)"/>
+  <path d="M304,258 V321" class="linea" marker-end="url(#flecha)"/>
+  <path d="M496,258 V321" class="linea" marker-end="url(#flecha)"/>
+  <path d="M688,258 V321" class="linea" marker-end="url(#flecha)"/>
+  <rect x="12" y="282" width="776" height="132" rx="10" fill="none" stroke="#5c5a57" stroke-dasharray="4 3"/>
+  <text x="400" y="303" text-anchor="middle" class="dim chico">fuera del repo</text>
+  <rect x="24" y="324" width="176" height="60" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="112" y="348" text-anchor="middle" class="b">qcc-limites.json</text>
+  <text x="112" y="367" text-anchor="middle" class="dim chico">carpeta de la cuenta</text>
+  <rect x="216" y="324" width="176" height="60" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="304" y="348" text-anchor="middle" class="b">impl.jsonl</text>
+  <text x="304" y="367" text-anchor="middle" class="b">auditar.jsonl</text>
+  <rect x="408" y="324" width="176" height="60" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="496" y="348" text-anchor="middle" class="b">auditorias/</text>
+  <text x="496" y="367" text-anchor="middle" class="dim chico">informes de /auditar</text>
+  <rect x="600" y="324" width="176" height="60" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="688" y="355" text-anchor="middle" class="b">commit.jsonl</text>
+  <text x="24" y="403" class="dim chico">los flujos leen qcc-limites.json al empezar y al cerrar, para medir el % que gastó la corrida</text>
+
+  <!-- Leyenda -->
+  <rect x="24" y="431" width="10" height="10" rx="2" fill="#7aa2f7"/><text x="40" y="440" class="dim chico">solo Claude</text>
+  <rect x="140" y="431" width="10" height="10" rx="2" fill="#e0a43a"/><text x="156" y="440" class="dim chico">manda el código a OpenCode Go</text>
+  <rect x="372" y="431" width="10" height="10" rx="2" fill="#5fb871"/><text x="388" y="440" class="dim chico">archivo que escribe</text>
+</svg>

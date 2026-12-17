@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="340" viewBox="0 0 800 340" role="img" aria-label="Cómo se mide el % de límites de una corrida: el panel escribe qcc-limites.json y corrida.mjs lo lee al empezar y al cerrar">
+  <defs>
+    <marker id="flecha" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8c8882"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'Cascadia Mono', 'JetBrains Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace; font-size: 12px; fill: #e6e3dd; white-space: pre; }
+    .dim { fill: #8c8882; }
+    .b { font-weight: 700; }
+    .chico { font-size: 11px; }
+    .m { text-anchor: middle; }
+    .linea { stroke: #8c8882; stroke-width: 1.4; fill: none; }
+    .caja { fill: #21201e; stroke-width: 1.4; }
+  </style>
+  <rect x="0.5" y="0.5" width="799" height="339" rx="12" fill="#1a1a19" stroke="#34332f"/>
+
+  <!-- Panel y snapshot -->
+  <rect x="24" y="24" width="230" height="68" rx="10" class="caja" stroke="#d97757"/>
+  <text x="139" y="46" class="b m">panel</text>
+  <text x="139" y="64" class="dim chico m">recibe los límites en</text>
+  <text x="139" y="80" class="dim chico m">session.measure</text>
+  <path d="M255,58 H282" class="linea" marker-end="url(#flecha)"/>
+  <rect x="285" y="24" width="230" height="68" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="400" y="46" class="b m">qcc-limites.json</text>
+  <text x="400" y="64" class="dim chico m">% y reinicio de las ventanas</text>
+  <text x="400" y="80" class="dim chico m">de 5 h y semanal</text>
+  <text x="536" y="50" class="dim chico">uno por cuenta; una lectura de</text>
+  <text x="536" y="66" class="dim chico">más de 10 min es «sin dato»</text>
+
+  <!-- Lecturas -->
+  <path d="M340,93 V118 H139 V143" class="linea" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
+  <path d="M460,93 V118 H661 V143" class="linea" stroke-dasharray="4 3" marker-end="url(#flecha)"/>
+  <text x="240" y="112" class="dim chico m">lee</text>
+  <text x="560" y="112" class="dim chico m">lee</text>
+
+  <!-- Corrida -->
+  <rect x="24" y="146" width="230" height="68" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="139" y="168" class="b m">corrida.mjs --inicio</text>
+  <text x="139" y="186" class="chico m">5h 62 % · sem 30 %</text>
+  <text x="139" y="202" class="dim chico m">guarda la lectura inicial</text>
+  <path d="M255,180 H282" class="linea" marker-end="url(#flecha)"/>
+  <rect x="285" y="146" width="230" height="68" rx="10" class="caja" stroke="#7aa2f7"/>
+  <text x="400" y="168" class="b m">la corrida</text>
+  <text x="400" y="186" class="dim chico m">/impl o /auditar</text>
+  <text x="400" y="202" class="dim chico m">gasta de las dos ventanas</text>
+  <path d="M516,180 H543" class="linea" marker-end="url(#flecha)"/>
+  <rect x="546" y="146" width="230" height="68" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="661" y="168" class="b m">corrida.mjs --fin</text>
+  <text x="661" y="186" class="chico m">5h +7 % · sem +1 %</text>
+  <text x="661" y="202" class="dim chico m">lo que subió cada ventana</text>
+
+  <!-- Salidas -->
+  <path d="M139,215 V249" class="linea" marker-end="url(#flecha)"/>
+  <rect x="24" y="252" width="230" height="62" rx="10" class="caja" stroke="#e0a43a" stroke-dasharray="4 3"/>
+  <text x="139" y="276" class="b m" style="fill:#e0a43a">MARGEN BAJO</text>
+  <text x="139" y="296" class="dim chico m">desde 85 % de la de 5 h</text>
+  <path d="M661,215 V249" class="linea" marker-end="url(#flecha)"/>
+  <rect x="546" y="252" width="230" height="62" rx="10" class="caja" stroke="#5fb871"/>
+  <text x="661" y="276" class="b m">impl.jsonl o auditar.jsonl</text>
+  <text x="661" y="296" class="dim chico m">una fila por corrida</text>
+</svg>
