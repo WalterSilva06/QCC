@@ -53,6 +53,7 @@ test('leerDatos valida y convierte un resultado correcto', () => {
       [7200000, 'glm-5.3-flash', 'high', 1, 1, 1, 1],
     ],
     sesion: [[3600000, 'x-modelo', null, 1, 2, 3, 4]],
+    porDia: [[86400000, 'deepseek-v4.1-flash', 'low', 9, 10, 11, 12]],
     agentes: [
       { id: 'ses_a', titulo: 'Uno', modelo: 'deepseek-v4.1-flash', variante: 'low', desde: 100, fin: 200, estado: 'listo', salida: 5, total: 50 },
       { id: 'ses_b', titulo: '', modelo: '', variante: null, desde: 300, fin: null, estado: 'corriendo', salida: 0, total: 0 },
@@ -68,6 +69,7 @@ test('leerDatos valida y convierte un resultado correcto', () => {
       7200000: { 'GLM 5.3|high': [1, 1, 1, 1] },
     },
     sesion: { 3600000: { 'x-modelo|': [1, 2, 3, 4] } },
+    porDia: { 86400000: { 'DeepSeek 4.1|low': [9, 10, 11, 12] } },
     agentes: [
       { id: 'ses_a', titulo: 'Uno', modelo: 'DeepSeek 4.1', esfuerzo: 'low', desde: 100, fin: 200, estado: 'listo', salida: 5, total: 50 },
       { id: 'ses_b', titulo: '', modelo: '', esfuerzo: '', desde: 300, estado: 'corriendo', salida: 0, total: 0 },
@@ -76,8 +78,31 @@ test('leerDatos valida y convierte un resultado correcto', () => {
   assert.equal('fin' in datos.agentes[1], false)
 })
 
-test('leerDatos convierte el vacío a tres colecciones vacías', () => {
-  assert.deepEqual(leerDatos(JSON.stringify({ registro: [], sesion: [], agentes: [] })), { registro: {}, sesion: {}, agentes: [] })
+test('leerDatos convierte el vacío a colecciones vacías', () => {
+  assert.deepEqual(
+    leerDatos(JSON.stringify({ registro: [], sesion: [], agentes: [], porDia: [] })),
+    { registro: {}, sesion: {}, agentes: [], porDia: {} },
+  )
+})
+
+test('leerDatos tolera una salida sin porDia y da porDia vacío', () => {
+  assert.deepEqual(
+    leerDatos(JSON.stringify({ registro: [[3600000, 'm', null, 1, 2, 3, 4]], sesion: [], agentes: [] })),
+    { registro: { 3600000: { 'm|': [1, 2, 3, 4] } }, sesion: {}, agentes: [], porDia: {} },
+  )
+})
+
+test('leerDatos descarta un porDia con fila corta o hora inválida igual que registro', () => {
+  const base = { registro: [], sesion: [], agentes: [] }
+  const invalidos = [
+    { ...base, porDia: [[86400000, 'm', null, 1, 2, 3]] },
+    { ...base, porDia: [['86400000', 'm', null, 1, 2, 3, 4]] },
+    { ...base, porDia: [[86400000, 3, null, 1, 2, 3, 4]] },
+    { ...base, porDia: 'no es un arreglo' },
+  ]
+  for (const salida of invalidos) {
+    assert.equal(leerDatos(JSON.stringify(salida)), null)
+  }
 })
 
 test('leerDatos devuelve null con cualquier forma inválida', () => {

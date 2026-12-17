@@ -1,9 +1,9 @@
 // Contrato de $.state de panel-opencode: lo que la extensión lee de opencode y el panel dibuja.
 
-/** Cuentas de una hora y un modelo: [entrada sin caché, salida con razonamiento, caché leída, caché escrita]. */
+/** Cuentas de una hora o un día y un modelo: [entrada sin caché, salida con razonamiento, caché leída, caché escrita]. */
 export type CuentasOpencode = [number, number, number, number]
 
-/** Hora (ms, inicio de la hora, como texto) → «modelo|esfuerzo» → cuentas; mismo formato que `Registro` de qcc-panel/hooks/semana.ts. */
+/** Clave (ms, inicio de una hora o de un día, como texto) → «modelo|esfuerzo» → cuentas; mismo formato que `Registro` de qcc-panel/hooks/consumo.ts. */
 export type RegistroOpencode = Record<string, Record<string, CuentasOpencode>>
 
 /** Una sesión de opencode, tal como la muestra el panel. */
@@ -32,6 +32,8 @@ export type AgenteOpencode = {
 export type DatosOpencode = {
   /** Todo lo que corrió en opencode en los últimos 8 días, por hora. */
   registro: RegistroOpencode
+  /** Todo el historial de opencode por día local (clave: inicio del día en ms); Mes, Año y Todo del panel lo usan. */
+  porDia: RegistroOpencode
   /** Solo lo vinculado a la sesión de Claude abierta (y sus hijas). */
   sesion: RegistroOpencode
   /** Las sesiones de opencode de esa sesión de Claude, la más vieja primero. */

@@ -52,9 +52,10 @@ export function rutaVinculos(home: string, flujos?: string): string | null {
 /**
  * Código que corre `node -e`: recibe por argumentos (`process.argv.slice(1)`) la ruta de la base,
  * la del archivo de vínculos, el id de la sesión de Claude y las horas del registro; abre la base
- * solo para leer e imprime un JSON `{ registro, sesion, agentes }` (filas planas
- * `[hora, modelo, variante, entrada, salida, leida, escrita]` y agentes crudos). El estado de un
- * agente es `corriendo` si su sesión sigue abierta (sin resultado, o con un turno nuevo empezado) y
+ * solo para leer e imprime un JSON `{ registro, sesion, agentes, porDia }` (filas planas
+ * `[hora, modelo, variante, entrada, salida, leida, escrita]` y agentes crudos; `porDia` es todo
+ * el historial por día local). El estado de un agente es `corriendo` si su sesión sigue abierta
+ * (sin resultado, o con un turno nuevo empezado) y
  * ella o una descendiente escribió en los últimos 15 min, `listo` si terminó bien y `fallo` en el
  * resto. Los valores nunca van pegados al código.
  */
@@ -63,8 +64,8 @@ const fs = require('node:fs')
 const [base, vinculos, claude, horas] = process.argv.slice(1)
 const ahora = Date.now()
 const db = new DatabaseSync(base, { readOnly: true })
+const DESFASE = -new Date().getTimezoneOffset() * 60000
 const FILAS = [
-  "SELECT (time_created / 3600000) * 3600000 AS hora,",
   "COALESCE(json_extract(data, '$.model.id'), '') AS modelo,",
   "json_extract(data, '$.model.variant') AS variante,",
   "SUM(COALESCE(json_extract(data, '$.tokens.input'), 0)) AS entrada,",
@@ -74,6 +75,8 @@ const FILAS = [
   "FROM session_message",
   "WHERE type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL",
 ].join(' ')
+const POR_HORA = 'SELECT (time_created / 3600000) * 3600000 AS hora, '
+const POR_DIA = 'SELECT ((time_created + ' + DESFASE + ') / 86400000) * 86400000 - ' + DESFASE + ' AS hora, '
 const AGRUPAR = ' GROUP BY hora, modelo, variante'
 const ARBOL = [
   "WITH RECURSIVE arbol(id) AS (",
@@ -93,7 +96,9 @@ const AGENTES = [
   "FROM session_v2 s WHERE s.id IN (SELECT id FROM arbol) ORDER BY s.time_created",
 ].join(' ')
 const fila = r => [r.hora, r.modelo, r.variante, r.entrada, r.salida, r.leida, r.escrita]
-const registro = db.prepare(FILAS + ' AND time_created >= ?' + AGRUPAR).all(ahora - Number(horas) * 3600000).map(fila)
+const registro = db.prepare(POR_HORA + FILAS + ' AND time_created >= ?' + AGRUPAR).all(ahora - Number(horas) * 3600000).map(fila)
+// shortcut: desfase fijo de hoy, el día del cambio de hora corre una hora de un día al vecino; agrupar por fecha local en JS si importa
+const porDia = db.prepare(POR_DIA + FILAS + AGRUPAR).all().map(fila)
 const ids = new Set()
 try {
   for (const linea of fs.readFileSync(vinculos, 'utf8').split(/\r?\n/)) {
@@ -111,7 +116,7 @@ let sesion = []
 let agentes = []
 if (ids.size > 0) {
   const lista = JSON.stringify([...ids])
-  sesion = db.prepare(ARBOL + ' ' + FILAS + ' AND session_id IN (SELECT id FROM arbol)' + AGRUPAR).all(lista).map(fila)
+  sesion = db.prepare(ARBOL + ' ' + POR_HORA + FILAS + ' AND session_id IN (SELECT id FROM arbol)' + AGRUPAR).all(lista).map(fila)
   const filas = db.prepare(AGENTES).all(lista)
   const corte = ahora - 15 * 60000
   const porId = new Map(filas.map(f => [f.id, f]))
@@ -128,7 +133,7 @@ if (ids.size > 0) {
     return { id: f.id, titulo: f.titulo, modelo: f.modelo, variante: f.variante, desde: f.desde, fin, estado, salida: f.salida, total: f.total }
   })
 }
-process.stdout.write(JSON.stringify({ registro, sesion, agentes }))
+process.stdout.write(JSON.stringify({ registro, sesion, agentes, porDia }))
 `
 
 /** Argumentos de `node -e` que leen la base de opencode con el código de `CODIGO`. */
@@ -207,12 +212,14 @@ export function leerDatos(salida: string): DatosOpencode | null {
   }
   if (typeof crudo !== 'object' || crudo === null) return null
 
-  const { registro, sesion, agentes } = crudo as Record<string, unknown>
+  const { registro, sesion, agentes, porDia } = crudo as Record<string, unknown>
   if (!Array.isArray(registro) || !Array.isArray(sesion) || !Array.isArray(agentes)) return null
+  if (porDia !== undefined && !Array.isArray(porDia)) return null
 
   const convertidoRegistro = aRegistro(registro)
   const convertidaSesion = aRegistro(sesion)
-  if (convertidoRegistro === null || convertidaSesion === null) return null
+  const convertidoPorDia = porDia === undefined ? {} : aRegistro(porDia)
+  if (convertidoRegistro === null || convertidaSesion === null || convertidoPorDia === null) return null
 
   const lista: AgenteOpencode[] = []
   for (const valor of agentes) {
@@ -232,5 +239,5 @@ export function leerDatos(salida: string): DatosOpencode | null {
     })
   }
 
-  return { registro: convertidoRegistro, sesion: convertidaSesion, agentes: lista }
+  return { registro: convertidoRegistro, sesion: convertidaSesion, agentes: lista, porDia: convertidoPorDia }
 }

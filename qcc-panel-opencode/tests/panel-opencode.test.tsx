@@ -12,6 +12,7 @@ const VINCULOS = 'C:\\Users\\x\\.claude\\flujos\\registros\\opencode-sesiones.js
 const SALIDA = JSON.stringify({
   registro: [[3_600_000, 'deepseek-v4.1-flash', 'low', 1, 2, 3, 4]],
   sesion: [[3_600_000, 'deepseek-v4.1-flash', 'low', 5, 6, 7, 8]],
+  porDia: [[86_400_000, 'deepseek-v4.1-flash', 'low', 9, 10, 11, 12]],
   agentes: [{
     id: 'ses_a',
     titulo: 'Uno',
@@ -27,6 +28,7 @@ const SALIDA = JSON.stringify({
 const DATOS: DatosOpencode = {
   registro: { '3600000': { 'DeepSeek 4.1|low': [1, 2, 3, 4] } },
   sesion: { '3600000': { 'DeepSeek 4.1|low': [5, 6, 7, 8] } },
+  porDia: { '86400000': { 'DeepSeek 4.1|low': [9, 10, 11, 12] } },
   agentes: [{
     id: 'ses_a',
     titulo: 'Uno',
@@ -180,10 +182,10 @@ describe('panel-opencode', () => {
     m.estado.liberar.shift()?.()
     await m.reloj.settle()
     expect(datos(m)).toBeNull()
-    m.estado.stdout = JSON.stringify({ registro: [], sesion: [], agentes: [] })
+    m.estado.stdout = JSON.stringify({ registro: [], sesion: [], agentes: [], porDia: [] })
     m.estado.liberar.shift()?.()
     await m.reloj.settle()
-    expect(datos(m)).toEqual({ registro: {}, sesion: {}, agentes: [] })
+    expect(datos(m)).toEqual({ registro: {}, sesion: {}, agentes: [], porDia: {} })
   })
 
   test('una sesión que no es /clear no toca los datos', async ($, on) => {

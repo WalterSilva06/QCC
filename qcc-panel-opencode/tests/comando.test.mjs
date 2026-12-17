@@ -12,6 +12,12 @@ const AHORA = Date.now()
 const H0 = Math.floor(AHORA / HORA) * HORA
 const MODELO = 'deepseek-v4.1-flash'
 
+function inicioDia(t) {
+  const f = new Date(t)
+
+  return new Date(f.getFullYear(), f.getMonth(), f.getDate()).getTime()
+}
+
 const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-opencode-'))
 after(() => fs.rmSync(raiz, { recursive: true, force: true }))
 
@@ -179,6 +185,71 @@ test('registro: una respuesta sin tokens, un mensaje de otro tipo y lo más viej
   const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
   assert.equal(r.estado, 0)
   assert.deepEqual(r.datos.registro, [[hora, MODELO, 'low', 1, 5, 4, 5]])
+})
+
+test('porDia: varias horas del mismo día local suman por modelo y variante', () => {
+  const dir = carpeta('por-dia-horas')
+  const { db, ruta } = crearBase(dir)
+  const dia = inicioDia(AHORA)
+  sesion(db, { id: 's1', time_created: dia })
+  respuesta(db, 's1', dia + HORA + 1, MODELO, 'low', [10, 20, 5, 30, 40])
+  respuesta(db, 's1', dia + 5 * HORA + 2, MODELO, 'low', [1, 2, 3, 4, 5])
+  db.close()
+  const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(r.datos.porDia, [[dia, MODELO, 'low', 11, 30, 34, 45]])
+  assert.deepEqual(ordenar(r.datos.registro), ordenar([
+    [dia + HORA, MODELO, 'low', 10, 25, 30, 40],
+    [dia + 5 * HORA, MODELO, 'low', 1, 5, 4, 5],
+  ]))
+})
+
+test('porDia: días distintos dan claves distintas con el inicio del día local', () => {
+  const dir = carpeta('por-dia-dias')
+  const { db, ruta } = crearBase(dir)
+  const hoy = inicioDia(AHORA)
+  const ayer = inicioDia(AHORA - 24 * HORA)
+  sesion(db, { id: 's1', time_created: ayer })
+  respuesta(db, 's1', ayer + HORA + 1, MODELO, 'low', [1, 1, 1, 1, 1])
+  respuesta(db, 's1', hoy + HORA + 1, MODELO, 'low', [2, 2, 2, 2, 2])
+  db.close()
+  const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(ordenar(r.datos.porDia), ordenar([
+    [ayer, MODELO, 'low', 1, 2, 1, 1],
+    [hoy, MODELO, 'low', 2, 4, 2, 2],
+  ]))
+})
+
+test('porDia: modelos y variantes quedan separados el mismo día', () => {
+  const dir = carpeta('por-dia-modelos')
+  const { db, ruta } = crearBase(dir)
+  const dia = inicioDia(AHORA)
+  sesion(db, { id: 's1', time_created: dia })
+  respuesta(db, 's1', dia + 1000, MODELO, 'low', [1, 2, 3, 4, 5])
+  respuesta(db, 's1', dia + 2000, MODELO, 'high', [10, 20, 30, 40, 50])
+  respuesta(db, 's1', dia + 3000, 'glm-5.3-flash', undefined, [100, 200, 300, 400, 500])
+  db.close()
+  const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(ordenar(r.datos.porDia), ordenar([
+    [dia, MODELO, 'low', 1, 5, 4, 5],
+    [dia, MODELO, 'high', 10, 50, 40, 50],
+    [dia, 'glm-5.3-flash', null, 100, 500, 400, 500],
+  ]))
+})
+
+test('porDia: lo de más de 8 días entra en porDia y no en registro', () => {
+  const dir = carpeta('por-dia-viejo')
+  const { db, ruta } = crearBase(dir)
+  const viejo = inicioDia(AHORA - 20 * 24 * HORA)
+  sesion(db, { id: 's1', time_created: viejo - HORA })
+  respuesta(db, 's1', viejo + HORA + 1, MODELO, 'low', [5, 6, 7, 8, 9])
+  db.close()
+  const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(r.datos.registro, [])
+  assert.deepEqual(r.datos.porDia, [[viejo, MODELO, 'low', 5, 13, 8, 9]])
 })
 
 test('modelo sin variant y con default quedan como filas aparte', () => {
@@ -412,6 +483,7 @@ test('leerDatos convierte la salida real', () => {
   assert.notEqual(datos, null)
   assert.deepEqual(datos.agentes.map(a => a.modelo), ['DeepSeek 4.1', 'DeepSeek 4.1', 'DeepSeek 4.1'])
   assert.deepEqual(datos.sesion, { [String(H0 - HORA)]: { 'DeepSeek 4.1|low': [7, 14, 7, 7] } })
+  assert.deepEqual(datos.porDia, { [String(inicioDia(H0 - HORA))]: { 'DeepSeek 4.1|low': [31, 62, 31, 31] } })
 })
 
 test('reanudada: un turno nuevo empezado la deja corriendo aunque su resultado anterior sea listo o fallo', () => {
