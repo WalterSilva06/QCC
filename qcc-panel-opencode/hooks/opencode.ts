@@ -1,0 +1,236 @@
+// Lo puro del mod panel-opencode: arma el comando que lee la base local de opencode y valida
+// y convierte su salida. Sin `$`, para poder probarlo solo.
+
+import type { AgenteOpencode, DatosOpencode, RegistroOpencode } from '../types'
+
+/** Horas del registro que se leen de opencode: 8 días. */
+export const HORAS_REGISTRO = 192
+
+/** Nombres que muestra el panel para los modelos de opencode que los tienen propios. */
+export const NOMBRES: Record<string, string> = { 'deepseek-v4.1-flash': 'DeepSeek 4.1', 'glm-5.3-flash': 'GLM 5.3' }
+
+/** Nombre que muestra el panel para un modelo de opencode: el propio de `NOMBRES` o su id tal cual. */
+export function nombreModelo(id: string): string {
+  if (Object.hasOwn(NOMBRES, id)) return NOMBRES[id]
+
+  return id
+}
+
+/** Esfuerzo que muestra el panel para una variante de opencode: vacío si falta o es `default`; si no, el texto recortado. */
+export function nombreEsfuerzo(variante: unknown): string {
+  if (typeof variante !== 'string') return ''
+
+  const texto = variante.trim()
+  if (texto === '' || texto === 'default') return ''
+
+  return texto
+}
+
+function unir(base: string, ...partes: string[]): string {
+  return [base.replace(/[\\/]+$/, ''), ...partes].join(base.includes('\\') ? '\\' : '/')
+}
+
+/** Ruta de la base local de opencode (`~/.local/share/opencode/opencode.db`); `null` sin `home`. */
+export function rutaBase(home: string): string | null {
+  const limpio = home.trim()
+  if (limpio === '') return null
+
+  return unir(limpio, '.local', 'share', 'opencode', 'opencode.db')
+}
+
+/** Ruta del archivo de vínculos entre sesiones de Claude y de opencode: la carpeta de `FLUJOS_REGISTROS` o `~/.claude/flujos/registros`; `null` sin ninguna. */
+export function rutaVinculos(home: string, flujos?: string): string | null {
+  const carpeta = flujos?.trim() ?? ''
+  if (carpeta !== '') return unir(carpeta, 'opencode-sesiones.jsonl')
+
+  const limpio = home.trim()
+  if (limpio === '') return null
+
+  return unir(limpio, '.claude', 'flujos', 'registros', 'opencode-sesiones.jsonl')
+}
+
+/**
+ * Código que corre `node -e`: recibe por argumentos (`process.argv.slice(1)`) la ruta de la base,
+ * la del archivo de vínculos, el id de la sesión de Claude y las horas del registro; abre la base
+ * solo para leer e imprime un JSON `{ registro, sesion, agentes }` (filas planas
+ * `[hora, modelo, variante, entrada, salida, leida, escrita]` y agentes crudos). El estado de un
+ * agente es `corriendo` si su sesión sigue abierta (sin resultado, o con un turno nuevo empezado) y
+ * ella o una descendiente escribió en los últimos 15 min, `listo` si terminó bien y `fallo` en el
+ * resto. Los valores nunca van pegados al código.
+ */
+export const CODIGO = String.raw`const { DatabaseSync } = require('node:sqlite')
+const fs = require('node:fs')
+const [base, vinculos, claude, horas] = process.argv.slice(1)
+const ahora = Date.now()
+const db = new DatabaseSync(base, { readOnly: true })
+const FILAS = [
+  "SELECT (time_created / 3600000) * 3600000 AS hora,",
+  "COALESCE(json_extract(data, '$.model.id'), '') AS modelo,",
+  "json_extract(data, '$.model.variant') AS variante,",
+  "SUM(COALESCE(json_extract(data, '$.tokens.input'), 0)) AS entrada,",
+  "SUM(COALESCE(json_extract(data, '$.tokens.output'), 0) + COALESCE(json_extract(data, '$.tokens.reasoning'), 0)) AS salida,",
+  "SUM(COALESCE(json_extract(data, '$.tokens.cache.read'), 0)) AS leida,",
+  "SUM(COALESCE(json_extract(data, '$.tokens.cache.write'), 0)) AS escrita",
+  "FROM session_message",
+  "WHERE type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL",
+].join(' ')
+const AGRUPAR = ' GROUP BY hora, modelo, variante'
+const ARBOL = [
+  "WITH RECURSIVE arbol(id) AS (",
+  "SELECT value FROM json_each(?)",
+  "UNION",
+  "SELECT s.id FROM session_v2 s JOIN arbol a ON s.parent_id = a.id)",
+].join(' ')
+const ultimo = campo => "(SELECT json_extract(m.data, '$.model." + campo + "') FROM session_message m WHERE m.session_id = s.id AND m.type = 'assistant' ORDER BY m.time_created DESC LIMIT 1)"
+const AGENTES = [
+  ARBOL,
+  "SELECT s.id AS id, s.parent_id AS padre, COALESCE(s.title, '') AS titulo,",
+  "COALESCE(json_extract(s.model, '$.id'), " + ultimo('id') + ", '') AS modelo,",
+  "COALESCE(json_extract(s.model, '$.variant'), " + ultimo('variant') + ") AS variante,",
+  "s.time_created AS desde, s.idle_outcome AS resultado, s.time_busy AS ocupada, s.time_idle AS ociosa, s.time_updated AS escrita,",
+  "s.tokens_output + s.tokens_reasoning AS salida,",
+  "s.tokens_input + s.tokens_output + s.tokens_reasoning + s.tokens_cache_read + s.tokens_cache_write AS total",
+  "FROM session_v2 s WHERE s.id IN (SELECT id FROM arbol) ORDER BY s.time_created",
+].join(' ')
+const fila = r => [r.hora, r.modelo, r.variante, r.entrada, r.salida, r.leida, r.escrita]
+const registro = db.prepare(FILAS + ' AND time_created >= ?' + AGRUPAR).all(ahora - Number(horas) * 3600000).map(fila)
+const ids = new Set()
+try {
+  for (const linea of fs.readFileSync(vinculos, 'utf8').split(/\r?\n/)) {
+    try {
+      const v = JSON.parse(linea)
+      if (claude !== '' && v && v.claude === claude && typeof v.opencode === 'string') ids.add(v.opencode)
+    } catch {
+      // Una línea rota se salta.
+    }
+  }
+} catch {
+  // Sin archivo no hay vínculos.
+}
+let sesion = []
+let agentes = []
+if (ids.size > 0) {
+  const lista = JSON.stringify([...ids])
+  sesion = db.prepare(ARBOL + ' ' + FILAS + ' AND session_id IN (SELECT id FROM arbol)' + AGRUPAR).all(lista).map(fila)
+  const filas = db.prepare(AGENTES).all(lista)
+  const corte = ahora - 15 * 60000
+  const porId = new Map(filas.map(f => [f.id, f]))
+  const activas = new Set()
+  for (const f of filas) {
+    if (f.escrita < corte) continue
+    for (let p = f; p && !activas.has(p.id); p = porId.get(p.padre)) activas.add(p.id)
+  }
+  agentes = filas.map(f => {
+    const abierta = f.resultado === null || (f.ocupada !== null && f.ocupada > (f.ociosa ?? -1))
+    const corriendo = abierta && activas.has(f.id)
+    const estado = corriendo ? 'corriendo' : !abierta && f.resultado === 'succeeded' ? 'listo' : 'fallo'
+    const fin = corriendo ? null : abierta ? f.escrita : (f.ociosa ?? f.escrita)
+    return { id: f.id, titulo: f.titulo, modelo: f.modelo, variante: f.variante, desde: f.desde, fin, estado, salida: f.salida, total: f.total }
+  })
+}
+process.stdout.write(JSON.stringify({ registro, sesion, agentes }))
+`
+
+/** Argumentos de `node -e` que leen la base de opencode con el código de `CODIGO`. */
+export function comando(base: string, vinculos: string, claude: string, horas: number): string[] {
+  return ['node', '-e', CODIGO, base, vinculos, claude, String(horas)]
+}
+
+type AgenteCrudo = {
+  id: string
+  titulo: string
+  modelo: string
+  variante: string | null
+  desde: number
+  fin: number | null
+  estado: AgenteOpencode['estado']
+  salida: number
+  total: number
+}
+
+function esNumero(valor: unknown): valor is number {
+  return typeof valor === 'number' && Number.isFinite(valor)
+}
+
+function aRegistro(filas: unknown[]): RegistroOpencode | null {
+  const registro: RegistroOpencode = {}
+  for (const fila of filas) {
+    if (!Array.isArray(fila) || fila.length !== 7) return null
+
+    const [hora, modelo, variante, entrada, salida, leida, escrita] = fila
+    if (!esNumero(hora) || typeof modelo !== 'string') return null
+    if (variante !== null && typeof variante !== 'string') return null
+    if (!esNumero(entrada) || !esNumero(salida) || !esNumero(leida) || !esNumero(escrita)) return null
+
+    const porHora = registro[String(hora)] ?? {}
+    const clave = `${nombreModelo(modelo)}|${nombreEsfuerzo(variante)}`
+    const previas = porHora[clave] ?? [0, 0, 0, 0]
+    porHora[clave] = [previas[0] + entrada, previas[1] + salida, previas[2] + leida, previas[3] + escrita]
+    registro[String(hora)] = porHora
+  }
+
+  return registro
+}
+
+function leerAgente(valor: unknown): AgenteCrudo | null {
+  if (typeof valor !== 'object' || valor === null) return null
+
+  const agente = valor as Record<string, unknown>
+  if (typeof agente.id !== 'string' || agente.id === '') return null
+  if (typeof agente.titulo !== 'string' || typeof agente.modelo !== 'string') return null
+  if (agente.variante !== null && typeof agente.variante !== 'string') return null
+  if (!esNumero(agente.desde)) return null
+  if (agente.fin !== null && !esNumero(agente.fin)) return null
+  if (agente.estado !== 'corriendo' && agente.estado !== 'listo' && agente.estado !== 'fallo') return null
+  if (!esNumero(agente.salida) || !esNumero(agente.total)) return null
+
+  return {
+    id: agente.id,
+    titulo: agente.titulo,
+    modelo: agente.modelo,
+    variante: agente.variante,
+    desde: agente.desde,
+    fin: agente.fin,
+    estado: agente.estado,
+    salida: agente.salida,
+    total: agente.total,
+  }
+}
+
+/** Valida la salida JSON del proceso que lee opencode y la convierte al formato del estado; cualquier forma inválida da `null`. */
+export function leerDatos(salida: string): DatosOpencode | null {
+  let crudo: unknown
+  try {
+    crudo = JSON.parse(salida)
+  } catch {
+    return null
+  }
+  if (typeof crudo !== 'object' || crudo === null) return null
+
+  const { registro, sesion, agentes } = crudo as Record<string, unknown>
+  if (!Array.isArray(registro) || !Array.isArray(sesion) || !Array.isArray(agentes)) return null
+
+  const convertidoRegistro = aRegistro(registro)
+  const convertidaSesion = aRegistro(sesion)
+  if (convertidoRegistro === null || convertidaSesion === null) return null
+
+  const lista: AgenteOpencode[] = []
+  for (const valor of agentes) {
+    const agente = leerAgente(valor)
+    if (agente === null) return null
+
+    lista.push({
+      id: agente.id,
+      titulo: agente.titulo,
+      modelo: nombreModelo(agente.modelo),
+      esfuerzo: nombreEsfuerzo(agente.variante),
+      desde: agente.desde,
+      ...(agente.fin === null ? {} : { fin: agente.fin }),
+      estado: agente.estado,
+      salida: agente.salida,
+      total: agente.total,
+    })
+  }
+
+  return { registro: convertidoRegistro, sesion: convertidaSesion, agentes: lista }
+}

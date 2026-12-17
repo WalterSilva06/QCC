@@ -18,13 +18,14 @@ Un cambio no se da por hecho hasta que varios agentes lo aprueban: el quórum.
 
 ## Plugins
 
-Son herramientas personales, en siete plugins del marketplace `qcc`. Cada uno se instala por separado; cinco comparten la carpeta `qcc-flujos/`.
+Son herramientas personales, en ocho plugins del marketplace `qcc`, repartidos en cuatro carpetas. Cada uno se instala por separado; cinco comparten la carpeta `qcc-flujos/`.
 
-![Mapa de QCC: el marketplace, sus siete plugins en tres carpetas y los archivos que cada uno escribe fuera del repo](docs/img/mapa.svg)
+![Mapa de QCC: el marketplace, sus ocho plugins en cuatro carpetas y los archivos que cada uno escribe fuera del repo](docs/img/mapa.svg)
 
 | Plugin | Comando | Carpeta | Qué hace | Documentación |
 |---|---|---|---|---|
 | 📊 `panel` | `/panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, los tokens por modelo y esfuerzo, y los subagentes. | [MODS.md](MODS.md) |
+| 🧩 `panel-opencode` | — | `qcc-panel-opencode/` | Extensión opcional de `panel`: suma al panel lo que corre en opencode. | [MODS.md](MODS.md) |
 | ⚡ `impl-n` | `/impl-n:n` | `qcc-flujos/` | Implementa un cambio con Claude. Es el flujo principal y el recomendado. | [FLUJOS.md](FLUJOS.md#impl) |
 | ⚡ `impl-o` | `/impl-o:o` | `qcc-flujos/` | Experimental. Como `/impl-n:n`, pero explora e implementa DeepSeek en opencode. | [FLUJOS.md](FLUJOS.md#impl) |
 | ⚡ `impl-d` | `/impl-d:d` | `qcc-flujos/` | Experimental. El flujo entero corre en opencode, con DeepSeek. | [FLUJOS.md](FLUJOS.md#impl) |
@@ -42,6 +43,7 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 |---|---|
 | Claude Code, con `claude plugin` | Todos los plugins. |
 | Node.js (`node` en el PATH) | Las herramientas de los flujos y de `/commit`. No hay dependencias que instalar. |
+| Node.js con `node:sqlite`, y `panel` 0.42.0 o posterior | `panel-opencode`, la extensión opcional del panel. |
 | git | `/commit`, y el diff contra el estado inicial en `/impl`. |
 | Un plan de suscripción de Claude | Ver el % de los límites. Sin él, el resto funciona igual. |
 | [opencode](https://opencode.ai) con la suscripción OpenCode Go | Solo `/impl-o:o`, `/impl-d:d` y `/auditar-o:o`. Tiene que listar el modelo `opencode-go/deepseek-v4.1-flash`. |
@@ -53,6 +55,7 @@ Desde la raíz del repo, instalando solo los plugins que quieras:
 ```
 claude plugin marketplace add <ruta del repo>
 claude plugin install panel@qcc
+claude plugin install panel-opencode@qcc
 claude plugin install impl-n@qcc
 claude plugin install impl-o@qcc
 claude plugin install impl-d@qcc
@@ -61,7 +64,7 @@ claude plugin install auditar-o@qcc
 claude plugin install commit@qcc
 ```
 
-Para empezar sin opencode alcanza con `panel`, `impl-n`, `auditar-n` y `commit`.
+Para empezar sin opencode alcanza con `panel`, `impl-n`, `auditar-n` y `commit`. `panel-opencode` es opcional: se quita con `claude plugin uninstall panel-opencode@qcc`.
 
 Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o una sesión nueva lo vuelve a leer. Detalles del panel en [MODS.md](MODS.md#instalación) y de los flujos en [FLUJOS.md](FLUJOS.md#instalación).
 
@@ -82,14 +85,14 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 - **Caché del prompt:** la cuenta regresiva de sus 5 minutos y el % de aciertos.
 - **Lo más pesado:** los 3 archivos de memoria, servidores MCP, skills o agentes que más ocupan.
 - **Sesión:** los tokens por modelo y esfuerzo. La barra separa lo directo (naranja) de los subagentes (violeta).
-- **El ■ de cada fila:** verde si trabaja, amarillo si espera una herramienta y gris si reposa; `xN` es cuántos subagentes corren con ese modelo y esfuerzo.
+- **El ■ de cada fila:** verde si trabaja, amarillo si espera una herramienta y gris si reposa; `xN` es cuántos subagentes corren con ese modelo y esfuerzo (en opencode, cuántos de sus agentes).
 
 <br clear="right">
 
 ![Pestañas Semana y Agentes del panel](docs/img/panel-pestanas.svg)
 
-- **Semana:** el gasto de la ventana semanal, sumando todas las sesiones, por modelo y esfuerzo y por día.
-- **Agentes:** los subagentes de la sesión (`▸` corriendo, `✓` listo, `✗` falló), con su tiempo, sus herramientas y su gasto, y los últimos 10 archivos editados. La pestaña sale cuando hay al menos un subagente.
+- **Semana:** el gasto de la ventana semanal, sumando todas las sesiones, por modelo y esfuerzo y por día. Con `panel-opencode` suma también lo que corre en opencode.
+- **Agentes:** los subagentes de la sesión (`▸` corriendo, `✓` listo, `✗` falló), con su tiempo, sus herramientas y su gasto, y los últimos 10 archivos editados. La pestaña sale cuando hay al menos un subagente, o un agente de opencode con `panel-opencode`.
 
 | Tecla | Qué hace |
 |---|---|
@@ -98,6 +101,16 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 | `c` | **Carpeta:** abre la carpeta del proyecto en el explorador del sistema. |
 
 El panel avisa una vez cuando el contexto pasa del 80 % y otra cuando pasa del 95 %. En una terminal angosta queda en una sola línea: `ctx 42% · 5h 30% (en 2 h) · sem 12% · esfuerzo high`. Todo el detalle está en [MODS.md](MODS.md).
+
+**Con la extensión `panel-opencode`** (necesita `panel` 0.42.0 o posterior y un Node con `node:sqlite`)
+
+- **Lectura:** lee la base local de opencode en solo lectura y deja el resultado en su `$.state`. Sin la extensión el panel se ve igual.
+- **Esta semana:** mezcla las filas de opencode (modelo y esfuerzo) con las de Claude en el mismo orden de mayor a menor, con la misma barra y porcentaje sobre el total de los dos; «Por día» y el encabezado suman los dos. Bajo las filas muestra los subtotales `Claude 119M · opencode 220M` solo si hay algo de opencode.
+- **Esta sesión:** suma lo vinculado a la sesión de Claude abierta con la misma tabla y la línea de subtotales. Lo de opencode cuenta en el tramo de subagentes de la sesión y en el tramo directo de la semana.
+- **Estado y ■:** el estado de la cabecera y el pulso cuentan a los agentes de opencode corriendo. En una fila de opencode, el ■ es verde y ` xN` marca sus agentes corriendo con ese modelo y esfuerzo; es gris si no hay.
+- **Agentes:** la pestaña lista también los agentes de opencode, mezclados con los de Claude, el más reciente primero, con su estado, tiempo, tokens y modelo con esfuerzo, sin número de herramientas. El tope de 40 agentes vale para los dos juntos y la línea resumen los cuenta.
+- **Alcance:** en la semana cuenta todo lo corrido en opencode, también lo lanzado a mano; en la sesión, solo lo vinculado por `qcc-flujos`. La base de opencode es una sola para todas las cuentas de Claude.
+- **Instalación:** `claude plugin install panel-opencode@qcc` la agrega y `claude plugin uninstall panel-opencode@qcc` la quita.
 
 ## /impl
 
@@ -236,10 +249,11 @@ En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el
 | `~/.claude/flujos/registros/impl.jsonl` | Una fila por corrida de `/impl`: pedido, resultado, minutos, % de límites, y agentes y tokens por rol. |
 | `~/.claude/flujos/registros/auditar.jsonl` | Lo mismo, por auditoría. |
 | `~/.claude/flujos/registros/commit.jsonl` | Una fila por repo en cada `/commit`: modo, commits, push, error y excluidos. |
+| `~/.claude/flujos/registros/opencode-sesiones.jsonl` | Una línea JSON por sesión nueva de opencode: el vínculo entre la sesión de Claude y la de opencode, que escribe `trabajar.mjs` en `~/.claude/flujos/registros` o en la carpeta de `FLUJOS_REGISTROS`. |
 | `~/.claude/flujos/auditorias/<proyecto>/` | Los informes de `/auditar`. |
 | `qcc-limites.json`, en la carpeta de la cuenta (`~/.claude` o `CLAUDE_CONFIG_DIR`) | El último % que vio el panel. |
 
-Los registros se comparten entre cuentas. Qué mide cada límite y cómo se calcula el % está en [LIMITES.md](LIMITES.md).
+Los registros se comparten entre cuentas, y la base local de opencode es una sola para todas las cuentas de Claude. Qué mide cada límite y cómo se calcula el % está en [LIMITES.md](LIMITES.md).
 
 ## Configurar un proyecto
 
@@ -285,17 +299,21 @@ Si alcanza con un solo archivo para todos, va en `.claude/qcc-implementador.md`.
 claude plugin validate .
 claude plugin validate qcc-panel
 claude plugin test qcc-panel
+claude plugin validate qcc-panel-opencode
+claude plugin test qcc-panel-opencode
+node --test "qcc-panel-opencode/tests/*.test.mjs"
 node --test "qcc-commit/herramientas/*.test.mjs"
 node --test "qcc-flujos/herramientas/*.test.mjs"
 ```
 
-Los cinco comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)). Aparte, `node --test qcc-flujos/herramientas/trabajar.humo.mjs` prueba `/impl-o:o` con opencode de verdad: gasta tokens y necesita red.
+Los ocho comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)). Aparte, `node --test qcc-flujos/herramientas/trabajar.humo.mjs` prueba `/impl-o:o` con opencode de verdad: gasta tokens y necesita red.
 
 ## Estructura
 
 ```
 .claude-plugin/    el marketplace qcc
 qcc-panel/         el panel: hooks, dibujo, tipos y tests
+qcc-panel-opencode/ la extensión opcional del panel para opencode: tipos, motor y tests
 qcc-flujos/        los cinco plugins de flujos
   impl/            modos n, o y d, sus roles y la config de opencode
   auditar/         modos n y o y sus roles

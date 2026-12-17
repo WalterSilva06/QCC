@@ -2,8 +2,11 @@
   "verificar": [
     { "nombre": "validate marketplace", "cmd": "claude plugin validate ." },
     { "nombre": "validate", "cmd": "claude plugin validate qcc-panel" },
+    { "nombre": "validate panel-opencode", "cmd": "claude plugin validate qcc-panel-opencode" },
     { "nombre": "test", "cmd": "claude plugin test qcc-panel", "rutas": ["qcc-panel/**"] },
+    { "nombre": "test panel-opencode", "cmd": "claude plugin test qcc-panel-opencode", "rutas": ["qcc-panel-opencode/**"] },
     { "nombre": "test qcc-commit", "cmd": "node --test \"qcc-commit/herramientas/*.test.mjs\"", "rutas": ["qcc-commit/**"], "paralelo": true },
-    { "nombre": "test impl", "cmd": "node --test \"qcc-flujos/herramientas/*.test.mjs\"", "rutas": ["qcc-flujos/**", ".claude-plugin/**"], "paralelo": true }
+    { "nombre": "test impl", "cmd": "node --test \"qcc-flujos/herramientas/*.test.mjs\"", "rutas": ["qcc-flujos/**", ".claude-plugin/**"], "paralelo": true },
+    { "nombre": "test panel-opencode node", "cmd": "node --test \"qcc-panel-opencode/tests/*.test.mjs\"", "rutas": ["qcc-panel-opencode/**"], "paralelo": true }
   ]
 }

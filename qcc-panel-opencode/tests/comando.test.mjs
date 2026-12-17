@@ -1,0 +1,565 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { comando, HORAS_REGISTRO, leerDatos } from '../hooks/opencode.ts'
+
+const HORA = 3_600_000
+const AHORA = Date.now()
+const H0 = Math.floor(AHORA / HORA) * HORA
+const MODELO = 'deepseek-v4.1-flash'
+
+const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-opencode-'))
+after(() => fs.rmSync(raiz, { recursive: true, force: true }))
+
+function carpeta(nombre) {
+  const dir = path.join(raiz, nombre)
+  fs.mkdirSync(dir, { recursive: true })
+
+  return dir
+}
+
+function crearBase(dir) {
+  const ruta = path.join(dir, 'opencode.db')
+  const db = new DatabaseSync(ruta)
+  db.exec(`
+    CREATE TABLE session_v2 (
+      id TEXT PRIMARY KEY,
+      parent_id TEXT,
+      title TEXT,
+      model TEXT,
+      time_created INTEGER NOT NULL,
+      time_updated INTEGER NOT NULL,
+      time_idle INTEGER,
+      time_busy INTEGER,
+      idle_outcome TEXT,
+      tokens_input INTEGER NOT NULL DEFAULT 0,
+      tokens_output INTEGER NOT NULL DEFAULT 0,
+      tokens_reasoning INTEGER NOT NULL DEFAULT 0,
+      tokens_cache_read INTEGER NOT NULL DEFAULT 0,
+      tokens_cache_write INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE session_message (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      seq INTEGER NOT NULL DEFAULT 0,
+      time_created INTEGER NOT NULL,
+      time_updated INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL
+    );
+  `)
+
+  return { db, ruta }
+}
+
+function sesion(db, campos) {
+  db.prepare(`INSERT INTO session_v2 (
+    id, parent_id, title, model, time_created, time_updated, time_idle, time_busy, idle_outcome,
+    tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    campos.id,
+    campos.parent_id ?? null,
+    campos.title ?? null,
+    campos.model ?? null,
+    campos.time_created,
+    campos.time_updated ?? campos.time_created,
+    campos.time_idle ?? null,
+    campos.time_busy ?? null,
+    campos.idle_outcome ?? null,
+    campos.tokens_input ?? 0,
+    campos.tokens_output ?? 0,
+    campos.tokens_reasoning ?? 0,
+    campos.tokens_cache_read ?? 0,
+    campos.tokens_cache_write ?? 0,
+  )
+}
+
+let contador = 0
+
+function mensaje(db, sessionId, t, type, data) {
+  db.prepare('INSERT INTO session_message (id, session_id, type, time_created, data) VALUES (?, ?, ?, ?, ?)').run(
+    `m${++contador}`,
+    sessionId,
+    type,
+    t,
+    JSON.stringify(data),
+  )
+}
+
+function respuesta(db, sessionId, t, modelo, variante, tokens) {
+  const model = variante === undefined
+    ? { id: modelo, providerID: 'opencode-go' }
+    : { id: modelo, providerID: 'opencode-go', variant: variante }
+  const data = { model }
+  if (tokens !== undefined) {
+    const [input, output, reasoning, read, write] = tokens
+    data.tokens = { input, output, reasoning, cache: { read, write } }
+  }
+  mensaje(db, sessionId, t, 'assistant', data)
+}
+
+function correr({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO }) {
+  const [, ...args] = comando(ruta, archivo, claude, horas)
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8' })
+
+  return { estado: r.status, stdout: r.stdout, datos: r.status === 0 ? JSON.parse(r.stdout) : null }
+}
+
+function vinculos(dir, lineas) {
+  const ruta = path.join(dir, 'opencode-sesiones.jsonl')
+  fs.writeFileSync(ruta, lineas.join('\n'))
+
+  return ruta
+}
+
+function ordenar(filas) {
+  return filas.slice().sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
+}
+
+function armarArbol(nombre) {
+  const dir = carpeta(nombre)
+  const { db, ruta } = crearBase(dir)
+  const inicio = H0 - 5 * HORA
+  sesion(db, { id: 'r', time_created: inicio })
+  sesion(db, { id: 'c', parent_id: 'r', time_created: inicio + 1 })
+  sesion(db, { id: 'g', parent_id: 'c', time_created: inicio + 2 })
+  sesion(db, { id: 'x', time_created: inicio - HORA })
+  sesion(db, { id: 'z', parent_id: 'x', time_created: inicio - HORA + 1 })
+  const hora = H0 - HORA
+  respuesta(db, 'r', hora + 1, MODELO, 'low', [1, 1, 1, 1, 1])
+  respuesta(db, 'c', hora + 2, MODELO, 'low', [2, 2, 2, 2, 2])
+  respuesta(db, 'g', hora + 3, MODELO, 'low', [4, 4, 4, 4, 4])
+  respuesta(db, 'x', hora + 4, MODELO, 'low', [8, 8, 8, 8, 8])
+  respuesta(db, 'z', hora + 5, MODELO, 'low', [16, 16, 16, 16, 16])
+  db.close()
+  const archivo = vinculos(dir, [
+    JSON.stringify({ t: 1, claude: 'c1', opencode: 'r' }),
+    JSON.stringify({ t: 2, claude: 'otra', opencode: 'x' }),
+  ])
+
+  return { ruta, vinculos: archivo, claude: 'c1' }
+}
+
+test('registro: varias horas, modelos y esfuerzos, sumados en SQL', () => {
+  const dir = carpeta('registro')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's1', time_created: H0 - 3 * HORA })
+  const hora = H0 - 2 * HORA
+  respuesta(db, 's1', hora + 600000, MODELO, 'low', [10, 20, 5, 30, 40])
+  respuesta(db, 's1', hora + 900000, MODELO, 'low', [1, 2, 3, 4, 5])
+  respuesta(db, 's1', hora + 1000, MODELO, 'high', [100, 200, 0, 300, 400])
+  respuesta(db, 's1', H0 - HORA + 5, 'glm-5.3-flash', undefined, [7, 8, 9, 10, 11])
+  db.close()
+  const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const esperado = ordenar([
+    [hora, MODELO, 'low', 11, 30, 34, 45],
+    [hora, MODELO, 'high', 100, 200, 300, 400],
+    [H0 - HORA, 'glm-5.3-flash', null, 7, 17, 10, 11],
+  ])
+  assert.deepEqual(ordenar(r.datos.registro), esperado)
+  assert.deepEqual(r.datos.sesion, [])
+  assert.deepEqual(r.datos.agentes, [])
+})
+
+test('registro: una respuesta sin tokens, un mensaje de otro tipo y lo más viejo de 8 días no suman', () => {
+  const dir = carpeta('filtros')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's1', time_created: H0 - 3 * HORA })
+  const hora = H0 - HORA
+  respuesta(db, 's1', hora + 1, MODELO, 'low', [1, 2, 3, 4, 5])
+  respuesta(db, 's1', hora + 2, MODELO, 'high', undefined)
+  mensaje(db, 's1', hora + 3, 'user', { time: {} })
+  respuesta(db, 's1', AHORA - (HORAS_REGISTRO + 5) * HORA, MODELO, 'high', [100, 100, 100, 100, 100])
+  db.close()
+  const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(r.datos.registro, [[hora, MODELO, 'low', 1, 5, 4, 5]])
+})
+
+test('modelo sin variant y con default quedan como filas aparte', () => {
+  const dir = carpeta('variantes')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's1', time_created: H0 - 3 * HORA })
+  const hora = H0 - HORA
+  respuesta(db, 's1', hora + 1, MODELO, undefined, [1, 1, 1, 1, 1])
+  respuesta(db, 's1', hora + 2, MODELO, 'default', [2, 2, 2, 2, 2])
+  db.close()
+  const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const esperado = ordenar([
+    [hora, MODELO, null, 1, 2, 1, 1],
+    [hora, MODELO, 'default', 2, 4, 2, 2],
+  ])
+  assert.deepEqual(ordenar(r.datos.registro), esperado)
+})
+
+test('sesión hija y nieta: sesion y agentes salen del árbol vinculado; registro cuenta todo', () => {
+  const caso = armarArbol('arbol')
+  const r = correr(caso)
+  assert.equal(r.estado, 0)
+  const hora = H0 - HORA
+  assert.deepEqual(r.datos.sesion, [[hora, MODELO, 'low', 7, 14, 7, 7]])
+  assert.deepEqual(r.datos.agentes.map(a => a.id), ['r', 'c', 'g'])
+  assert.deepEqual(r.datos.registro, [[hora, MODELO, 'low', 31, 62, 31, 31]])
+})
+
+test('estados: listo, corriendo, fallo e interrumpida', () => {
+  const dir = carpeta('estados')
+  const { db, ruta } = crearBase(dir)
+  const base = AHORA - 6 * HORA
+  sesion(db, {
+    id: 'a',
+    time_created: base,
+    time_updated: base + 1000,
+    time_idle: base + 2000,
+    idle_outcome: 'succeeded',
+    tokens_input: 100,
+    tokens_output: 20,
+    tokens_reasoning: 5,
+    tokens_cache_read: 1000,
+    tokens_cache_write: 50,
+  })
+  sesion(db, {
+    id: 'b',
+    time_created: base + 1000,
+    time_updated: AHORA - 60000,
+    time_idle: null,
+    idle_outcome: null,
+  })
+  sesion(db, {
+    id: 'c',
+    time_created: base + 2000,
+    time_updated: base + 2000,
+    time_idle: base + 3000,
+    idle_outcome: 'failed',
+  })
+  sesion(db, {
+    id: 'd',
+    time_created: base + 3000,
+    time_updated: base + 4000,
+    time_idle: null,
+    idle_outcome: 'interrupted',
+  })
+  const viejo = AHORA - 2 * HORA
+  sesion(db, {
+    id: 'e',
+    time_created: base + 4000,
+    time_updated: viejo,
+    time_idle: null,
+    idle_outcome: null,
+  })
+  db.close()
+  const archivo = vinculos(dir, ['a', 'b', 'c', 'd', 'e'].map((id, i) => JSON.stringify({ t: i + 1, claude: 'c1', opencode: id })))
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const porId = Object.fromEntries(r.datos.agentes.map(a => [a.id, a]))
+  assert.equal(porId.a.estado, 'listo')
+  assert.equal(porId.a.fin, base + 2000)
+  assert.equal(porId.a.salida, 25)
+  assert.equal(porId.a.total, 1175)
+  assert.equal(porId.b.estado, 'corriendo')
+  assert.equal(porId.b.fin, null)
+  assert.equal(porId.c.estado, 'fallo')
+  assert.equal(porId.c.fin, base + 3000)
+  assert.equal(porId.d.estado, 'fallo')
+  assert.equal(porId.d.fin, base + 4000)
+  assert.equal(porId.e.estado, 'fallo')
+  assert.equal(porId.e.fin, viejo)
+})
+
+test('agente sin título ni modelo: los toma de su última respuesta', () => {
+  const dir = carpeta('titulos')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's', title: null, model: null, time_created: H0 - 4 * HORA })
+  sesion(db, { id: 't', title: null, model: null, time_created: H0 - 3 * HORA })
+  sesion(db, {
+    id: 'u',
+    title: 'Título',
+    model: JSON.stringify({ id: MODELO, variant: 'max' }),
+    time_created: H0 - 2 * HORA,
+  })
+  respuesta(db, 's', H0 - 2 * HORA, 'm-viejo', 'low', [1, 1, 1, 1, 1])
+  respuesta(db, 's', H0 - HORA, 'm-nuevo', 'high', [1, 1, 1, 1, 1])
+  db.close()
+  const archivo = vinculos(dir, ['s', 't', 'u'].map((id, i) => JSON.stringify({ t: i + 1, claude: 'c1', opencode: id })))
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const porId = Object.fromEntries(r.datos.agentes.map(a => [a.id, a]))
+  assert.equal(porId.s.titulo, '')
+  assert.equal(porId.s.modelo, 'm-nuevo')
+  assert.equal(porId.s.variante, 'high')
+  assert.equal(porId.t.titulo, '')
+  assert.equal(porId.t.modelo, '')
+  assert.equal(porId.t.variante, null)
+  assert.equal(porId.u.titulo, 'Título')
+  assert.equal(porId.u.modelo, MODELO)
+  assert.equal(porId.u.variante, 'max')
+})
+
+test('líneas rotas, repetidas o ajenas del archivo de vínculos', () => {
+  const dir = carpeta('vinculos')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 'r', time_created: H0 - 4 * HORA })
+  sesion(db, { id: 'x', time_created: H0 - 3 * HORA })
+  db.close()
+  const archivo = vinculos(dir, [
+    'no es json',
+    '{"t":1,"claude":"c1","opencode":"r"}',
+    'null',
+    '[1]',
+    '',
+    '{"t":2,"claude":"c1","opencode":"r"}',
+    '{"claude":"otra","opencode":"x"}',
+    '{"claude":"c1","opencode":5}',
+  ])
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(r.datos.agentes.map(a => a.id), ['r'])
+})
+
+test('sin archivo de vínculos o sin id de Claude: sesion {} y agentes []', () => {
+  const dir = carpeta('sin-vinculos')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's', time_created: H0 - 4 * HORA })
+  respuesta(db, 's', H0 - HORA, MODELO, 'low', [1, 2, 3, 4, 5])
+  db.close()
+  const esperado = [[H0 - HORA, MODELO, 'low', 1, 5, 4, 5]]
+  const sinArchivo = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
+  assert.equal(sinArchivo.estado, 0)
+  assert.deepEqual(sinArchivo.datos.sesion, [])
+  assert.deepEqual(sinArchivo.datos.agentes, [])
+  assert.deepEqual(sinArchivo.datos.registro, esperado)
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 's' })])
+  const sinClaude = correr({ ruta, vinculos: archivo, claude: '' })
+  assert.equal(sinClaude.estado, 0)
+  assert.deepEqual(sinClaude.datos.sesion, [])
+  assert.deepEqual(sinClaude.datos.agentes, [])
+  assert.deepEqual(sinClaude.datos.registro, esperado)
+})
+
+test('base ausente o sin tablas: sale con error y sin salida', () => {
+  const dir = carpeta('errores')
+  const ausente = correr({ ruta: path.join(dir, 'ausente.db'), vinculos: path.join(dir, 'nada.jsonl'), claude: 'c1' })
+  assert.notEqual(ausente.estado, 0)
+  assert.equal(ausente.stdout, '')
+
+  const vaciaRuta = path.join(dir, 'vacia.db')
+  const vacia = new DatabaseSync(vaciaRuta)
+  vacia.close()
+  const rVacia = correr({ ruta: vaciaRuta, vinculos: path.join(dir, 'nada.jsonl'), claude: 'c1' })
+  assert.notEqual(rVacia.estado, 0)
+  assert.equal(rVacia.stdout, '')
+
+  const parcialRuta = path.join(dir, 'parcial.db')
+  const parcial = new DatabaseSync(parcialRuta)
+  parcial.exec(`CREATE TABLE session_message (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
+    time_created INTEGER NOT NULL,
+    time_updated INTEGER NOT NULL DEFAULT 0,
+    data TEXT NOT NULL
+  )`)
+  parcial.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 'r' })])
+  const rParcial = correr({ ruta: parcialRuta, vinculos: archivo, claude: 'c1' })
+  assert.notEqual(rParcial.estado, 0)
+  assert.equal(rParcial.stdout, '')
+})
+
+test('no escribe en la base ni crea archivos', () => {
+  const dir = carpeta('solo-lectura')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's', time_created: H0 - 4 * HORA })
+  respuesta(db, 's', H0 - HORA, MODELO, 'low', [1, 2, 3, 4, 5])
+  db.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 's' })])
+  const antes = fs.readFileSync(ruta)
+  const nombres = fs.readdirSync(dir).slice().sort()
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.equal(fs.readFileSync(ruta).equals(antes), true)
+  assert.deepEqual(fs.readdirSync(dir).slice().sort(), nombres)
+})
+
+test('los valores van como argumentos, no pegados al código', () => {
+  const dir = carpeta('argumentos')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 'r', time_created: H0 - 4 * HORA })
+  db.close()
+  const claude = `c'1"; DROP TABLE session_v2; --`
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude, opencode: 'r' })])
+  const r = correr({ ruta, vinculos: archivo, claude })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(r.datos.agentes.map(a => a.id), ['r'])
+  const lectura = new DatabaseSync(ruta, { readOnly: true })
+  const fila = lectura.prepare('SELECT count(*) AS n FROM session_v2').get()
+  lectura.close()
+  assert.equal(fila.n, 1)
+})
+
+test('leerDatos convierte la salida real', () => {
+  const caso = armarArbol('salida-real')
+  const r = correr(caso)
+  assert.equal(r.estado, 0)
+  const datos = leerDatos(r.stdout)
+  assert.notEqual(datos, null)
+  assert.deepEqual(datos.agentes.map(a => a.modelo), ['DeepSeek 4.1', 'DeepSeek 4.1', 'DeepSeek 4.1'])
+  assert.deepEqual(datos.sesion, { [String(H0 - HORA)]: { 'DeepSeek 4.1|low': [7, 14, 7, 7] } })
+})
+
+test('reanudada: un turno nuevo empezado la deja corriendo aunque su resultado anterior sea listo o fallo', () => {
+  const dir = carpeta('reanudadas')
+  const { db, ruta } = crearBase(dir)
+  const tiempos = { time_idle: AHORA - 10 * 60000, time_busy: AHORA - 60000, time_updated: AHORA - 5000 }
+  sesion(db, { id: 'p', idle_outcome: 'succeeded', time_created: AHORA - 2 * HORA, ...tiempos })
+  sesion(db, { id: 'q', idle_outcome: 'failed', time_created: AHORA - 2 * HORA, ...tiempos })
+  db.close()
+  const archivo = vinculos(dir, ['p', 'q'].map((id, i) => JSON.stringify({ t: i + 1, claude: 'c1', opencode: id })))
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const porId = Object.fromEntries(r.datos.agentes.map(a => [a.id, a]))
+  assert.equal(porId.p.estado, 'corriendo')
+  assert.equal(porId.p.fin, null)
+  assert.equal(porId.q.estado, 'corriendo')
+  assert.equal(porId.q.fin, null)
+})
+
+test('una reanudada abandonada queda en fallo', () => {
+  const dir = carpeta('abandonada')
+  const { db, ruta } = crearBase(dir)
+  const time_updated = AHORA - 2 * HORA
+  sesion(db, {
+    id: 'r',
+    idle_outcome: 'succeeded',
+    time_idle: AHORA - 3 * HORA,
+    time_busy: AHORA - 2 * HORA,
+    time_updated,
+    time_created: AHORA - 4 * HORA,
+  })
+  db.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 'r' })])
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.equal(r.datos.agentes[0].estado, 'fallo')
+  assert.equal(r.datos.agentes[0].fin, time_updated)
+})
+
+test('un padre que espera a una hija sigue corriendo aunque su último paso pase de 15 min', () => {
+  const dir = carpeta('espera-hija')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, {
+    id: 'pa',
+    parent_id: null,
+    idle_outcome: null,
+    time_busy: AHORA - 20 * 60000,
+    time_updated: AHORA - 16 * 60000,
+    time_created: AHORA - 3 * HORA,
+  })
+  sesion(db, {
+    id: 'hi',
+    parent_id: 'pa',
+    idle_outcome: null,
+    time_updated: AHORA - 5000,
+    time_created: AHORA - 2 * HORA,
+  })
+  db.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 'pa' })])
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const porId = Object.fromEntries(r.datos.agentes.map(a => [a.id, a]))
+  assert.equal(porId.pa.estado, 'corriendo')
+  assert.equal(porId.pa.fin, null)
+  assert.equal(porId.hi.estado, 'corriendo')
+
+  const dirNieta = carpeta('espera-nieta')
+  const nieta = crearBase(dirNieta)
+  sesion(nieta.db, {
+    id: 'pa',
+    parent_id: null,
+    idle_outcome: null,
+    time_busy: AHORA - 20 * 60000,
+    time_updated: AHORA - 16 * 60000,
+    time_created: AHORA - 3 * HORA,
+  })
+  sesion(nieta.db, {
+    id: 'hi',
+    parent_id: 'pa',
+    idle_outcome: null,
+    time_updated: AHORA - 16 * 60000,
+    time_created: AHORA - 2 * HORA,
+  })
+  sesion(nieta.db, {
+    id: 'ni',
+    parent_id: 'hi',
+    idle_outcome: null,
+    time_updated: AHORA - 5000,
+    time_created: AHORA - HORA,
+  })
+  nieta.db.close()
+  const archivoNieta = vinculos(dirNieta, [JSON.stringify({ t: 1, claude: 'c1', opencode: 'pa' })])
+  const rNieta = correr({ ruta: nieta.ruta, vinculos: archivoNieta, claude: 'c1' })
+  assert.equal(rNieta.estado, 0)
+  const porIdNieta = Object.fromEntries(rNieta.datos.agentes.map(a => [a.id, a]))
+  assert.equal(porIdNieta.pa.estado, 'corriendo')
+  assert.equal(porIdNieta.hi.estado, 'corriendo')
+  assert.equal(porIdNieta.pa.fin, null)
+  assert.equal(porIdNieta.hi.fin, null)
+})
+
+test('un padre sin cerrar y sin actividad en el árbol queda en fallo', () => {
+  const dir = carpeta('sin-actividad')
+  const { db, ruta } = crearBase(dir)
+  const dosHoras = AHORA - 2 * HORA
+  sesion(db, { id: 'pb', idle_outcome: null, time_updated: dosHoras, time_created: AHORA - 4 * HORA })
+  sesion(db, {
+    id: 'hb',
+    parent_id: 'pb',
+    idle_outcome: 'succeeded',
+    time_idle: dosHoras,
+    time_updated: dosHoras,
+    time_created: AHORA - 3 * HORA,
+  })
+  db.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 'pb' })])
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const porId = Object.fromEntries(r.datos.agentes.map(a => [a.id, a]))
+  assert.equal(porId.pb.estado, 'fallo')
+  assert.equal(porId.pb.fin, dosHoras)
+  assert.equal(porId.hb.estado, 'listo')
+})
+
+test('una terminada no se vuelve corriendo porque otra sesión del árbol escribe', () => {
+  const dir = carpeta('terminada')
+  const { db, ruta } = crearBase(dir)
+  const haceUnaHora = AHORA - HORA
+  sesion(db, {
+    id: 'pc',
+    idle_outcome: 'succeeded',
+    time_busy: haceUnaHora,
+    time_idle: haceUnaHora,
+    time_updated: haceUnaHora,
+    time_created: AHORA - 3 * HORA,
+  })
+  sesion(db, {
+    id: 'hc',
+    parent_id: 'pc',
+    idle_outcome: null,
+    time_updated: AHORA - 1000,
+    time_created: AHORA - 2 * HORA,
+  })
+  db.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 'pc' })])
+  const r = correr({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  const porId = Object.fromEntries(r.datos.agentes.map(a => [a.id, a]))
+  assert.equal(porId.pc.estado, 'listo')
+  assert.equal(porId.hc.estado, 'corriendo')
+})
