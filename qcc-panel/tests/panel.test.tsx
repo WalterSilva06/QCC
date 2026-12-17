@@ -935,25 +935,6 @@ describe('semana', () => {
     expect(unirOrigenes({ ...s, filas: [], total: 0, salida: 0 }).filas).toEqual([])
   })
 
-  test('resumir: una clave guardada flujo|… cuenta como principal de su modelo·esfuerzo, sin campo aparte', async () => {
-    const h = inicioDeHora(AHORA)
-    const r: Registro = {
-      [String(h)]: {
-        'claude-opus-5-5|high': [10, 0, 0, 0],
-        'flujo|claude-opus-5-5|high': [6, 1, 0, 0],
-        'flujo|claude-haiku-5-5|': [2, 0, 0, 0],
-        'claude-opus-5-5|high|sub': [5, 0, 0, 0],
-      },
-    }
-    const s = resumir([r], h - 1)
-
-    expect(s.filas).toEqual([
-      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 17, salida: 1 },
-      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'subagente', total: 5, salida: 0 },
-      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 2, salida: 0 },
-    ])
-  })
-
   test('la semana es la ventana del límite semanal; sin él, 7 días atrás', async () => {
     const reinicio = Date.parse('2026-10-11T12:00:00Z')
     expect(inicioSemana(MEDIDA.rateLimits, AHORA)).toBe(reinicio - 7 * 86_400_000)

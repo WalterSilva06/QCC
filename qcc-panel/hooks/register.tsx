@@ -203,8 +203,9 @@ async function podarStore($: EngineInterface) {
 }
 
 /**
- * `summary` estima en local: 0 tokens y 0 peticiones. `full` cuenta con la API de conteo,
- * una petición por herramienta y archivo de memoria (como `/context`): solo a pedido.
+ * `summary` responde con el uso de la última respuesta y estimaciones locales, sin
+ * llamadas de conteo. `full` cuenta cada categoría con la API de conteo de tokens,
+ * solo a pedido.
  */
 async function medirDesglose($: EngineInterface, detalle: 'summary' | 'full') {
   try {

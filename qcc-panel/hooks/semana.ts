@@ -8,7 +8,7 @@ const SEMANA = 7 * DIA
 
 /**
  * Lo que se guarda por sesión: hora (ms, inicio de la hora) → clave → cuatro cuentas. La clave es
- * `modelo|esfuerzo` o `modelo|esfuerzo|sub` (subagente); una `flujo|modelo|esfuerzo` guardada cuenta como `modelo|esfuerzo`.
+ * `modelo|esfuerzo` para el hilo principal o `modelo|esfuerzo|sub` para un subagente.
  */
 export type Registro = Record<string, Record<string, Cuentas>>
 
@@ -173,11 +173,9 @@ export function resumir(registros: readonly Registro[], desde: number, ahora?: n
       const dia = inicioDeDia(h)
 
       for (const [k, c] of Object.entries(porClave)) {
-        // `modelo|esfuerzo` (principal, también los datos viejos) o `modelo|esfuerzo|sub`; una `flujo|modelo|esfuerzo` guardada es principal.
+        // `modelo|esfuerzo` (principal) o `modelo|esfuerzo|sub` (subagente).
         const partes = k.split('|')
-        const deFlujo = partes.length >= 3 && partes[0] === 'flujo'
-        if (deFlujo) partes.shift()
-        const subagente = !deFlujo && partes.length >= 3 && partes[partes.length - 1] === 'sub'
+        const subagente = partes.length >= 3 && partes[partes.length - 1] === 'sub'
         if (subagente) partes.pop()
         const nivel = partes.length > 1 ? (partes.pop() ?? '') : ''
         const modelo = familia(partes.join('|'))
