@@ -46,43 +46,59 @@ export type Desglose = {
   exacto: boolean
 }
 
-/** Los tokens de una familia de modelo con un esfuerzo, en la semana. */
-export type FilaSemana = {
-  /** Familia y versión: «Opus 5.5», «Sonnet 3.5», «Fable 5.1»; solo la familia sin versión, o el id tal cual si no se reconoce. */
+/** El periodo abierto en la pestaña Consumo; se guarda en el store con `prefs:periodo`. */
+export type Periodo = 'hoy' | 'semana' | 'mes' | 'anio' | 'todo'
+
+/** La unidad de los tramos de un periodo: hora, día, mes o año local. */
+export type Unidad = 'hora' | 'dia' | 'mes' | 'anio'
+
+/** Los tokens de una familia de modelo con un esfuerzo, en el periodo abierto. */
+export type FilaConsumo = {
+  /** Familia y versión: «Opus 5.5», «Sonnet 3.5», «Fable 5.1»; solo la familia sin versión, o el id tal cual si no se reconoce. `juntarOtros` pone «otros» (con esfuerzo «—») en la fila que une las de menos del 0,5 % del periodo abierto o, si se le pasa `tope`, las que sobran de ese número de filas. */
   modelo: string
   /** `low`, `medium`, `high`, `xhigh`, `max`; `—` para un modelo sin esfuerzo. */
   esfuerzo: string
-  /** Quién respondió: el hilo principal o un subagente. Las filas del registro vienen separadas por origen; al dibujar, «Esta sesión» y «Esta semana» las unen (origen 'principal'). */
+  /** Quién respondió: el hilo principal o un subagente. Las filas del registro vienen separadas por origen; al dibujar, «Esta sesión» y «Consumo» las unen (origen 'principal'). */
   origen: 'principal' | 'subagente'
   /** Entrada + salida + caché leída + caché escrita. */
   total: number
   salida: number
-  /** Tokens de subagente dentro de `total`; solo lo pone `unirOrigenes`, que se aplica al dibujar «Esta sesión» y «Esta semana». */
+  /** Las cuatro cuentas como las informa la API: [entrada sin caché, salida, caché leída, caché escrita]; `total` es su suma. */
+  cuentas: [number, number, number, number]
+  /** Tokens de subagente dentro de `total`; lo ponen `unirOrigenes`, al dibujar «Esta sesión» y «Consumo», y la fila «otros» de `juntarOtros`, con la suma de las filas juntadas que lo traen. */
   sub?: number
 }
 
-/** Los tokens de un día local. */
-export type DiaSemana = {
-  /** Comienzo del día local (ms), a las 00:00 de la zona horaria de la máquina. */
+/** Los tokens de un tramo (hora, día, mes o año según `Consumo.unidad`). */
+export type Tramo = {
+  /** Comienzo del tramo local (ms), en la unidad de `Consumo.unidad`. */
   inicio: number
-  /** Entrada + salida + caché leída + caché escrita de ese día (como `FilaSemana.total`); 0 si no hubo uso. */
+  /** Entrada + salida + caché leída + caché escrita del tramo (como `FilaConsumo.total`); 0 si no hubo uso. */
   total: number
 }
 
-/** Tokens de todas las sesiones (hilo principal y subagentes) desde `desde`. */
-export type Semana = {
-  /** Inicio de la ventana (ms): la del límite semanal, o 7 días atrás sin él. */
+/** Tokens de todas las sesiones (hilo principal y subagentes) del periodo abierto. */
+export type Consumo = {
+  /** Inicio del periodo (ms). */
   desde: number
-  filas: FilaSemana[]
+  filas: FilaConsumo[]
   total: number
   salida: number
-  /** La hora más vieja guardada (ms); si es posterior a `desde`, la semana está incompleta. */
+  /** Suma de las cuentas de todas las filas: [entrada sin caché, salida, caché leída, caché escrita]. */
+  cuentas: [number, number, number, number]
+  /** El dato más viejo guardado (ms); si es posterior a `desde`, el periodo está incompleto. */
   registroDesde: number | null
+  /** Unidad de `tramos`. */
+  unidad: Unidad
   /**
-   * Total por día local, de más viejo a más nuevo, sin huecos (los días sin uso valen 0) y
-   * con tope de 7 días (los más recientes). Vacía si no hay uso.
+   * Total por tramo de `unidad`, de más viejo a más nuevo, sin huecos (los tramos sin uso valen 0).
+   * Vacía si no hay uso.
    */
-  dias: DiaSemana[]
+  tramos: Tramo[]
+  /** El periodo con el que se calculó; solo lo pone el panel al releer. */
+  periodo?: Periodo
+  /** Total del periodo anterior comparable; `null` si ese periodo no está completo en el registro. */
+  anterior?: number | null
 }
 
 /** La actividad de una fila de «Esta sesión»: peticiones al modelo en curso y si espera una herramienta. */
@@ -95,11 +111,11 @@ export type ActividadFila = {
   desde: number
 }
 
-/** La actividad por id de fila (`Opus 5.5|high|principal`, igual al de las filas de `Semana`). */
+/** La actividad por id de fila (`Opus 5.5|high|principal`, igual al de las filas de `Consumo`). */
 export type Actividad = Record<string, ActividadFila>
 
-/** Las pestañas del panel: «Inicio», «Semana» y «Agentes». «Carpeta» es un botón, no una pestaña. «Agentes» solo aparece si hay algún agente anotado. */
-export type Pestana = 'inicio' | 'semana' | 'agentes'
+/** Las pestañas del panel: «Inicio», «Consumo» y «Agentes». «Agentes» solo aparece si hay algún agente anotado. */
+export type Pestana = 'inicio' | 'consumo' | 'agentes'
 
 /** Un subagente visto en la sesión, tal como lo muestra la pestaña «Agentes». */
 export type AgenteVisto = {
@@ -155,7 +171,7 @@ export type Cache = {
 /** Cuentas de una hora y un modelo: [entrada sin caché, salida con razonamiento, caché leída, caché escrita]. */
 export type CuentasOpencode = [number, number, number, number]
 
-/** Hora (ms, inicio de la hora, como texto) → «modelo|esfuerzo» → cuentas; mismo formato que `Registro` de qcc-panel/hooks/semana.ts. */
+/** Hora (ms, inicio de la hora, como texto) → «modelo|esfuerzo» → cuentas; mismo formato que `Registro` de qcc-panel/hooks/consumo.ts. */
 export type RegistroOpencode = Record<string, Record<string, CuentasOpencode>>
 
 /** Una sesión de opencode, tal como la muestra el panel. */
@@ -184,6 +200,11 @@ export type AgenteOpencode = {
 export type DatosOpencode = {
   /** Todo lo que corrió en opencode en los últimos 8 días, por hora. */
   registro: RegistroOpencode
+  /**
+   * Todo el historial de opencode por día local (clave: inicio del día en ms, como texto) y
+   * «modelo|variante» → cuentas; falta si la extensión instalada es vieja.
+   */
+  porDia?: RegistroOpencode
   /** Solo lo vinculado a la sesión de Claude abierta (y sus hijas). */
   sesion: RegistroOpencode
   /** Las sesiones de opencode de esa sesión de Claude, la más vieja primero. */
@@ -205,10 +226,13 @@ declare module 'claude-code' {
       fase?: number
       desglose: Desglose | null
       precisando: boolean
-      semana: Semana | null
-      /** Lo mismo que `semana`, solo con lo anotado por la sesión actual (desde su inicio). */
-      sesion: Semana | null
-      /** La pestaña abierta; se recuerda en el store con la clave `prefs:pestana`. Si falta, `'inicio'`. */
+      /** El consumo del periodo abierto, releído al cambiar de periodo y con cada respuesta. */
+      consumo: Consumo | null
+      /** Lo mismo que `consumo`, solo con lo anotado por la sesión actual (desde su inicio). */
+      sesion: Consumo | null
+      /** El periodo abierto en la pestaña Consumo; se recuerda en el store con `prefs:periodo`. Si falta, `'semana'`. */
+      periodo?: Periodo
+      /** La pestaña abierta; se recuerda en el store con la clave `prefs:pestana`. Un valor guardado `'semana'` se lee como `'consumo'`. Si falta, `'inicio'`. */
       pestana?: Pestana
       /** Qué filas de «Esta sesión» tienen una petición en curso o esperan a otra; solo de esta terminal. */
       actividad: Actividad

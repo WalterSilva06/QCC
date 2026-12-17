@@ -30,7 +30,7 @@
   <!-- Cabecera y pestañas -->
   <text x="24" y="64"><tspan class="claude b">◆ QCC</tspan><tspan class="dim"> · panel</tspan></text>
   <text x="476" y="64" class="ok fin">● trabajando</text>
-  <text x="24" y="92"><tspan class="claude b">[ Inicio ]</tspan><tspan class="dim">[ Semana ][ Agentes ]</tspan></text>
+  <text x="24" y="92"><tspan class="claude b">[ Inicio ]</tspan><tspan class="dim">[ Consumo ][ Agentes ]</tspan></text>
 
   <!-- LÍMITES -->
   <rect x="16" y="106" width="468" height="108" rx="10" fill="none" stroke="#e0a43a" stroke-width="1.5"/>
@@ -131,6 +131,4 @@
 
   <text x="32" y="874" class="dim">3,4M · sal 50k · total incluye caché</text>
   <text x="32" y="902"><tspan class="claude">■</tspan><tspan class="dim"> directo  </tspan><tspan class="purple">■</tspan><tspan class="dim"> subagentes</tspan></text>
-
-  <text x="24" y="950">[ Carpeta ]</text>
 </svg>

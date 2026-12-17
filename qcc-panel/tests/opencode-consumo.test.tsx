@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { conOpencode, familia, inicioDeHora, leerDatosOpencode, nombreEsfuerzo, resumir } from '../hooks/semana'
-import type { RegistroOpencode, Semana } from '../types'
+import { conOpencode, familia, inicioDeHora, juntarOtros, leerDatosOpencode, nombreEsfuerzo, resumir } from '../hooks/consumo'
+import type { Consumo, FilaConsumo, RegistroOpencode } from '../types'
 
 const AHORA = Date.parse('2026-10-09T15:00:00Z')
 const HORA = 3_600_000
@@ -64,14 +64,16 @@ describe('leerDatosOpencode', () => {
 })
 
 describe('conOpencode', () => {
-  test('sin registro o sin horas en la ventana devuelve la misma semana de base', () => {
-    const base: Semana = {
+  test('sin registro o sin horas en la ventana devuelve el mismo consumo de base', () => {
+    const base: Consumo = {
       desde: 0,
-      filas: [{ modelo: 'Opus 5.5', esfuerzo: 'medium', origen: 'principal', total: 119, salida: 1 }],
+      filas: [{ modelo: 'Opus 5.5', esfuerzo: 'medium', origen: 'principal', total: 119, salida: 1, cuentas: [118, 1, 0, 0] }],
       total: 119,
       salida: 1,
+      cuentas: [118, 1, 0, 0],
       registroDesde: 100,
-      dias: [{ inicio: 0, total: 119 }],
+      unidad: 'dia',
+      tramos: [{ inicio: 0, total: 119 }],
     }
 
     const sinRegistro = conOpencode(base, undefined, 'directo', 0, AHORA)
@@ -149,9 +151,12 @@ describe('conOpencode', () => {
 
     expect(r.claude).toBe(0)
     expect(r.opencode).toBe(35)
-    expect(r.semana?.filas).toEqual([{ modelo: 'DeepSeek 4.1', esfuerzo: 'medium', origen: 'principal', total: 35, salida: 5 }])
+    expect(r.semana?.filas).toEqual([
+      { modelo: 'DeepSeek 4.1', esfuerzo: 'medium', origen: 'principal', total: 35, salida: 5, cuentas: [30, 5, 0, 0] },
+    ])
     expect(r.semana?.total).toBe(35)
-    expect(r.semana?.dias.at(-1)).toEqual({ inicio: inicioDeDia(AHORA), total: 35 })
+    expect(r.semana?.unidad).toBe('dia')
+    expect(r.semana?.tramos.at(-1)).toEqual({ inicio: inicioDeDia(AHORA), total: 35 })
   })
 
   test('por día suma los dos y la lista llega hasta el día de la consulta', () => {
@@ -161,14 +166,14 @@ describe('conOpencode', () => {
     const registro: RegistroOpencode = { [String(ayer)]: { 'DeepSeek 4.1|medium': [220, 0, 0, 0] } }
     const r = conOpencode(base, registro, 'directo', ayer - DIA, AHORA)
 
-    expect(r.semana?.dias).toEqual([
+    expect(r.semana?.tramos).toEqual([
       { inicio: inicioDeDia(ayer), total: 220 },
       { inicio: inicioDeDia(AHORA), total: 119 },
     ])
     expect(r.semana?.total).toBe(339)
   })
 
-  test('los días se recortan a los 7 más recientes', () => {
+  test('un registro de opencode de más de 7 días da más de 7 tramos', () => {
     const h = inicioDeHora(AHORA)
     let registro: RegistroOpencode = {}
     for (let i = 0; i < 8; i++) {
@@ -176,8 +181,8 @@ describe('conOpencode', () => {
     }
     const r = conOpencode(null, registro, 'directo', h - 10 * DIA, AHORA)
 
-    expect(r.semana?.dias).toHaveLength(7)
-    expect(r.semana?.dias.at(-1)?.inicio).toBe(inicioDeDia(AHORA))
+    expect(r.semana?.tramos.length).toBeGreaterThan(7)
+    expect(r.semana?.tramos.at(-1)?.inicio).toBe(inicioDeDia(AHORA))
   })
 
   test('registroDesde toma el menor de los dos registros', () => {
@@ -206,5 +211,77 @@ describe('familia y esfuerzo con nombres de opencode', () => {
   test('el esfuerzo vacío se muestra «—»', () => {
     expect(nombreEsfuerzo('')).toBe('—')
     expect(nombreEsfuerzo('medium')).toBe('medium')
+  })
+})
+
+describe('juntarOtros', () => {
+  function fila(modelo: string, total: number, sub?: number): FilaConsumo {
+    const f: FilaConsumo = { modelo, esfuerzo: 'high', origen: 'principal', total, salida: 0, cuentas: [total, 0, 0, 0] }
+    if (sub !== undefined) f.sub = sub
+
+    return f
+  }
+
+  function consumo(total: number, filas: FilaConsumo[]): Consumo {
+    return { desde: 0, filas, total, salida: 0, cuentas: [total, 0, 0, 0], registroDesde: null, unidad: 'dia', tramos: [] }
+  }
+
+  test('junta al final las filas bajo el 0,5 % y deja las demás en su orden', () => {
+    const s = consumo(1000, [fila('A', 600), fila('B', 300), fila('C', 95), fila('D', 3), fila('E', 2)])
+    const r = juntarOtros(s)
+
+    expect(r?.filas).toEqual([
+      fila('A', 600),
+      fila('B', 300),
+      fila('C', 95),
+      { modelo: 'otros', esfuerzo: '—', origen: 'principal', total: 5, salida: 0, cuentas: [5, 0, 0, 0] },
+    ])
+    expect(r?.total).toBe(1000)
+  })
+
+  test('una sola fila chica no se junta', () => {
+    const s = consumo(1000, [fila('A', 600), fila('B', 397), fila('C', 3)])
+
+    expect(juntarOtros(s)).toEqual(s)
+  })
+
+  test('la fila con exactamente 0,5 % se queda y las de abajo se juntan', () => {
+    const s = consumo(1000, [fila('A', 990), fila('B', 5), fila('C', 3), fila('D', 2)])
+    const r = juntarOtros(s)
+
+    expect(r?.filas.map(f => [f.modelo, f.total])).toEqual([
+      ['A', 990],
+      ['B', 5],
+      ['otros', 5],
+    ])
+  })
+
+  test('sub suma solo si alguna de las juntadas lo trae', () => {
+    const conSub = consumo(1000, [fila('A', 990), fila('B', 4, 2), fila('C', 3, 1), fila('D', 3)])
+    const r = juntarOtros(conSub)
+
+    expect(r?.filas.at(-1)).toEqual({ modelo: 'otros', esfuerzo: '—', origen: 'principal', total: 10, salida: 0, cuentas: [10, 0, 0, 0], sub: 3 })
+
+    const sinSub = consumo(1000, [fila('A', 992), fila('B', 4), fila('C', 4)])
+    const r2 = juntarOtros(sinSub)
+
+    expect(r2?.filas.at(-1)).toEqual({ modelo: 'otros', esfuerzo: '—', origen: 'principal', total: 8, salida: 0, cuentas: [8, 0, 0, 0] })
+    expect('sub' in (r2?.filas.at(-1) ?? {})).toBe(false)
+  })
+
+  test('null devuelve null y total 0 devuelve el mismo consumo', () => {
+    expect(juntarOtros(null)).toBeNull()
+    const s = consumo(0, [fila('D', 3), fila('E', 2)])
+
+    expect(juntarOtros(s)).toEqual(s)
+  })
+
+  test('no muta el consumo de entrada', () => {
+    const s = consumo(1000, [fila('A', 995), fila('D', 3), fila('E', 2)])
+    const copia = structuredClone(s)
+    const r = juntarOtros(s)
+
+    expect(s).toEqual(copia)
+    expect(r?.filas).not.toBe(s.filas)
   })
 })

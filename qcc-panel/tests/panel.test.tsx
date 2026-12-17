@@ -27,7 +27,9 @@ import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, d
 import {
   ESPERA_MAX_MS,
   anotar,
+  archivar,
   clave,
+  comoArchivo,
   comoRegistro,
   estadoActividad,
   estadoDeFila,
@@ -40,13 +42,12 @@ import {
   inicioSemana,
   iniciarPeticion,
   limpiarPendientes,
-  podar,
   resumir,
   terminarPeticion,
   unirOrigenes,
-} from '../hooks/semana'
-import type { Cuentas, Registro } from '../hooks/semana'
-import type { Actividad, AgenteOpencode, AgenteVisto, ArchivoTocado, Cache, DatosOpencode, Desglose, FilaSemana, Parte, RegistroOpencode, Semana } from '../types'
+} from '../hooks/consumo'
+import type { Cuentas, Registro } from '../hooks/consumo'
+import type { Actividad, AgenteOpencode, AgenteVisto, ArchivoTocado, Cache, Consumo, DatosOpencode, Desglose, FilaConsumo, Parte, RegistroOpencode } from '../types'
 
 const AHORA = Date.parse('2026-10-09T15:00:00Z')
 
@@ -330,13 +331,15 @@ describe('formato', () => {
     }
   })
 
-  test('pestanaValida: inicio, semana y agentes; agentes oculta da inicio y cualquier otro valor, también flujo o historial, da inicio', async () => {
-    for (const p of ['inicio', 'semana', 'agentes'] as const) expect(pestanaValida(p)).toBe(p)
+  test('pestanaValida: inicio, consumo y agentes; semana vale consumo; agentes oculta da inicio y cualquier otro valor da inicio', async () => {
+    for (const p of ['inicio', 'consumo', 'agentes'] as const) expect(pestanaValida(p)).toBe(p)
     for (const x of ['flujo', 'historial', 'otra', '', 7, true, null, undefined, {}, ['flujo']]) expect(pestanaValida(x)).toBe('inicio')
     expect(pestanaValida('agentes', { agentes: false })).toBe('inicio')
     expect(pestanaValida('agentes', { agentes: true })).toBe('agentes')
     expect(pestanaValida('agentes', {})).toBe('agentes')
-    expect(pestanaValida('semana', { agentes: false })).toBe('semana')
+    expect(pestanaValida('consumo', { agentes: false })).toBe('consumo')
+    expect(pestanaValida('semana')).toBe('consumo')
+    expect(pestanaValida('semana', { agentes: false })).toBe('consumo')
   })
 
   test('totalConSalida: total y salida juntos; sin salida, solo el total', async () => {
@@ -655,7 +658,7 @@ type Corrida = { argv: string[]; cwd: string | undefined }
 /**
  * `session.root`, `process.run` y `ui.toast` bajo el plugin: anotan lo que reciben.
  * `salidas` da la salida por programa (el que no está sale con 0); `estado.root` y
- * `estado.negar` se pueden cambiar entre pulsaciones.
+ * `estado.negar` se pueden cambiar entre llamadas.
  */
 function motorCarpeta(on: On, root: string, salidas: Record<string, { exitCode: number; stdout?: string }> = {}) {
   const corridas: Corrida[] = []
@@ -663,7 +666,7 @@ function motorCarpeta(on: On, root: string, salidas: Record<string, { exitCode: 
   const estado = { root, negar: false }
   on('session.root', () => ({ value: estado.root }))
   on('process.run', (_$, e) => {
-    // La carpeta personal que pide el snapshot de límites no es una corrida de «Carpeta»: se niega sin anotarla.
+    // La carpeta personal que pide el snapshot de límites no es una corrida de `abrirCarpeta`: se niega sin anotarla.
     if (e.argv[0] === 'node') return { deny: 'sin node en este motor' }
     corridas.push({ argv: [...e.argv], cwd: e.init?.cwd })
     if (estado.negar) return { deny: `negado: ${e.argv[0]}` }
@@ -711,50 +714,37 @@ describe('carpeta', () => {
     expect(comandoCarpeta('otro')).toEqual(['xdg-open', '.'])
   })
 
-  test('"Abrir carpeta" va al pie, tras la fila ctx, y abre la raíz en el Explorador', async ($, on) => {
-    const pedidos: string[] = []
+  test('/panel carpeta abre la raíz en el Explorador', async ($, on) => {
     const root = 'D:\\GitHub-Personal\\mods-claude'
     mock.clock(on, { now: AHORA })
     motorMide(on)
-    motorUsa(on, pedidos)
+    motorUsa(on)
     const salidas: Record<string, { exitCode: number }> = {}
     const { corridas, avisos } = motorCarpeta(on, root, salidas)
-    await $.session.measure(MEDIDA)
 
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const arbol = await ui.findAll({})
-    const boton = arbol.findIndex(n => n.type === 'Button' && n.key === 'carpeta')
-    const contexto = arbol.findIndex(n => n.type === 'Text' && n.text === 'ctx   ')
-
-    expect(contexto).toBeGreaterThan(-1)
-    expect(boton).toBeGreaterThan(contexto)
     expect(corridas).toEqual([])
-
-    await ui.press({ key: 'carpeta' })
-
+    const abierto = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(abierto.text).toBe(`Carpeta abierta: ${root}`)
     expect(corridas).toEqual([{ argv: WINDOWS, cwd: root }])
     expect(avisos).toEqual([])
-    expect(pedidos).toEqual(['summary'])
 
-    // PowerShell sí informa el fallo: en Windows la salida ≠ 0 ahora avisa.
+    // PowerShell sí informa el fallo: la salida ≠ 0 avisa.
     salidas['powershell.exe'] = { exitCode: 1 }
-    await ui.press({ key: 'carpeta' })
-    expect(avisos).toHaveLength(1)
-    await ui.unmount()
+    const fallo = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(fallo.text).toBe('No se pudo abrir la carpeta (powershell.exe terminó con 1).')
+    expect(avisos).toEqual(['No se pudo abrir la carpeta (powershell.exe terminó con 1).'])
   })
 
-  test('"Abrir carpeta" en macOS y Linux: uname decide el programa', async ($, on) => {
+  test('/panel carpeta en macOS y Linux: uname decide el programa', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
     const root = '/home/x/proyecto'
     const salidas = { uname: { exitCode: 0, stdout: 'Linux\n' } }
     const { corridas, avisos } = motorCarpeta(on, root, salidas)
-    await $.session.measure(MEDIDA)
 
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'carpeta' })
-
+    const linux = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(linux.text).toBe(`Carpeta abierta: ${root}`)
     expect(corridas).toEqual([
       { argv: ['uname', '-s'], cwd: undefined },
       { argv: ['xdg-open', '.'], cwd: root },
@@ -762,17 +752,16 @@ describe('carpeta', () => {
 
     corridas.length = 0
     salidas.uname.stdout = 'Darwin\n'
-    await ui.press({ key: 'carpeta' })
-
+    const mac = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(mac.text).toBe(`Carpeta abierta: ${root}`)
     expect(corridas).toEqual([
       { argv: ['uname', '-s'], cwd: undefined },
       { argv: ['open', '.'], cwd: root },
     ])
     expect(avisos).toEqual([])
-    await ui.unmount()
   })
 
-  test('"Abrir carpeta": ruta no absoluta, salida ≠ 0 o proceso negado avisan y no rompen', async ($, on) => {
+  test('/panel carpeta: ruta no absoluta, salida ≠ 0 o proceso negado avisan y no rompen', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -780,23 +769,22 @@ describe('carpeta', () => {
       uname: { exitCode: 0, stdout: 'Linux\n' },
       'xdg-open': { exitCode: 3 },
     })
-    await $.session.measure(MEDIDA)
 
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-
-    await ui.press({ key: 'carpeta' })
+    const malo = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(malo.text).toBe('No se pudo abrir la carpeta: la ruta de la sesión no es válida.')
     expect(corridas).toEqual([])
-    expect(avisos).toHaveLength(1)
+    expect(avisos).toEqual(['No se pudo abrir la carpeta: la ruta de la sesión no es válida.'])
 
     estado.root = '/home/x/proyecto'
-    await ui.press({ key: 'carpeta' })
+    const fallo = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(fallo.text).toBe('No se pudo abrir la carpeta (xdg-open terminó con 3).')
     expect(corridas.map(c => c.argv)).toEqual([['uname', '-s'], ['xdg-open', '.']])
     expect(avisos).toHaveLength(2)
 
     estado.negar = true
-    await ui.press({ key: 'carpeta' })
+    const negado = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(negado.text).toBe('No se pudo abrir la carpeta.')
     expect(avisos).toHaveLength(3)
-    await ui.unmount()
   })
 })
 
@@ -825,7 +813,7 @@ async function paso($: Engine, modelo: string, effort?: 'low' | 'medium' | 'high
   return s.result
 }
 
-describe('semana', () => {
+describe('consumo', () => {
   test('resumir: por familia y esfuerzo, de mayor a menor, solo dentro de la ventana', async () => {
     const h = inicioDeHora(AHORA)
     let r: Registro = {}
@@ -836,11 +824,12 @@ describe('semana', () => {
     const s = resumir([r, { [String(h)]: { [clave('claude-haiku-5-5', undefined)]: [1, 1, 0, 0] } }], h - 86_400_000)
 
     expect(s.filas).toEqual([
-      { modelo: 'Opus 5.5', esfuerzo: 'medium', origen: 'principal', total: 200_000, salida: 4_000 },
-      { modelo: 'Sonnet 5.5', esfuerzo: 'low', origen: 'principal', total: 100_000, salida: 2_000 },
-      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 2, salida: 1 },
+      { modelo: 'Opus 5.5', esfuerzo: 'medium', origen: 'principal', total: 200_000, salida: 4_000, cuentas: [2_000, 4_000, 180_000, 14_000] },
+      { modelo: 'Sonnet 5.5', esfuerzo: 'low', origen: 'principal', total: 100_000, salida: 2_000, cuentas: [1_000, 2_000, 90_000, 7_000] },
+      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 2, salida: 1, cuentas: [1, 1, 0, 0] },
     ])
     expect(s.total).toBe(300_002)
+    expect(s.cuentas).toEqual([3_001, 6_001, 270_000, 21_000])
   })
 
   test('familia: familia y versión; una fecha de 8 dígitos no es versión menor', async () => {
@@ -876,11 +865,11 @@ describe('semana', () => {
     const s = resumir([r], h - 1)
 
     expect(s.filas).toEqual([
-      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 10, salida: 0 },
-      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'subagente', total: 5, salida: 0 },
-      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 3, salida: 0 },
-      { modelo: 'Sonnet 4', esfuerzo: '—', origen: 'principal', total: 2, salida: 0 },
-      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'subagente', total: 1, salida: 0 },
+      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 10, salida: 0, cuentas: [10, 0, 0, 0] },
+      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'subagente', total: 5, salida: 0, cuentas: [5, 0, 0, 0] },
+      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 3, salida: 0, cuentas: [3, 0, 0, 0] },
+      { modelo: 'Sonnet 4', esfuerzo: '—', origen: 'principal', total: 2, salida: 0, cuentas: [2, 0, 0, 0] },
+      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'subagente', total: 1, salida: 0, cuentas: [1, 0, 0, 0] },
     ])
   })
 
@@ -901,9 +890,9 @@ describe('semana', () => {
     // Sin unir, Sonnet (16) va por delante del Opus principal (12); unido, Opus (18) va primero.
     expect(s.filas[0]?.modelo).toBe('Sonnet 5.5')
     expect(u.filas).toEqual([
-      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 18, salida: 3, sub: 6 },
-      { modelo: 'Sonnet 5.5', esfuerzo: 'low', origen: 'principal', total: 16, salida: 4, sub: 0 },
-      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 4, salida: 0, sub: 1 },
+      { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal', total: 18, salida: 3, sub: 6, cuentas: [15, 3, 0, 0] },
+      { modelo: 'Sonnet 5.5', esfuerzo: 'low', origen: 'principal', total: 16, salida: 4, sub: 0, cuentas: [12, 4, 0, 0] },
+      { modelo: 'Haiku 5.5', esfuerzo: '—', origen: 'principal', total: 4, salida: 0, sub: 1, cuentas: [4, 0, 0, 0] },
     ])
     expect(new Set(u.filas.map(f => `${f.modelo}|${f.esfuerzo}`)).size).toBe(u.filas.length)
     expect(u.filas.every(f => f.origen === 'principal')).toBe(true)
@@ -912,18 +901,20 @@ describe('semana', () => {
     expect({ ...u, filas: [] }).toEqual({ ...s, filas: [] })
   })
 
-  test('unirOrigenes: el orden es por total tras unir y no toca la semana de entrada', async () => {
-    const s: Semana = {
+  test('unirOrigenes: el orden es por total tras unir y no toca el consumo de entrada', async () => {
+    const s: Consumo = {
       desde: 0,
       filas: [
-        { modelo: 'A', esfuerzo: 'high', origen: 'principal', total: 10, salida: 1 },
-        { modelo: 'B', esfuerzo: 'high', origen: 'principal', total: 8, salida: 1 },
-        { modelo: 'B', esfuerzo: 'high', origen: 'subagente', total: 5, salida: 2 },
+        { modelo: 'A', esfuerzo: 'high', origen: 'principal', total: 10, salida: 1, cuentas: [9, 1, 0, 0] },
+        { modelo: 'B', esfuerzo: 'high', origen: 'principal', total: 8, salida: 1, cuentas: [7, 1, 0, 0] },
+        { modelo: 'B', esfuerzo: 'high', origen: 'subagente', total: 5, salida: 2, cuentas: [3, 2, 0, 0] },
       ],
       total: 23,
       salida: 4,
+      cuentas: [19, 4, 0, 0],
       registroDesde: 7,
-      dias: [{ inicio: 1, total: 23 }],
+      unidad: 'dia',
+      tramos: [{ inicio: 1, total: 23 }],
     }
     const u = unirOrigenes(s)
 
@@ -943,16 +934,25 @@ describe('semana', () => {
     expect(inicioSemana([{ kind: 'seven_day', resetsAt: 'x' }], AHORA)).toBe(AHORA - 7 * 86_400_000)
   })
 
-  test('podar y leer del store: descarta lo viejo y lo que no tiene forma', async () => {
+  test('comoRegistro y comoArchivo: descartan lo que no tiene forma', async () => {
     const r = comoRegistro({ '1000': { 'a|low': [1, 2, 3, 4], 'b|': 'x' }, nohora: {} })
     expect(r).toEqual({ '1000': { 'a|low': [1, 2, 3, 4] } })
-    expect(podar(r, 10_000_000)).toBeNull()
+    expect(comoArchivo({ a: { '1000': { 'a|low': [1, 2, 3, 4] } }, b: { '1000': {} }, c: 'x' })).toEqual({
+      a: { '1000': { 'a|low': [1, 2, 3, 4] } },
+    })
   })
 
-  test('podar conserva las horas recientes', () => {
-    const r: Registro = { '0': { 'a|low': [1, 0, 0, 0] }, '3600000': { 'a|low': [2, 0, 0, 0] } }
-    expect(podar(r, 3_600_000)).toEqual({ '3600000': { 'a|low': [2, 0, 0, 0] } })
-    expect(podar(r, 3_599_999)).toEqual(r)
+  test('archivar: las horas viejas pasan a días locales y las recientes quedan', () => {
+    const h = new Date(2026, 9, 5, 12).getTime()
+    const r: Registro = {
+      [String(new Date(2026, 9, 4, 9).getTime())]: { 'a|low': [1, 0, 0, 0] },
+      [String(h)]: { 'a|low': [2, 0, 0, 0] },
+    }
+    const { quedan, dias } = archivar(r, new Date(2026, 9, 5).getTime())
+    expect(dias).toEqual({ [String(diaLocal(2026, 9, 4))]: { 'a|low': [1, 0, 0, 0] } })
+    expect(quedan).toEqual({ [String(h)]: { 'a|low': [2, 0, 0, 0] } })
+    expect(archivar(r, 0)).toEqual({ quedan: r, dias: {} })
+    expect(archivar({ [String(h - 3_600_000)]: { 'a|low': [1, 0, 0, 0] } }, h).quedan).toBeNull()
   })
 
   test('cada respuesta suma en el panel, hilo principal y subagentes', async ($, on) => {
@@ -975,7 +975,7 @@ describe('semana', () => {
     const todos = arbol.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
     const ses = todos.indexOf('SESIÓN  ')
     expect(ses).toBeGreaterThan(-1)
-    expect(textos).not.toContain('Esta semana')
+    expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
     // Las etiquetas de la sesión llevan relleno al largo común: se comparan sin él.
     const deSesion = todos.slice(ses).map(t => t.trimEnd())
     // El sufijo « ■ x0» de la fila unida de medium resta 5 columnas al presupuesto de etiquetas (32 − 14 − 5 = 13): se acorta con «…».
@@ -999,17 +999,17 @@ describe('semana', () => {
     expect(textos).toContain('   100k')
     expect(textos.indexOf('esf   ')).toBe(-1)
 
-    // Pestaña Semana: «Esta semana» sin «Esta sesión».
-    await ui.press({ key: 'pestana-semana' })
-    const textosSemana = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    expect(textosSemana).toContain('Esta semana')
-    expect(textosSemana).not.toContain('SESIÓN  ')
-    // Las etiquetas de la semana también llevan relleno al largo común: se comparan sin él.
-    const deSemanaTrim = textosSemana.map(t => t.trimEnd())
-    expect(deSemanaTrim).toContain('Opus 5.5 medium')
-    expect(deSemanaTrim).toContain('Opus 5.5 high')
-    // La semana ordena por total: medium (200k) antes que high (100k).
-    expect(deSemanaTrim.indexOf('Opus 5.5 medium')).toBeLessThan(deSemanaTrim.indexOf('Opus 5.5 high'))
+    // Pestaña Consumo: cabecera SEMANA sin «SESIÓN».
+    await ui.press({ key: 'pestana-consumo' })
+    const textosConsumo = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(textosConsumo).toContain('SEMANA 300k · sal 6k')
+    expect(textosConsumo).not.toContain('SESIÓN  ')
+    // Las etiquetas también llevan relleno al largo común: se comparan sin él.
+    const deConsumoTrim = textosConsumo.map(t => t.trimEnd())
+    expect(deConsumoTrim).toContain('Opus 5.5 medium')
+    expect(deConsumoTrim).toContain('Opus 5.5 high')
+    // Consumo ordena por total: medium (200k) antes que high (100k).
+    expect(deConsumoTrim.indexOf('Opus 5.5 medium')).toBeLessThan(deConsumoTrim.indexOf('Opus 5.5 high'))
     await ui.unmount()
   })
 
@@ -1068,7 +1068,7 @@ describe('semana', () => {
     await ui.unmount()
   })
 
-  test('turn.step con y sin agentId deja dos claves; la sesión separa filas y la semana las une', async ($, on) => {
+  test('turn.step con y sin agentId deja dos claves; la sesión separa filas y el consumo las une', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -1111,14 +1111,15 @@ describe('semana', () => {
       ['claude', '█'.repeat(12)],
       ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(13)],
     ])
-    // Esta semana: una sola fila con la suma (2 × 100k de total, 2 × 2k de salida) y sin «· sub».
-    await ui.press({ key: 'pestana-semana' })
-    const deSemana = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    expect(deSemana.filter(t => t.startsWith('Opus 5.5 high'))).toEqual(['Opus 5.5 high'])
-    expect(deSemana.some(t => t.includes('· sub'))).toBe(false)
-    const i = deSemana.indexOf('Opus 5.5 high')
-    expect(deSemana[i + 1]).toBe('200k'.padStart(7))
-    expect(deSemana[i + 2]).toBe('4k'.padStart(7))
+    // Consumo: una sola fila con la suma (2 × 100k de total) y sin «· sub».
+    await ui.press({ key: 'pestana-consumo' })
+    const deConsumo = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(deConsumo.filter(t => t.startsWith('Opus 5.5 high'))).toHaveLength(1)
+    const i = deConsumo.findIndex(t => t.startsWith('Opus 5.5 high'))
+    const fila = deConsumo.slice(i, deConsumo.indexOf('origen', i))
+    expect(fila.some(t => t.includes('· sub'))).toBe(false)
+    expect(fila[1]).toMatch(/^[█░]+$/)
+    expect(fila.find(t => t.trim().endsWith('200k'))).toBe('200k'.padStart(7))
     await ui.unmount()
   })
 
@@ -1148,36 +1149,42 @@ describe('semana', () => {
       ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(13)],
     ])
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     const arbol = await ui.findAll({})
     const textos = arbol.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
-    const sem = textos.indexOf('Esta semana')
-    const barras = (desde: number, hasta: number) => arbol.slice(desde, hasta).filter(esBarra)
-
-    // Semana: Opus 200k de 600k (33,3 %) con 100k de subagente (16,7 %) y Sonnet 400k sin subagente.
-    // La semana ordena por total: Sonnet (400k) va antes que Opus (200k).
-    // Las etiquetas de la semana van en columnas (familia y versión rellenadas): se buscan así, desde «Esta semana».
-    const filaSonnet = textos.findIndex((t, i) => i > sem && t.trimEnd() === 'Sonnet 5.5 low')
-    const fila = textos.findIndex((t, i) => i > sem && t === 'Opus   5.5 high')
+    const sem = textos.findIndex(t => t.startsWith('SEMANA '))
     expect(sem).toBeGreaterThan(-1)
+
+    // Consumo: la barra se mide contra la fila mayor (Sonnet, 400k): Opus 200k es 50 % con 100k de subagente (25 %).
+    // Consumo ordena por total: Sonnet (400k) va antes que Opus (200k).
+    const filaSonnet = textos.findIndex((t, i) => i > sem && t.trimEnd() === 'Sonnet 5.5 low')
+    const fila = textos.findIndex((t, i) => i > sem && t.trimEnd() === 'Opus   5.5 high')
     expect(filaSonnet).toBeGreaterThan(sem)
     expect(fila).toBeGreaterThan(filaSonnet)
-    // La barra termina en el «%» de su fila; después vienen las barras de «por día».
-    const tramos = barras(fila, textos.findIndex((t, i) => i > fila && t.endsWith('%')))
+    // La barra compacta de la fila: tramos hasta el total.
+    const tramosDe = (i: number) => {
+      const out: typeof arbol = []
+      for (let j = i + 1; j < textos.length; j++) {
+        const t = textos[j] ?? ''
+        if (/^[█░]+$/.test(t)) out.push(arbol[j])
+        else if (t.trim() !== '') break
+      }
+      return out
+    }
+    const tramos = tramosDe(fila)
     const sub = tramos.filter(n => n.props.color === 'purple_FOR_SUBAGENTS_ONLY')
 
-    expect(sub.map(n => n.text)).toEqual(['█'.repeat(4)])
+    expect(sub.map(n => n.text)).toEqual(['██'])
     expect(tramos.map(n => [n.props.color, n.text])).toEqual([
-      ['claude', '█'.repeat(4)],
-      ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(4)],
-      ['claude', '░'.repeat(17)],
+      ['claude', '███'],
+      ['purple_FOR_SUBAGENTS_ONLY', '██'],
+      ['claude', '░'.repeat(4)],
     ])
-    // Principal + sub + vacío = el ancho de la barra (25).
-    expect(tramos.reduce((suma, n) => suma + (n.text ?? '').length, 0)).toBe(25)
+    // Principal + sub + vacío = el ancho de la barra (9).
+    expect(tramos.reduce((suma, n) => suma + (n.text ?? '').length, 0)).toBe(9)
 
-    // La fila sin subagente conserva su único Text de barra.
-    const sonnet = barras(filaSonnet, fila)
-    expect(sonnet.map(n => [n.props.color, n.text])).toEqual([['claude', '█'.repeat(17) + '░'.repeat(8)]])
+    // La fila sin subagente conserva su único Text de barra y llena las 9 celdas.
+    expect(tramosDe(filaSonnet).map(n => [n.props.color, n.text])).toEqual([['claude', '█████████']])
     await ui.unmount()
   })
 
@@ -1203,18 +1210,18 @@ describe('semana', () => {
     expect(deSesion).toContain('Opus 5.5 med…')
     expect(deSesion.map(t => t.trimEnd())).not.toContain('Sonnet 5.5 low')
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.findIndex(t => t.startsWith('SEMANA '))
     expect(sem).toBeGreaterThan(-1)
-    // La semana alinea sus dos filas: «Opus» se rellena al ancho de «Sonnet» y «low» al de «medium».
-    const deSemana = textos.slice(sem)
-    expect(deSemana).toContain('Opus   5.5 medium')
-    expect(deSemana.map(t => t.trimEnd())).toContain('Sonnet 5.5 low')
+    // Consumo alinea sus dos filas: «Opus» se rellena al ancho de «Sonnet» y «low» al de «medium».
+    const deConsumo = textos.slice(sem).map(t => t.trimEnd())
+    expect(deConsumo).toContain('Opus   5.5 medium')
+    expect(deConsumo).toContain('Sonnet 5.5 low')
     await ui.unmount()
   })
 
-  test('sesión y semana: cada fila lleva justo debajo su barra y su % de la sección', async ($, on) => {
+  test('sesión y consumo: cada fila lleva su barra y su total en una línea', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1237,22 +1244,24 @@ describe('semana', () => {
     // Tras la etiqueta van el ■ de actividad y su « xN» (solo en la sesión): por eso son 7 textos y no 5.
     expect(textos.slice(i, i + 7)).toEqual(['Opus 5.5 med…', ' ■', ' x0', '   100k', '     2k', '█'.repeat(25), ' 100,0%'])
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.findIndex(t => t.startsWith('SEMANA '))
+    expect(sem).toBeGreaterThan(-1)
+    expect(textos[sem]).toBe('SEMANA 500k · sal 2k')
 
-    // Semana: Sonnet 400k de 500k (80 %) y Opus 100k (20 %), cada barra bajo su fila.
-    // Las etiquetas de la semana van rellenadas al largo común («low» al ancho de «medium», «Opus» al de «Sonnet»).
+    // Consumo: barra contra la fila mayor (Sonnet 400k): Sonnet llena 7 celdas y Opus 100k (25 %) lleva 2.
+    // Las etiquetas van rellenadas al largo común («low» al ancho de «medium», «Opus» al de «Sonnet»).
     const j = textos.indexOf('Sonnet 5.5 low   ', sem)
     expect(j).toBeGreaterThan(sem)
-    expect(textos.slice(j, j + 5)).toEqual(['Sonnet 5.5 low   ', '   400k', '      0', '█'.repeat(20) + '░'.repeat(5), '  80,0%'])
+    expect(textos.slice(j, j + 3)).toEqual(['Sonnet 5.5 low   ', '███████', '   400k'])
     const k = textos.indexOf('Opus   5.5 medium', sem)
     expect(k).toBeGreaterThan(j)
-    expect(textos.slice(k, k + 5)).toEqual(['Opus   5.5 medium', '   100k', '     2k', '█'.repeat(5) + '░'.repeat(20), '  20,0%'])
+    expect(textos.slice(k, k + 3)).toEqual(['Opus   5.5 medium', '██░░░░░', '   100k'])
     await ui.unmount()
   })
 
-  test('«Esta semana» alinea sus etiquetas en columnas, sin cuadrados', async ($, on) => {
+  test('Consumo alinea sus etiquetas en columnas, sin cuadrados en la lista', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1265,22 +1274,24 @@ describe('semana', () => {
     await paso($, 'claude-sonnet-5-5', 'high')
 
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.findIndex(t => t.startsWith('SEMANA '))
     expect(sem).toBeGreaterThan(-1)
 
-    // Solo la sección de la semana: la leyenda, que va antes, no cuenta como cuadrado de la tabla.
-    const deSemana = textos.slice(sem)
-    const etiquetas = deSemana.filter(t => /^(Sonnet|Haiku) +5\.5 /.test(t))
-    expect(etiquetas.slice().sort()).toEqual(['Haiku  5.5 max ', 'Sonnet 5.5 high'])
+    // Solo la lista de modelos: la leyenda, que va antes, no cuenta como cuadrado de la tabla.
+    const deConsumo = textos.slice(sem)
+    const etiquetas = deConsumo.filter(t => /^(Sonnet|Haiku) +5\.5 /.test(t))
+    expect(etiquetas.slice().sort().map(t => t.trimEnd())).toEqual(['Haiku  5.5 max', 'Sonnet 5.5 high'])
     expect(new Set(etiquetas.map(t => t.length)).size).toBe(1)
-    expect(deSemana).not.toContain(' ■')
-    expect(deSemana.some(t => t.includes('■'))).toBe(false)
+    const desde = deConsumo.findIndex(t => /^(Sonnet|Haiku) +5\.5 /.test(t))
+    const lista = deConsumo.slice(desde, deConsumo.indexOf('origen', desde))
+    expect(lista).not.toContain(' ■')
+    expect(lista.some(t => t.includes('■'))).toBe(false)
     await ui.unmount()
   })
 
-  test('«Esta semana» vive en «Semana», siempre desplegada; Inicio no la dibuja y la pestaña se guarda', async ($, on) => {
+  test('Consumo vive en su pestaña, siempre desplegado; Inicio no lo dibuja y la pestaña se guarda', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1307,26 +1318,26 @@ describe('semana', () => {
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     let textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    // Inicio: «Esta sesión» sí, «Esta semana» no.
+    // Inicio: «Esta sesión» sí, Consumo no.
     expect(textos).toContain('SESIÓN  ')
     expect(textos).toContain('Opus 5.5 med…')
-    expect(textos).not.toContain('Esta semana')
+    expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
     expect(textos.map(t => t.trimEnd())).not.toContain('Sonnet 5.5 low')
-    const boton = await ui.find({ type: 'Button', key: 'pestana-semana' })
-    expect(boton?.props.label).toBe('Semana')
-    expect(boton?.props.hotkey).toBe('s')
+    const boton = await ui.find({ type: 'Button', key: 'pestana-consumo' })
+    expect(boton?.props.label).toBe('Consumo')
+    expect(boton?.props.hotkey).toBe('c')
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.indexOf('SEMANA 500k · sal 2k')
     expect(sem).toBeGreaterThan(-1)
-    // Con 32 columnas «Esta semana» lleva el total con salida: ningún botón le quita sitio.
-    expect(textos[sem + 1]).toBe('500k · sal 2k')
-    // Las etiquetas de la semana llevan relleno: se comparan sin él.
+    expect(textos[sem + 1]).toMatch(/^(desde|anotado desde) /)
+    // Las etiquetas llevan relleno: se comparan sin él.
     expect(textos.slice(sem).map(t => t.trimEnd())).toContain('Sonnet 5.5 low')
-    expect(textos).toContain('modelo · esfuerzo')
+    expect(textos).toContain('origen')
+    expect(textos).toContain('tokens')
     expect(textos).not.toContain('SESIÓN  ')
-    expect(guardados.get('prefs:pestana')).toBe('semana')
+    expect(guardados.get('prefs:pestana')).toBe('consumo')
     // No hay botón de plegar.
     expect(await ui.find({ type: 'Button', key: 's-plegar' })).toBeUndefined()
     await ui.unmount()
@@ -1334,7 +1345,7 @@ describe('semana', () => {
 
   // El kit de pruebas no implementa el `$.ui.scroll` de un plugin (no hay ventana real ni
   // hook que lo reciba): lo que sí se ve es la `key` a la que apunta y el `clock.after` que lo agenda.
-  test('al elegir una pestaña se agenda el desplazamiento hasta la fila de pestañas; Carpeta no', async ($, on) => {
+  test('al elegir una pestaña se agenda el desplazamiento hasta la fila de pestañas', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     // Sin `mock.clock`: este test es el dueño de `clock.after` para ver cuánto se espera.
     on('clock.now', () => ({ value: AHORA }))
@@ -1355,20 +1366,16 @@ describe('semana', () => {
     expect(await ui.find({ type: 'Box', key: 'pestanas' })).toBeDefined()
     expect(esperas).toEqual([])
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     expect(esperas).toEqual([150])
     expect(await ui.find({ type: 'Box', key: 'pestanas' })).toBeDefined()
 
     await ui.press({ key: 'pestana-inicio' })
     expect(esperas).toEqual([150, 150])
-
-    // «Carpeta» no cambia de pestaña: no desplaza.
-    await ui.press({ key: 'carpeta' })
-    expect(esperas).toEqual([150, 150])
     await ui.unmount()
   })
 
-  test('si command.register falla en session.start, la semana y la preferencia se cargan igual', async ($, on) => {
+  test('si command.register falla en session.start, el consumo y la preferencia se cargan igual', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1394,9 +1401,10 @@ describe('semana', () => {
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.indexOf('SEMANA 400k · sal 0')
+    expect(sem).toBeGreaterThan(-1)
+    expect(textos[sem + 1]).toMatch(/^(desde|anotado desde) /)
     expect(textos.slice(sem).map(t => t.trimEnd())).toContain('Sonnet 5.5 low')
-    expect(textos[sem + 1]).toBe('400k')
     expect(abiertos).toEqual(['qcc-panel'])
     await ui.unmount()
   })
@@ -1407,7 +1415,7 @@ describe('semana', () => {
     motorMide(on)
     motorUsa(on)
     mock.store(on, {
-      'prefs:pestana': 'semana',
+      'prefs:pestana': 'consumo',
       'uso:otra': { [h]: { [clave('claude-sonnet-5-5', 'low')]: [400_000, 0, 0, 0] } },
     })
     on('session.id', () => ({ value: 's1' }))
@@ -1420,14 +1428,15 @@ describe('semana', () => {
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.indexOf('SEMANA 400k · sal 0')
+    expect(sem).toBeGreaterThan(-1)
+    expect(textos[sem + 1]).toMatch(/^(desde|anotado desde) /)
     expect(textos.slice(sem).map(t => t.trimEnd())).toContain('Sonnet 5.5 low')
-    expect(textos[sem + 1]).toBe('400k')
     expect(textos).not.toContain('ctx   ')
     await ui.unmount()
   })
 
-  test('al abrir sesión, podarStore no reescribe un uso ya podado y sí uno con horas viejas', async ($, on) => {
+  test('al abrir sesión, archivarStore archiva las horas viejas en archivo:AAAA-MM y no reescribe un uso reciente', async ($, on) => {
     const h = inicioDeHora(AHORA)
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1464,8 +1473,17 @@ describe('semana', () => {
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
 
+    const vieja = h - 16 * 86_400_000
+    const fecha = new Date(vieja)
+    const dia = new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate()).getTime()
+    const kArchivo = `archivo:${String(fecha.getFullYear()).padStart(4, '0')}-${String(fecha.getMonth() + 1).padStart(2, '0')}`
+
     expect(escritas).not.toContain('uso:reciente')
     expect(escritas).toContain('uso:mezcla')
+    expect(escritas).toContain(kArchivo)
+    expect(guardados.get(kArchivo)).toEqual({
+      mezcla: { [String(dia)]: { [clave('claude-sonnet-5-5', 'low')]: [100_000, 0, 0, 0] } },
+    })
     expect(guardados.get('uso:mezcla')).toEqual({
       [h]: { [clave('claude-haiku-5-5', 'high')]: [200_000, 0, 0, 0] },
     })
@@ -1496,7 +1514,7 @@ describe('semana', () => {
   })
 
   /** Una semana de otra terminal: 530k en total, 130k de salida (más lo de este turno si lo hay). */
-  function motorSemana(on: On) {
+  function motorConsumo(on: On) {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1509,52 +1527,54 @@ describe('semana', () => {
 
   const conColumnas = (columnas: number) => ({ ...PANE, props: { ...PANE.props, bodyColumns: columnas + MARCO } })
 
-  test('«Esta semana» ancha: la salida va en el encabezado y el pie no la repite', async ($, on) => {
-    motorSemana(on)
+  test('Consumo ancha: la salida va en el encabezado y el pie no la repite', async ($, on) => {
+    motorConsumo(on)
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...conColumnas(40), surface: 'terminal' })
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.findIndex(t => t.startsWith('SEMANA '))
 
-    expect(textos[sem + 1]).toBe('530k · sal 130k')
-    expect(textos.some(t => t.endsWith('total incluye caché'))).toBe(true)
+    expect(sem).toBeGreaterThan(-1)
+    expect(textos[sem]).toBe('SEMANA 530k · sal 130k')
+    expect(textos[sem + 1]).toMatch(/^(desde|anotado desde) /)
     expect(textos.some(t => t.startsWith('sal 130k'))).toBe(false)
     await ui.unmount()
   })
 
-  test('«Esta semana» justa: sin botón, el encabezado lleva el total y la salida también a 32 columnas', async ($, on) => {
-    motorSemana(on)
+  test('Consumo justo: el encabezado lleva el total y la salida también a 32 columnas', async ($, on) => {
+    motorConsumo(on)
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...conColumnas(32), surface: 'terminal' })
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.findIndex(t => t.startsWith('SEMANA '))
 
-    expect(textos[sem + 1]).toBe('530k · sal 130k')
-    // El pie sigue con lo de siempre («anotado desde …» · «total incluye caché») y no repite la salida.
-    expect(textos.some(t => t.endsWith(' · total incluye caché'))).toBe(true)
+    expect(sem).toBeGreaterThan(-1)
+    expect(textos[sem]).toBe('SEMANA 530k · sal 130k')
+    // La segunda línea llevar «desde …» o «anotado desde …» y la salida no se repite.
+    expect(textos[sem + 1]).toMatch(/^(desde|anotado desde) /)
     expect(textos.some(t => t.startsWith('sal 130k'))).toBe(false)
     await ui.unmount()
   })
 
-  test('«Esta semana» no depende del ancho: con 33 y 34 columnas también lleva la salida en el encabezado', async ($, on) => {
-    motorSemana(on)
+  test('Consumo no depende del ancho: con 33 y 34 columnas también lleva la salida en el encabezado', async ($, on) => {
+    motorConsumo(on)
     await $.session.measure(MEDIDA)
 
     for (const columnas of [33, 34]) {
       const ui = await $.ui.mount({ ...conColumnas(columnas), surface: 'terminal' })
-      await ui.press({ key: 'pestana-semana' })
+      await ui.press({ key: 'pestana-consumo' })
       const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-      expect(textos[textos.indexOf('Esta semana') + 1]).toBe('530k · sal 130k')
+      expect(textos.find(t => t.startsWith('SEMANA '))).toBe('SEMANA 530k · sal 130k')
       await ui.unmount()
     }
   })
 
-  test('ninguna fila de encabezado supera el ancho, en Inicio ni en Semana', async ($, on) => {
-    motorSemana(on)
+  test('ninguna fila de encabezado supera el ancho, en Inicio ni en Consumo', async ($, on) => {
+    motorConsumo(on)
     motorResponde(on, 'claude-opus-5-5')
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'medium')
@@ -1563,7 +1583,7 @@ describe('semana', () => {
       const ancho = Math.min(40, columnas)
       const ui = await $.ui.mount({ ...conColumnas(columnas), surface: 'terminal' })
 
-      for (const [titulo, pestana] of [['SESIÓN  ', 'pestana-inicio'], ['Esta semana', 'pestana-semana']] as const) {
+      for (const [titulo, pestana] of [['SESIÓN  ', 'pestana-inicio'], ['SEMANA ', 'pestana-consumo']] as const) {
         await ui.press({ key: pestana })
         if (titulo === 'SESIÓN  ') {
           // El total no comparte fila con la cabecera (modelo y esfuerzo): va en la nota, que se trunca al ancho.
@@ -1573,17 +1593,17 @@ describe('semana', () => {
           expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('100k · sal 2k · total incluye caché')
           continue
         }
-        const cabeceras = (await ui.findAll({ type: 'Box' }))
-          .map(b => b.text ?? '')
-          .filter(t => t.startsWith(titulo))
-          .sort((a, b) => a.length - b.length)
-        const cabecera = cabeceras[0] ?? ''
         const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-        const total = textos.slice(textos.indexOf(titulo)).find(t => t.includes(' · sal ')) ?? ''
+        const i = textos.findIndex(t => t.startsWith(titulo))
+        expect(i).toBeGreaterThan(-1)
+        const cabecera = textos[i] ?? ''
+        const segunda = textos[i + 1] ?? ''
 
         expect(cabecera.length).toBeGreaterThan(0)
         expect(cabecera.length).toBeLessThanOrEqual(ancho)
-        expect(`${titulo}${total}`.length).toBeLessThanOrEqual(ancho)
+        expect(cabecera).toContain(' · sal ')
+        expect(segunda.length).toBeLessThanOrEqual(ancho)
+        expect(await ui.find({ type: 'Box', key: 'consumo-cabecera' })).toBeDefined()
       }
       await ui.unmount()
     }
@@ -1604,13 +1624,12 @@ describe('semana', () => {
     expect(fila?.text?.length).toBeLessThanOrEqual(32)
     expect(textos.some(t => t.text === ' 48%')).toBe(false)
     expect(textos.some(t => t.text === ' 96,2k/200k')).toBe(false)
-    // Espacioso: desglose, lo más pesado, «Precisar» y «Carpeta» van cada uno tras una línea en blanco; la sesión va tras una regla.
+    // Espacioso: desglose, lo más pesado y «Precisar» van cada uno tras una línea en blanco; la sesión va tras una regla.
     const cajas = await ui.findAll({ type: 'Box' })
     expect(cajas.filter(b => b.props.marginTop === 1).map(b => b.key)).toEqual([
       'desglose',
       'pesados',
       'precisar-fila',
-      'pie-carpeta',
     ])
     // Las partes siguen ahí, con «Precisar».
     expect(textos.some(t => t.text === 'Lo más pesado')).toBe(true)
@@ -1695,7 +1714,7 @@ describe('semana', () => {
     await ui.unmount()
   })
 
-  test('SESIÓN vacía lleva solo su cabecera, sin aviso y sin margen propio; Esta semana vacía no cambia', async ($, on) => {
+  test('SESIÓN vacía lleva solo su cabecera, sin aviso y sin margen propio; Consumo vacío dice sin respuestas', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -1714,17 +1733,18 @@ describe('semana', () => {
     expect(sesion?.props.marginTop).toBe(0)
     expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).not.toContain('sin respuestas anotadas todavía')
 
-    await ui.press({ key: 'pestana-semana' })
-    const semana = await ui.find({ type: 'Box', key: 'tabla-s' })
+    await ui.press({ key: 'pestana-consumo' })
+    const vacio = await ui.find({ type: 'Box', key: 'consumo-vacio' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
 
-    expect(semana?.props.marginTop).toBe(1)
-    expect(textos).toContain('Esta semana')
+    expect(vacio?.props.marginTop).toBe(1)
+    expect(await ui.find({ type: 'Box', key: 'tabla-s' })).toBeUndefined()
+    expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
     expect(textos).toContain('sin respuestas anotadas todavía')
     await ui.unmount()
   })
 
-  test('sin uso anotado Esta semana lo dice', async ($, on) => {
+  test('sin uso anotado Consumo lo dice', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -1732,7 +1752,7 @@ describe('semana', () => {
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     expect(await ui.find({ type: 'Text', text: /sin respuestas anotadas/ })).toBeDefined()
     await ui.unmount()
   })
@@ -1748,7 +1768,7 @@ function diaLocal(anio: number, mes: number, d: number): number {
   return new Date(anio, mes, d).getTime()
 }
 
-describe('días', () => {
+describe('tramos', () => {
   test('etiquetaDia: nombre corto en español y número del día local', async () => {
     expect(etiquetaDia(new Date(2026, 9, 10, 12).getTime())).toBe('sáb 10')
     expect(etiquetaDia(new Date(2026, 9, 7, 0).getTime())).toBe('mié 7')
@@ -1767,7 +1787,7 @@ describe('días', () => {
     ])
     const s = resumir([r], 0)
 
-    expect(s.dias).toEqual([
+    expect(s.tramos).toEqual([
       { inicio: diaLocal(2026, 9, 5), total: 20 },
       { inicio: diaLocal(2026, 9, 6), total: 10 },
     ])
@@ -1779,7 +1799,7 @@ describe('días', () => {
     const b = registroEn([new Date(2026, 9, 5, 15).getTime(), new Date(2026, 9, 8, 12).getTime()], [5, 0, 0, 0])
     const s = resumir([a, b], 0)
 
-    expect(s.dias).toEqual([
+    expect(s.tramos).toEqual([
       { inicio: diaLocal(2026, 9, 5), total: 15 },
       { inicio: diaLocal(2026, 9, 6), total: 0 },
       { inicio: diaLocal(2026, 9, 7), total: 0 },
@@ -1787,11 +1807,13 @@ describe('días', () => {
     ])
   })
 
-  test('tope de 7 días: quedan los 7 más recientes', async () => {
+  test('con una ventana explícita de 7 días, quedan los 7 tramos pedidos', async () => {
     const horas = Array.from({ length: 10 }, (_, i) => new Date(2026, 9, 1 + i, 12).getTime())
-    const s = resumir([registroEn(horas)], 0)
+    const hasta = new Date(2026, 9, 10, 12).getTime()
+    const s = resumir([registroEn(horas)], 0, hasta, { unidad: 'dia', desde: diaLocal(2026, 9, 4), hasta })
 
-    expect(s.dias.map(d => d.inicio)).toEqual(Array.from({ length: 7 }, (_, i) => diaLocal(2026, 9, 4 + i)))
+    expect(s.tramos.map(d => d.inicio)).toEqual(Array.from({ length: 7 }, (_, i) => diaLocal(2026, 9, 4 + i)))
+    expect(s.unidad).toBe('dia')
   })
 
   test('con `ahora` la lista llega hasta hoy; sin él, hasta el último día con uso', async () => {
@@ -1799,40 +1821,41 @@ describe('días', () => {
     const ahora = new Date(2026, 9, 9, 15).getTime()
 
     const con = resumir([r], 0, ahora)
-    expect(con.dias).toEqual([
+    expect(con.tramos).toEqual([
       { inicio: diaLocal(2026, 9, 6), total: 10 },
       { inicio: diaLocal(2026, 9, 7), total: 0 },
       { inicio: diaLocal(2026, 9, 8), total: 0 },
       { inicio: diaLocal(2026, 9, 9), total: 0 },
     ])
 
-    expect(resumir([r], 0).dias).toEqual([{ inicio: diaLocal(2026, 9, 6), total: 10 }])
+    expect(resumir([r], 0).tramos).toEqual([{ inicio: diaLocal(2026, 9, 6), total: 10 }])
     // `ahora` en el mismo día del último uso no agrega nada.
-    expect(resumir([r], 0, new Date(2026, 9, 6, 23).getTime()).dias).toHaveLength(1)
+    expect(resumir([r], 0, new Date(2026, 9, 6, 23).getTime()).tramos).toHaveLength(1)
   })
 
-  test('con `ahora` y mucho tiempo sin uso, quedan solo los 7 últimos días (todos en 0 salvo el viejo fuera)', async () => {
+  test('con `ahora` y una ventana de 7 días, el uso viejo queda fuera de los tramos', async () => {
     const r = registroEn([new Date(2026, 9, 1, 12).getTime()])
-    const s = resumir([r], 0, new Date(2026, 9, 10, 12).getTime())
+    const ahora = new Date(2026, 9, 10, 12).getTime()
+    const s = resumir([r], 0, ahora, { unidad: 'dia', desde: diaLocal(2026, 9, 4), hasta: ahora })
 
-    expect(s.dias.map(d => d.inicio)).toEqual(Array.from({ length: 7 }, (_, i) => diaLocal(2026, 9, 4 + i)))
-    expect(s.dias.every(d => d.total === 0)).toBe(true)
+    expect(s.tramos.map(d => d.inicio)).toEqual(Array.from({ length: 7 }, (_, i) => diaLocal(2026, 9, 4 + i)))
+    expect(s.tramos.every(d => d.total === 0)).toBe(true)
   })
 
   test('sin uso, o con todo antes de la ventana, `dias` queda vacío', async () => {
-    expect(resumir([], 0).dias).toEqual([])
-    expect(resumir([{}], 0, AHORA).dias).toEqual([])
+    expect(resumir([], 0).tramos).toEqual([])
+    expect(resumir([{}], 0, AHORA).tramos).toEqual([])
 
     const viejo = registroEn([new Date(2026, 9, 1, 12).getTime()])
-    expect(resumir([viejo], new Date(2026, 9, 5).getTime(), AHORA).dias).toEqual([])
+    expect(resumir([viejo], new Date(2026, 9, 5).getTime(), AHORA).tramos).toEqual([])
   })
 
   test('la ventana de la semana sigue igual: una hora que termina antes de `desde` no cuenta', async () => {
     const h = new Date(2026, 9, 5, 12).getTime()
     const r = registroEn([h, h + 3 * 3_600_000], [10, 0, 0, 0])
 
-    expect(resumir([r], h + 3_600_000).dias).toEqual([{ inicio: diaLocal(2026, 9, 5), total: 10 }])
-    expect(resumir([r], h + 3 * 3_600_000 + 3_600_000).dias).toEqual([])
+    expect(resumir([r], h + 3_600_000).tramos).toEqual([{ inicio: diaLocal(2026, 9, 5), total: 10 }])
+    expect(resumir([r], h + 3 * 3_600_000 + 3_600_000).tramos).toEqual([])
   })
 
   test('avanza por calendario: 7 días seguidos son 7 inicios distintos, con cualquier huso, cambio de hora o fin de mes', async () => {
@@ -1842,22 +1865,22 @@ describe('días', () => {
       const esperados = Array.from({ length: 7 }, (_, i) => diaLocal(2026, 0, 1 + n + i))
       const s = resumir([registroEn(horas)], 0)
 
-      expect(s.dias.map(d => d.inicio)).toEqual(esperados)
-      expect(new Set(s.dias.map(d => d.inicio)).size).toBe(7)
-      expect(s.dias.every(d => d.total === 10)).toBe(true)
+      expect(s.tramos.map(d => d.inicio)).toEqual(esperados)
+      expect(new Set(s.tramos.map(d => d.inicio)).size).toBe(7)
+      expect(s.tramos.every(d => d.total === 10)).toBe(true)
 
       // Un solo día con uso al principio y `ahora` 6 días después: rellena los 5 del medio con 0.
       const hueco = resumir([registroEn([horas[0] ?? 0])], 0, horas[6])
-      expect(hueco.dias.map(d => d.inicio)).toEqual(esperados)
-      expect(hueco.dias.map(d => d.total)).toEqual([10, 0, 0, 0, 0, 0, 0])
+      expect(hueco.tramos.map(d => d.inicio)).toEqual(esperados)
+      expect(hueco.tramos.map(d => d.total)).toEqual([10, 0, 0, 0, 0, 0, 0])
     }
 
     // Fin de mes explícito: del 27 de septiembre al 3 de octubre.
     const s = resumir([registroEn([0, 1, 2, 3, 4, 5, 6].map(i => new Date(2026, 8, 27 + i, 12).getTime()))], 0)
-    expect(s.dias.map(d => etiquetaDia(d.inicio).split(' ')[1])).toEqual(['27', '28', '29', '30', '1', '2', '3'])
+    expect(s.tramos.map(d => etiquetaDia(d.inicio).split(' ')[1])).toEqual(['27', '28', '29', '30', '1', '2', '3'])
   })
 
-  test('el panel desplegado dibuja «por día»: etiqueta, barra y total de cada día, a ancho completo', async ($, on) => {
+  test('el panel despliega la evolución del consumo: columnas, eje y máximo del periodo', async ($, on) => {
     const dia5 = new Date(2026, 9, 5, 12).getTime()
     const dia8 = new Date(2026, 9, 8, 12).getTime()
     mock.clock(on, { now: AHORA })
@@ -1876,53 +1899,44 @@ describe('días', () => {
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-    // Inicio: ni el bloque ni sus filas.
+    // Inicio: ni la evolución ni su cabecera.
     let textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    expect(textos).not.toContain('por día')
-    expect(await ui.find({ type: 'Box', key: `dia-${diaLocal(2026, 9, 5)}` })).toBeUndefined()
+    expect(await ui.find({ type: 'Box', key: 'consumo-evolucion' })).toBeUndefined()
+    expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
 
-    // Solo en «Esta semana», una vez; «Esta sesión» no lo muestra.
-    expect(textos.filter(t => t === 'por día')).toHaveLength(1)
-    expect(textos.indexOf('por día')).toBeGreaterThan(textos.indexOf('Esta semana'))
-
-    // Del 5 de octubre al día local de AHORA, y los totales: 400k, 100k y lo de este turno (100k).
-    const hoy = new Date(AHORA)
-    const ultimo = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()).getTime()
-    const inicios: number[] = []
-    for (let i = 0; diaLocal(2026, 9, 5 + i) <= ultimo; i++) inicios.push(diaLocal(2026, 9, 5 + i))
-    const totales = new Map<number, number>([
-      [diaLocal(2026, 9, 5), 400_000],
-      [diaLocal(2026, 9, 8), 100_000],
-    ])
-    totales.set(ultimo, (totales.get(ultimo) ?? 0) + 100_000)
-    const ancho = 32
-
-    for (const inicio of inicios) {
-      const total = totales.get(inicio) ?? 0
-      const fila = await ui.find({ type: 'Box', key: `dia-${inicio}` })
-      const esperada = `${etiquetaDia(inicio).padEnd(6)} ${barra((total / 400_000) * 100, ancho - 14)}${tokens(total).padStart(7)}`
-
-      expect(textos).toContain(`${etiquetaDia(inicio).padEnd(6)} `)
-      expect(fila?.text).toBe(esperada)
-      expect(fila?.text).toHaveLength(ancho)
+    // Solo en Consumo: cabecera con el total (500k de otras terminales + 100k de este turno) y evolución de 4 filas.
+    expect(textos).toContain('SEMANA 600k · sal 2k')
+    expect(await ui.find({ type: 'Box', key: 'consumo-evolucion' })).toBeDefined()
+    const todos = await ui.findAll({})
+    const ini = todos.findIndex(n => n.type === 'Box' && n.key === 'consumo-evolucion')
+    const fin = todos.findIndex((n, i) => i > ini && n.type === 'Box')
+    const evo = todos.slice(ini + 1, fin)
+    expect(evo.every(n => n.type === 'Text')).toBe(true)
+    const filas = evo.filter(n => n.props.wrap === 'truncate-end')
+    expect(filas).toHaveLength(4)
+    expect(filas[0]?.text?.endsWith(' máx 400k')).toBe(true)
+    expect(filas.some(f => /[▁▂▃▄▅▆▇█]/.test(f.text ?? ''))).toBe(true)
+    // Ancho de la evolución: 32 − 12 reservado al máximo; 7 días con grosor 2 dejan marcas en 0, 3 y 6.
+    const ahoraLocal = new Date(AHORA)
+    const eje = Array.from({ length: 20 }, () => ' ')
+    for (const [pos, i] of [[3, 0], [9, 3], [15, 6]] as const) {
+      const dia = new Date(ahoraLocal.getFullYear(), ahoraLocal.getMonth(), ahoraLocal.getDate() - 6 + i).getTime()
+      const texto = etiquetaDia(dia).split(' ')[0] ?? ''
+      for (let k = 0; k < texto.length; k++) eje[pos + k] = texto[k] ?? ' '
     }
-    expect(await ui.find({ type: 'Box', key: `dia-${inicios[0] ?? 0}` })).toBeDefined()
-    // Ni un día antes del primero ni uno después de hoy.
-    expect(await ui.find({ type: 'Box', key: `dia-${diaLocal(2026, 9, 4)}` })).toBeUndefined()
-    expect(await ui.find({ type: 'Box', key: `dia-${diaLocal(2026, 9, 5 + inicios.length)}` })).toBeUndefined()
-    expect(textos.slice(textos.indexOf('por día'))).toContain('   400k')
+    expect(textos).toContain(eje.join(''))
 
     // Volver a Inicio lo quita.
     await ui.press({ key: 'pestana-inicio' })
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    expect(textos).not.toContain('por día')
+    expect(await ui.find({ type: 'Box', key: 'consumo-evolucion' })).toBeUndefined()
     await ui.unmount()
   })
 
-  test('el panel sin uso no dibuja «por día»', async ($, on) => {
+  test('el panel sin uso no dibuja la evolución', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -1931,11 +1945,11 @@ describe('días', () => {
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
 
-    expect(textos).toContain('Esta semana')
-    expect(textos).not.toContain('por día')
+    expect(textos).toContain('SEMANA 0 · sal 0')
+    expect(await ui.find({ type: 'Box', key: 'consumo-evolucion' })).toBeUndefined()
     await ui.unmount()
   })
 })
@@ -2093,8 +2107,8 @@ describe('actividad (puro)', () => {
   })
 
   test('idsDeActividad: una fila sin unir da su id; una unida da principal y/o subagente según lo que tenga', async () => {
-    const base = { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal' as const, salida: 0 }
-    const sinUnir: FilaSemana = { ...base, total: 500 }
+    const base = { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal' as const, salida: 0, cuentas: [0, 0, 0, 0] as [number, number, number, number] }
+    const sinUnir: FilaConsumo = { ...base, total: 500 }
 
     expect(idsDeActividad(sinUnir)).toEqual([idDeFila(sinUnir)])
     expect(idsDeActividad({ ...base, origen: 'subagente', total: 500 })).toEqual(['Opus 5.5|high|subagente'])
@@ -2247,7 +2261,7 @@ describe('leyenda de colores en el panel', () => {
     }
   })
 
-  test('sin respuestas anotadas Inicio no dibuja la leyenda; Semana la deja igual', async ($, on) => {
+  test('sin respuestas anotadas Inicio no dibuja la leyenda; Consumo vacío tampoco', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -2260,13 +2274,15 @@ describe('leyenda de colores en el panel', () => {
     expect(trozo.filter(t => t.text === '■')).toHaveLength(0)
     expect((await ui.findAll({ type: 'Box' })).some(n => n.key === 'leyenda')).toBe(false)
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
 
-    expect((await ui.findAll({ type: 'Text' })).filter(t => t.text === '■')).toHaveLength(2)
+    expect((await ui.findAll({ type: 'Text' })).filter(t => t.text === '■')).toHaveLength(0)
+    expect((await ui.findAll({ type: 'Box' })).some(n => n.key === 'leyenda')).toBe(false)
+    expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toContain('sin respuestas anotadas todavía')
     await ui.unmount()
   })
 
-  test('la leyenda de Inicio cierra el grupo de la sesión, con margen propio; en Semana va pegada a la regla', async ($, on) => {
+  test('la leyenda de Inicio cierra el grupo de la sesión, con margen propio; en Consumo va pegada', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -2275,12 +2291,12 @@ describe('leyenda de colores en el panel', () => {
     const inicio = (await ui.findAll({ type: 'Box' })).find(n => n.key === 'leyenda')
 
     expect(inicio?.props.marginTop).toBe(1)
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     expect((await ui.findAll({ type: 'Box' })).find(n => n.key === 'leyenda')?.props.marginTop).toBe(0)
     await ui.unmount()
   })
 
-  test('Inicio con filas: la tabla de la sesión va pegada a su cabecera y «total incluye caché» tras una línea en blanco; la semana no se separa', async ($, on) => {
+  test('Inicio con filas: la tabla de la sesión va pegada a su cabecera y «total incluye caché» tras una línea en blanco; Consumo no se separa', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -2291,8 +2307,9 @@ describe('leyenda de colores en el panel', () => {
     expect(cajas.find(n => n.key === 'sesion-tabla')?.props.marginTop ?? 0).toBe(0)
     expect(cajas.find(n => n.key === 'nota-n')?.props.marginTop).toBe(1)
     expect(cajas.find(n => n.key === 'nota-n')?.text).toBe('100k · sal 2k · total incluye caché')
-    await ui.press({ key: 'pestana-semana' })
-    expect((await ui.findAll({ type: 'Box' })).find(n => n.key === 'nota-s')?.props.marginTop).toBe(0)
+    await ui.press({ key: 'pestana-consumo' })
+    expect((await ui.findAll({ type: 'Box' })).find(n => n.key === 'leyenda')?.props.marginTop).toBe(0)
+    expect((await ui.findAll({ type: 'Box' })).find(n => n.key === 'tabla-s')).toBeDefined()
     await ui.unmount()
   })
 
@@ -2424,7 +2441,7 @@ describe('actividad en el panel', () => {
     await ui.unmount()
   })
 
-  test('«Esta semana» no lleva cuadrados; «Esta sesión» lleva un solo ■ con « x0» en su única fila unida', async ($, on) => {
+  test('Consumo no lleva cuadrados; «Esta sesión» lleva un solo ■ con « x0» en su única fila unida', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -2437,11 +2454,12 @@ describe('actividad en el panel', () => {
     expect(inicio.filter(t => t === ' x0')).toHaveLength(1)
     expect(await coloresDe(ui, 'Opus 5.5 high')).toEqual(['subtle'])
 
-    // Pestaña Semana: la tabla no lleva cuadrados.
-    await ui.press({ key: 'pestana-semana' })
+    // Pestaña Consumo: la lista de modelos no lleva cuadrados.
+    await ui.press({ key: 'pestana-consumo' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    const sem = textos.indexOf('Esta semana')
+    const sem = textos.findIndex(t => t.startsWith('SEMANA '))
 
+    expect(sem).toBeGreaterThan(-1)
     expect(textos.slice(sem).map(t => t.trimEnd())).toContain('Opus 5.5 high')
     expect(textos.slice(sem)).not.toContain(' ■')
     expect(textos).not.toContain(' ■')
@@ -2629,32 +2647,33 @@ describe('pestañas y agentes en el panel', () => {
     await estrecho.unmount()
   })
 
-  test('Esta semana no lleva desglose', async ($, on) => {
+  test('Consumo no lleva desglose', async ($, on) => {
     const ui = await conSubagente($, on, PANE_ANCHO)
     // La sesión sí lo lleva, así que la prueba no pasa por no tener datos.
     const textosSesion = (await ui.findAll({ type: 'Text' })).map(n => n.text ?? '')
     expect(textosSesion.filter(t => /^(directo|sub) /.test(t))).toEqual(['directo 200k · sub 100k'])
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     const arbol = await ui.findAll({})
-    const textos = arbol.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
-    const sem = textos.indexOf('Esta semana')
+    const modelos = arbol.findIndex(n => n.type === 'Box' && n.key === 'consumo-modelos')
+    const composicion = arbol.findIndex(n => n.type === 'Box' && n.key === 'consumo-composicion')
+    expect(modelos).toBeGreaterThan(-1)
+    expect(composicion).toBeGreaterThan(modelos)
 
-    // La semana sí tiene el subagente en su barra; lo que falta es la línea de desglose.
-    const deSemana = arbol.slice(sem)
-    expect(deSemana.filter(esBarraDeFila).some(n => n.props.color === 'purple_FOR_SUBAGENTS_ONLY')).toBe(true)
-    expect(textos.filter(t => /^(directo|sub) /.test(t))).toEqual([])
+    // Consumo sí tiene el subagente en su barra; lo que falta es la línea de desglose.
+    const deModelos = arbol.slice(modelos, composicion)
+    expect(deModelos.filter(esBarraDeFila).some(n => n.props.color === 'purple_FOR_SUBAGENTS_ONLY')).toBe(true)
+    expect(deModelos.filter(n => n.type === 'Text').map(n => n.text ?? '').filter(t => /^(directo|sub) /.test(t))).toEqual([])
     await ui.unmount()
   })
 
-  test('pestañas Inicio/Semana/Carpeta: teclas i/s/c y prefs:pestana', async ($, on) => {
+  test('pestañas Inicio/Consumo: teclas i/c y prefs:pestana', async ($, on) => {
     const { guardados } = preparar(on)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     for (const [key, hotkey, label] of [
       ['pestana-inicio', 'i', 'Inicio'],
-      ['pestana-semana', 's', 'Semana'],
-      ['carpeta', 'c', 'Carpeta'],
+      ['pestana-consumo', 'c', 'Consumo'],
     ] as const) {
       const boton = await ui.find({ type: 'Button', key })
       expect(boton?.props.hotkey).toBe(hotkey)
@@ -2669,12 +2688,12 @@ describe('pestañas y agentes en el panel', () => {
     await ui.press({ key: 'pestana-inicio' })
     expect(guardados.get('prefs:pestana')).toBe('inicio')
 
-    await ui.press({ key: 'pestana-semana' })
-    expect(guardados.get('prefs:pestana')).toBe('semana')
+    await ui.press({ key: 'pestana-consumo' })
+    expect(guardados.get('prefs:pestana')).toBe('consumo')
     await ui.unmount()
   })
 
-  test('pestañas: los botones se reparten según el ancho y «Carpeta» va aparte, al pie', async ($, on) => {
+  test('pestañas: los botones se reparten según el ancho', async ($, on) => {
     preparar(on)
     const filas = async (columnas: number) => {
       const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columnas }, surface: 'terminal' })
@@ -2686,9 +2705,27 @@ describe('pestañas y agentes en el panel', () => {
       return { claves, botones }
     }
 
-    // [ Inicio ] 10 + [ Semana ] 10 = 20.
-    expect(await filas(20)).toEqual({ claves: ['pestanas-0'], botones: ['pestana-inicio', 'pestana-semana', 'carpeta'] })
-    expect((await filas(19)).claves).toEqual(['pestanas-0', 'pestanas-1'])
+    // [ Inicio ] 10 + [ Consumo ] 11 = 21.
+    expect(await filas(21)).toEqual({ claves: ['pestanas-0'], botones: ['pestana-inicio', 'pestana-consumo'] })
+    expect((await filas(20)).claves).toEqual(['pestanas-0', 'pestanas-1'])
+  })
+
+  test('ninguna pestaña tiene el botón «Carpeta» ni su pie', async ($, on) => {
+    const m = preparar(on)
+    m.agentIds.set('Revisar API', 'ag-1')
+    await $.session.measure(MEDIDA)
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await $.agent.spawn({ tool_use_id: 'tu-1', prompt: 'prueba', description: 'Revisar API', subagentType: 'Explore' })
+    expect(await ui.find({ type: 'Button', key: 'pestana-agentes' })).toBeDefined()
+
+    for (const key of ['pestana-inicio', 'pestana-consumo', 'pestana-agentes']) {
+      await ui.press({ key })
+      const arbol = await ui.findAll({})
+      expect(arbol.some(n => n.type === 'Button' && n.key === 'carpeta')).toBe(false)
+      expect(arbol.some(n => n.type === 'Box' && n.key === 'pie-carpeta')).toBe(false)
+    }
+    await ui.unmount()
   })
 
   test('rediseño C: cabecera, botones en una fila y límites, contexto y sesión en tarjetas con borde', async ($, on) => {
@@ -2701,14 +2738,14 @@ describe('pestañas y agentes en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
     const arbol = await ui.findAll({})
     const botones = arbol.filter(n => n.type === 'Button')
-    // Etiquetas cortas para caber en una fila; «Carpeta» no va con las pestañas.
+    // Etiquetas cortas para caber en una fila.
     expect(botones.filter(b => (b.key ?? '').startsWith('pestana-')).map(b => [b.props.label, b.props.hotkey])).toEqual([
       ['Inicio', 'i'],
-      ['Semana', 's'],
+      ['Consumo', 'c'],
     ])
     expect(arbol.filter(n => n.type === 'Box' && (n.key ?? '').startsWith('pestanas-')).map(n => n.key)).toEqual(['pestanas-0'])
 
-    // Orden: cabecera, botones, tarjeta de límites, tarjeta de contexto, tarjeta de sesión, y «Carpeta» al pie. Sin reglas.
+    // Orden: cabecera, botones, tarjeta de límites, tarjeta de contexto y tarjeta de sesión. Sin reglas.
     const en = (f: (n: (typeof arbol)[number]) => boolean) => arbol.findIndex(f)
     const tarjeta = (clave: string) => en(n => n.type === 'Box' && n.key === clave)
     const iCabecera = en(n => n.type === 'Box' && n.key === 'cabecera-panel')
@@ -2716,12 +2753,10 @@ describe('pestañas y agentes en el panel', () => {
     const iLimites = en(n => n.type === 'Text' && /^5h/.test(n.text ?? ''))
     const iCtx = en(n => n.type === 'Text' && n.text === 'ctx   ')
     const iSesion = en(n => n.type === 'Text' && n.text === 'SESIÓN  ')
-    const iCarpeta = en(n => n.type === 'Button' && n.key === 'carpeta')
-    const orden = [iCabecera, iBotones, tarjeta('tarjeta-limites'), iLimites, tarjeta('tarjeta-contexto'), iCtx, tarjeta('sesion-bloque'), iSesion, iCarpeta]
+    const orden = [iCabecera, iBotones, tarjeta('tarjeta-limites'), iLimites, tarjeta('tarjeta-contexto'), iCtx, tarjeta('sesion-bloque'), iSesion]
     expect(orden.every(i => i > -1)).toBe(true)
     expect(orden).toEqual([...orden].sort((a, b) => a - b))
     expect(arbol.some(n => (n.key ?? '').startsWith('regla-'))).toBe(false)
-    expect(arbol.find(n => n.type === 'Box' && n.key === 'pestanas-carpeta')).toBeUndefined()
     expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toMatch(/^◆ QCC · panel(● trabajando|◐ esperando|○ en reposo)$/)
     // Cada tarjeta lleva borde redondeado de color y un hueco de 1 a cada lado.
     for (const clave of ['tarjeta-limites', 'tarjeta-contexto', 'sesion-bloque']) {
@@ -2742,14 +2777,13 @@ describe('pestañas y agentes en el panel', () => {
     expect((await ui.find({ type: 'Box', key: 'sesion-cabecera' }))?.text).not.toContain(' · sal ')
     expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('100k · sal 2k · total incluye caché')
 
-    // En las otras pestañas los botones siguen arriba y «Carpeta» al pie.
-    await ui.press({ key: 'pestana-semana' })
-    const semana = await ui.findAll({})
-    const pos = (f: (n: (typeof semana)[number]) => boolean) => semana.findIndex(f)
+    // En las otras pestañas los botones siguen arriba.
+    await ui.press({ key: 'pestana-consumo' })
+    const consumo = await ui.findAll({})
+    const pos = (f: (n: (typeof consumo)[number]) => boolean) => consumo.findIndex(f)
     expect(pos(n => n.type === 'Button' && n.key === 'pestana-inicio')).toBeLessThan(pos(n => n.type === 'Text' && /^5h/.test(n.text ?? '')))
-    expect(pos(n => n.type === 'Button' && n.key === 'carpeta')).toBeGreaterThan(pos(n => n.type === 'Text' && n.text === 'Esta semana'))
 
-    // A 32 columnas los dos caben en una fila (20).
+    // A 32 columnas los dos caben en una fila (21).
     await ui.unmount()
     const estrecho = await $.ui.mount({ ...PANE, surface: 'terminal' })
     expect(
@@ -2773,25 +2807,25 @@ describe('pestañas y agentes en el panel', () => {
       return {
         contexto: textos.includes('ctx   '),
         sesion: textos.includes('SESIÓN  '),
-        semana: textos.includes('Esta semana'),
+        consumo: textos.some(t => t.startsWith('SEMANA ')),
         leyenda: textos.includes('■'),
       }
     }
     const fila = async () => {
-      for (const key of ['pestana-inicio', 'pestana-semana', 'carpeta']) {
+      for (const key of ['pestana-inicio', 'pestana-consumo']) {
         expect(await ui.find({ type: 'Button', key })).toBeDefined()
       }
     }
 
     await fila()
-    expect(await secciones()).toEqual({ contexto: true, sesion: true, semana: false, leyenda: true })
+    expect(await secciones()).toEqual({ contexto: true, sesion: true, consumo: false, leyenda: true })
 
-    await ui.press({ key: 'pestana-semana' })
+    await ui.press({ key: 'pestana-consumo' })
     await fila()
-    expect(await secciones()).toEqual({ contexto: false, sesion: false, semana: true, leyenda: true })
+    expect(await secciones()).toEqual({ contexto: false, sesion: false, consumo: true, leyenda: true })
 
     await ui.press({ key: 'pestana-inicio' })
-    expect(await secciones()).toEqual({ contexto: true, sesion: true, semana: false, leyenda: true })
+    expect(await secciones()).toEqual({ contexto: true, sesion: true, consumo: false, leyenda: true })
     await ui.unmount()
   })
 
@@ -2817,7 +2851,7 @@ describe('pestañas y agentes en el panel', () => {
       expect(primera[3]?.props.dimColor).toBe(true)
     }
 
-    for (const key of ['pestana-inicio', 'pestana-semana']) {
+    for (const key of ['pestana-inicio', 'pestana-consumo']) {
       await ui.press({ key })
       await revisar()
     }
@@ -2844,16 +2878,18 @@ describe('pestañas y agentes en el panel', () => {
       return textos
     }
 
-    // Una pestaña guardada vuelve tal cual.
-    const semana = await sesion('semana')
-    expect(semana).toContain('Esta semana')
-    expect(semana).not.toContain('ctx   ')
+    // La pestaña guardada vuelve tal cual y la clave vieja `semana` abre Consumo.
+    for (const guardada of ['consumo', 'semana']) {
+      const textos = await sesion(guardada)
+      expect(textos.some(t => t.startsWith('SEMANA '))).toBe(true)
+      expect(textos).not.toContain('ctx   ')
+    }
 
     // Inválido, de otro tipo, las claves viejas o nada: abre Inicio.
     for (const invalido of ['otra', 'flujo', 'historial', 7, true, null, { pestana: 'flujo' }, undefined]) {
       const textos = await sesion(invalido)
       expect(textos).toContain('ctx   ')
-      expect(textos).not.toContain('Esta semana')
+      expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
     }
   })
 
@@ -2871,20 +2907,21 @@ describe('pestañas y agentes en el panel', () => {
     await ui.unmount()
   })
 
-  test('Carpeta abre la carpeta desde otra pestaña sin cambiar de pestaña', async ($, on) => {
+  test('/panel carpeta abre la carpeta desde otra pestaña sin cambiar de pestaña', async ($, on) => {
     const { guardados } = preparar(on)
     const root = 'D:\\GitHub-Personal\\mods-claude'
     const { corridas, avisos } = motorCarpeta(on, root, {})
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    await ui.press({ key: 'pestana-semana' })
-    expect(guardados.get('prefs:pestana')).toBe('semana')
+    await ui.press({ key: 'pestana-consumo' })
+    expect(guardados.get('prefs:pestana')).toBe('consumo')
 
-    await ui.press({ key: 'carpeta' })
+    const abierto = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(abierto.text).toBe(`Carpeta abierta: ${root}`)
     expect(corridas).toEqual([{ argv: WINDOWS, cwd: root }])
     expect(avisos).toEqual([])
-    expect(guardados.get('prefs:pestana')).toBe('semana')
+    expect(guardados.get('prefs:pestana')).toBe('consumo')
     expect(await textosDe(ui)).not.toContain('ctx   ')
     expect(await ui.find({ type: 'Button', key: 'pestana-inicio' })).toBeDefined()
     await ui.unmount()
@@ -4379,7 +4416,7 @@ describe('opencode en el panel', () => {
   const FUERA = inicioSemana(MEDIDA.rateLimits, AHORA) - 3_600_000
   const COLOR_SUB = 'purple_FOR_SUBAGENTS_ONLY'
 
-  /** 300k de Opus 5.5 high en esta sesión (la semana también los suma). */
+  /** 300k de Opus 5.5 high en esta sesión (el consumo también los suma). */
   const USO_CLAUDE = { 'uso:s1': { [HORA_ACTUAL]: { [clave('claude-opus-5-5', 'high')]: [200_000, 100_000, 0, 0] } } }
 
   const REGISTRO: RegistroOpencode = {
@@ -4441,12 +4478,16 @@ describe('opencode en el panel', () => {
   const lanzar = ($: Engine, description: string) =>
     $.agent.spawn({ tool_use_id: description, prompt: 'prueba', description, subagentType: 'impl-o:qcc-trabajador' })
 
-  type Vista = 'inicio' | 'semana' | 'agentes'
+  type Vista = 'inicio' | 'consumo' | 'agentes'
   type Nodo = { type: string; key: unknown; text: string; props: Record<string, unknown> }
 
   /** Todos los nodos de una pestaña recién montada, con su texto y sus props (colores incluidos). */
   async function dibujar($: Engine, vista: Vista, columnas = 40): Promise<Nodo[]> {
-    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columnas + MARCO }, surface: 'terminal' })
+    const ui = await $.ui.mount({
+      ...PANE,
+      props: { ...PANE.props, bodyColumns: columnas + MARCO, scroll: { offset: 0, bodyRows: 40 } },
+      surface: 'terminal',
+    })
     await ui.press({ key: `pestana-${vista}` })
     const nodos = (await ui.findAll({})).map(n => ({ type: n.type, key: n.key, text: n.text ?? '', props: n.props }))
     await ui.unmount()
@@ -4456,16 +4497,16 @@ describe('opencode en el panel', () => {
 
   const dibujarTodo = async ($: Engine) => ({
     inicio: await dibujar($, 'inicio'),
-    semana: await dibujar($, 'semana'),
+    consumo: await dibujar($, 'consumo'),
     agentes: await dibujar($, 'agentes'),
   })
 
-  /** Los nodos desde la caja `key` hasta el pie del panel. */
+  /** Los nodos desde la caja `key` hasta el final del panel. */
   function desdeCaja(nodos: Nodo[], key: string): Nodo[] {
     const i = nodos.findIndex(n => n.type === 'Box' && n.key === key)
     expect(i).toBeGreaterThan(-1)
 
-    return nodos.slice(i, nodos.findIndex(n => n.key === 'pie-carpeta'))
+    return nodos.slice(i)
   }
 
   const textosDesde = (nodos: Nodo[], key: string) => desdeCaja(nodos, key).filter(n => n.type === 'Text').map(n => n.text)
@@ -4475,6 +4516,10 @@ describe('opencode en el panel', () => {
     nodos.filter(n => n.type === 'Box' && String(n.key).startsWith(prefijo)).map(n => n.text.replace(/ +/g, ' '))
 
   const subtotales = (nodos: Nodo[]) => nodos.filter(n => n.type === 'Text' && /^Claude .* · opencode /.test(n.text)).map(n => n.text)
+
+  /** La leyenda de la fila `origen` de la composición de Consumo: «Claude 62 % · opencode 38 %» o «directo … · sub …». */
+  const leyendaOrigen = (nodos: Nodo[]) =>
+    nodos.find(n => n.type === 'Text' && n.props.dimColor === true && /^(Claude|directo) \d/.test(n.text))?.text
 
   /** La fila de «Esta sesión» de un modelo y esfuerzo: el color de su ■, su « xN» y el color de su barra. */
   function filaDe(nodos: Nodo[], nombre: string) {
@@ -4506,7 +4551,7 @@ describe('opencode en el panel', () => {
     // Control: con datos válidos cambian las tres.
     extension.valor = datos({ registro: REGISTRO, sesion: REGISTRO, agentes: [deOpencode()] })
     const con = await dibujarTodo($)
-    for (const vista of ['inicio', 'semana', 'agentes'] as const) expect(con[vista]).not.toEqual(sin[vista])
+    for (const vista of ['inicio', 'consumo', 'agentes'] as const) expect(con[vista]).not.toEqual(sin[vista])
   })
 
   test('con datos, la sección sin nada de opencode se dibuja igual que sin datos y sin subtotales', async ($, on) => {
@@ -4518,52 +4563,98 @@ describe('opencode en el panel', () => {
     extension.valor = datos({ registro: { [FUERA]: { 'DeepSeek 4.1|medium': [5_000_000, 0, 0, 0] } } })
     const fuera = await dibujarTodo($)
     expect(fuera).toEqual(sin)
-    expect([...subtotales(fuera.inicio), ...subtotales(fuera.semana)]).toEqual([])
+    expect(subtotales(fuera.inicio)).toEqual([])
+    expect(leyendaOrigen(fuera.consumo)).not.toContain('opencode')
 
-    // Solo la semana tiene algo: la sesión y los agentes quedan iguales.
+    // Solo el consumo tiene algo: la sesión y los agentes quedan iguales.
     extension.valor = datos({ registro: REGISTRO })
-    const soloSemana = await dibujarTodo($)
-    expect(subtotales(soloSemana.semana)).toHaveLength(1)
-    expect(soloSemana.inicio).toEqual(sin.inicio)
-    expect(soloSemana.agentes).toEqual(sin.agentes)
+    const soloConsumo = await dibujarTodo($)
+    expect(leyendaOrigen(soloConsumo.consumo)).toMatch(/^Claude \d+ % · opencode \d+ %$/)
+    expect(soloConsumo.inicio).toEqual(sin.inicio)
+    expect(soloConsumo.agentes).toEqual(sin.agentes)
   })
 
-  test('«Esta semana» mezcla las filas de los dos, con % y barra sobre el total, subtotales y días sumados', async ($, on) => {
+  test('«Semana» mezcla las filas de los dos, con cabecera, filas, composición y evolución', async ($, on) => {
     const registro = { ...REGISTRO, [FUERA]: { 'DeepSeek 4.1|medium': [5_000_000, 0, 0, 0] } } as RegistroOpencode
     preparar(on, datos({ registro }), {
       ...USO_CLAUDE,
       'uso:otra': { [HORA_ACTUAL - DIA_MS]: { [clave('claude-sonnet-5-5', 'low')]: [100_000, 0, 0, 0] } },
     })
     await $.session.measure(MEDIDA)
-    const nodos = await dibujar($, 'semana')
+    const nodos = await dibujar($, 'consumo')
 
     expect(cajasCon(nodos, 's-')).toEqual([
-      `DeepSeek 4.1 medium 400k 100k${barra(40, 33)} ${pct(40)}`,
-      `Opus 5.5 high 300k 100k${barra(30, 33)} ${pct(30)}`,
-      `GLM 5.3 — 200k 0${barra(20, 33)} ${pct(20)}`,
-      `Sonnet 5.5 low 100k 0${barra(10, 33)} ${pct(10)}`,
+      'DeepSeek 4.1 medium█████████████ 400k',
+      'Opus 5.5 high ██████████░░░ 300k',
+      'GLM 5.3 — ███████░░░░░░ 200k',
+      'Sonnet 5.5 low ███░░░░░░░░░░ 100k',
     ])
-    expect(textosDesde(nodos, 'tabla-s').slice(0, 2)).toEqual(['Esta semana', '1M · sal 200k'])
-    expect(subtotales(nodos)).toEqual(['Claude 400k · opencode 600k'])
-    expect(cajasCon(nodos, 'dia-')).toEqual([
-      `${etiquetaDia(AHORA - DIA_MS)} ${barra((300 / 700) * 100, 26)} 300k`,
-      `${etiquetaDia(AHORA)} ${barra(100, 26)} 700k`,
+    expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
+      'SEMANA 1M · sal 200k',
+      expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
     ])
+    expect(leyendaOrigen(nodos)).toBe('Claude 40 % · opencode 60 %')
+    const ini = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-evolucion')
+    const fin = nodos.findIndex((n, i) => i > ini && n.type === 'Box')
+    const evo = nodos.slice(ini + 1, fin)
+    expect(evo.every(n => n.type === 'Text')).toBe(true)
+    const filas = evo.filter(n => n.props.wrap === 'truncate-end')
+    expect(filas).toHaveLength(4)
+    expect(filas[0]?.text).toContain('máx 700k')
   })
 
-  test('«Esta semana» sin filas de Claude sale con las de opencode', async ($, on) => {
+  test('«Semana» junta en «otros» las filas chicas y deja encabezado y pie iguales', async ($, on) => {
+    preparar(on, datos({}), {
+      'uso:s1': {
+        [HORA_ACTUAL]: {
+          [clave('claude-opus-5-5', 'high')]: [600_000, 0, 0, 0],
+          [clave('claude-opus-5-5', 'medium')]: [300_000, 0, 0, 0],
+        },
+      },
+      'uso:otra': {
+        [HORA_ACTUAL]: {
+          [clave('claude-fable-5-1', 'high')]: [95_000, 0, 0, 0],
+          [clave('claude-haiku-5-5', 'low')]: [3_000, 0, 0, 0],
+          [clave('claude-sonnet-5-5', 'low')]: [2_000, 0, 0, 0],
+        },
+      },
+    })
+    await $.session.measure(MEDIDA)
+    const nodos = await dibujar($, 'consumo')
+
+    const textos = textosDesde(nodos, 'tabla-s')
+    expect(textos.some(t => t.includes('otros'))).toBe(true)
+    expect(textos.some(t => t.includes('Haiku 5.5') || t.includes('Sonnet 5.5'))).toBe(false)
+    expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
+      'SEMANA 1M · sal 0',
+      expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
+    ])
+    expect(subtotales(nodos)).toEqual([])
+    expect(leyendaOrigen(nodos)).toBe('directo 100 % · sub 0 %')
+  })
+
+  test('«Semana» sin filas de Claude sale con las de opencode', async ($, on) => {
     preparar(on, datos({ registro: REGISTRO }))
     await $.session.measure(MEDIDA)
-    const nodos = await dibujar($, 'semana')
+    const nodos = await dibujar($, 'consumo')
 
     expect(cajasCon(nodos, 's-')).toEqual([
-      `DeepSeek 4.1 medium 400k 100k${barra(200 / 3, 33)} ${pct(200 / 3)}`,
-      `GLM 5.3 — 200k 0${barra(100 / 3, 33)} ${pct(100 / 3)}`,
+      'DeepSeek 4.1 medium█████████████ 400k',
+      'GLM 5.3 — ███████░░░░░░ 200k',
     ])
     expect(textosDesde(nodos, 'tabla-s')).not.toContain('sin respuestas anotadas todavía')
-    expect(textosDesde(nodos, 'tabla-s')[1]).toBe('600k · sal 100k')
-    expect(subtotales(nodos)).toEqual(['Claude 0 · opencode 600k'])
-    expect(cajasCon(nodos, 'dia-')).toHaveLength(2)
+    expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
+      'SEMANA 600k · sal 100k',
+      expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
+    ])
+    expect(leyendaOrigen(nodos)).toBe('Claude 0 % · opencode 100 %')
+    const ini = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-evolucion')
+    const fin = nodos.findIndex((n, i) => i > ini && n.type === 'Box')
+    const evo = nodos.slice(ini + 1, fin)
+    expect(evo.every(n => n.type === 'Text')).toBe(true)
+    const filas = evo.filter(n => n.props.wrap === 'truncate-end')
+    expect(filas).toHaveLength(4)
+    expect(filas[0]?.text).toContain('máx 400k')
   })
 
   test('«Esta sesión» suma lo de opencode a la tabla, con su línea de subtotales', async ($, on) => {
@@ -4592,13 +4683,13 @@ describe('opencode en el panel', () => {
     }
   })
 
-  test('lo de opencode va en el tramo de subagentes en la sesión y en el directo en la semana', async ($, on) => {
+  test('lo de opencode va en el tramo de subagentes en la sesión y en el directo en Consumo', async ($, on) => {
     const { extension } = preparar(on, datos({ registro: REGISTRO, sesion: REGISTRO }), USO_CLAUDE)
     await $.session.measure(MEDIDA)
 
-    const semana = await dibujar($, 'semana')
-    const enSemana = semana.slice(semana.findIndex(n => String(n.key).startsWith('s-DeepSeek 4.1-medium-')))
-    expect(enSemana.find(esBarraDeFila)?.props.color).toBe('claude')
+    const consumo = await dibujar($, 'consumo')
+    const enConsumo = consumo.slice(consumo.findIndex(n => String(n.key).startsWith('s-DeepSeek 4.1-medium-')))
+    expect(enConsumo.find(esBarraDeFila)?.props.color).toBe('claude')
 
     const conClaude = await dibujar($, 'inicio')
     expect(filaDe(conClaude, 'Opus 5.5-high').barra).toBe('claude')
@@ -4746,10 +4837,10 @@ describe('opencode en el panel', () => {
 
       for (const columnas of [40, 32]) {
         const inicio = await dibujar($, 'inicio', columnas)
-        const semana = await dibujar($, 'semana', columnas)
+        const consumo = await dibujar($, 'consumo', columnas)
         const agentes = await dibujar($, 'agentes', columnas)
 
-        for (const dentro of [desdeCaja(inicio, 'tabla-n'), desdeCaja(semana, 'tabla-s'), desdeCaja(agentes, 'agentes')]) {
+        for (const dentro of [desdeCaja(inicio, 'tabla-n'), desdeCaja(consumo, 'consumo'), desdeCaja(agentes, 'agentes')]) {
           // Una línea es una caja en fila o un texto suelto; la nota del pie la recorta la terminal (`truncate-end`).
           const lineas = dentro
             .filter(n => (n.type === 'Box' ? n.props.flexDirection !== 'column' && !String(n.key).startsWith('nota-') : n.type === 'Text'))
@@ -4760,7 +4851,12 @@ describe('opencode en el panel', () => {
         }
 
         const linea = `Claude 99,9M · opencode ${cifra}`
-        expect([subtotales(inicio), subtotales(semana)]).toEqual([[linea], [linea]])
+        const pctClaude = Math.round((99_900_000 / (99_900_000 + total)) * 100)
+        const pctOpencode = Math.round((total / (99_900_000 + total)) * 100)
+        const leyenda = `Claude ${pctClaude} % · opencode ${pctOpencode} %`
+        const leyendaVisible = columnas === 40 ? leyenda : `${leyenda.slice(0, columnas - 14).trimEnd()}…`
+        expect(subtotales(inicio)).toEqual([linea])
+        expect(leyendaOrigen(consumo)).toBe(leyendaVisible)
         expect(filaDe(inicio, 'DeepSeek 4.1-medium')).toMatchObject({ cuadrado: 'success', x: ' x12' })
         // A 40 nada se recorta.
         if (columnas === 40) {
@@ -4786,7 +4882,7 @@ describe('opencode en el panel', () => {
     await paso($, 'claude-opus-5-5', 'high', 'ag-Revisar API')
     await $.tool.call({ tool: 'Edit', file_path: 'src/a.ts' })
     await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 10, isAborted: false, turnId: 't' })
-    // El tick de 30 s vuelve a leer la semana.
+    // El tick de 30 s vuelve a leer el consumo.
     await reloj.advance(30_000)
     await reloj.settle()
     await dibujarTodo($)

@@ -2,7 +2,7 @@
 
 import type { AgenteOpencode, AgenteVisto, ArchivoTocado } from '../types'
 import { duracion, tokens } from './formato'
-import { familia, nombreEsfuerzo } from './semana'
+import { familia, nombreEsfuerzo } from './consumo'
 
 /** Cuántos agentes se guardan: al pasarse se cae el terminado más viejo o, si ninguno terminó, el más viejo de todos. */
 export const TOPE_AGENTES = 40

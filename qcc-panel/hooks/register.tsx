@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Color, EngineInterface, Register, SessionContextUsage, SessionRateLimit, TurnStepResult } from 'claude-code'
 
-import type { Actividad, DatosOpencode, Esfuerzo, FilaSemana, Medida, Pestana, RegistroOpencode, Semana } from '../types'
+import type { Actividad, Consumo, DatosOpencode, Esfuerzo, FilaConsumo, Medida, Periodo, Pestana, RegistroOpencode } from '../types'
 import {
   agentesEnCurso,
   anotarAgente,
@@ -26,10 +26,8 @@ import type { SistemaCarpeta } from './carpeta'
 import { rutaLimites, snapshotLimites } from './limites'
 import {
   aDesglose,
-  barra,
   barraPartida,
   conPulso,
-  cuando,
   cuotaUsado,
   desgloseTramos,
   etiquetasAlineadas,
@@ -43,6 +41,7 @@ import {
   ordenLeyenda,
   pct,
   pctParte,
+  periodoValido,
   pestanaValida,
   relleno,
   repartir,
@@ -57,28 +56,37 @@ import {
 import type { TrozoBarra } from './formato'
 import {
   PREFIJO,
+  PREFIJO_ARCHIVO,
   RETENCION_MS,
   anotar,
+  archivar,
   clave,
+  comoArchivo,
   comoRegistro,
+  compararAnterior,
+  conArchivo,
   conOpencode,
   estadoActividad,
   estadoDeFila,
-  etiquetaDia,
   familia,
   idFila,
   idsDeActividad,
-  inicioSemana,
+  inicioDeDia,
+  juntarOtros,
   leerDatosOpencode,
   iniciarPeticion,
+  mesDe,
+  mesesEnRango,
   nombreEsfuerzo,
   limpiarPendientes,
-  podar,
+  rangoPeriodo,
   resumir,
   unirOrigenes,
   terminarPeticion,
-} from './semana'
-import type { NivelEsfuerzo, Registro, Uso } from './semana'
+} from './consumo'
+import type { NivelEsfuerzo, Registro, Uso } from './consumo'
+import { evolucion } from './evolucion'
+import { cabeceraConsumo, composicion, origenes } from './graficos'
 
 const PANEL = 'qcc-panel'
 const COLUMNAS = 40
@@ -101,9 +109,10 @@ const esfuerzo = atom({ plugin: 'panel', key: 'esfuerzo' } as const, null)
 const ahora = atom({ plugin: 'panel', key: 'ahora' } as const, 0)
 const desglose = atom({ plugin: 'panel', key: 'desglose' } as const, null)
 const precisando = atom({ plugin: 'panel', key: 'precisando' } as const, false)
-const semana = atom({ plugin: 'panel', key: 'semana' } as const, null)
+const consumo = atom({ plugin: 'panel', key: 'consumo' } as const, null)
 const sesion = atom({ plugin: 'panel', key: 'sesion' } as const, null)
 const pestana = atom({ plugin: 'panel', key: 'pestana' } as const, 'inicio')
+const periodo = atom({ plugin: 'panel', key: 'periodo' } as const, 'semana')
 const actividad = atom({ plugin: 'panel', key: 'actividad' } as const, {})
 const home = atom({ plugin: 'panel', key: 'home' } as const, null)
 const cache = atom({ plugin: 'panel', key: 'cache' } as const, null)
@@ -120,14 +129,26 @@ const COLOR_ACTIVIDAD = { activo: 'success', espera: 'warning', inactivo: 'subtl
 /** El estado de toda la sesión en la cabecera del panel: el de la fila más activa de «Esta sesión». */
 const TEXTO_ACTIVIDAD = { activo: '● trabajando', espera: '◐ esperando', inactivo: '○ en reposo' } as const
 
-/** La pestaña abierta. Fuera del prefijo `uso:`: la poda y la suma de la semana no la tocan. */
+/** La pestaña abierta. Fuera del prefijo `uso:`: el archivado y la suma del consumo no la tocan. */
 const PREF_PESTANA = 'prefs:pestana'
 
-/** Color del tramo de subagentes en las dos tablas («Esta sesión» y «Esta semana»). */
+/** El periodo abierto en la pestaña Consumo; fuera del prefijo `uso:` por la misma razón. */
+const PREF_PERIODO = 'prefs:periodo'
+
+/** Color del tramo de subagentes en las tablas («Esta sesión» y «Consumo»). */
 const COLOR_SUB = 'purple_FOR_SUBAGENTS_ONLY'
 
 /** Columnas de las cifras de cada fila: total (7) + salida (7). */
 const COLUMNAS_CIFRAS = 14
+
+/** Líneas de arriba de la tarjeta de Consumo: cabecera del panel, pestañas y LÍMITES con su borde. */
+const LINEAS_ARRIBA = 10
+/** Líneas fijas de la tarjeta de Consumo: botones 1, cabecera 2, evolución 5, leyenda 1, composición 2, separaciones y borde 6. */
+const LINEAS_FIJAS = 17
+/** Columnas que reserva la evolución para ` máx ` más el número más largo de `tokens`. */
+const ANCHO_MAXIMO = 12
+/** Mismas horas que `HORAS_REGISTRO` de la extensión panel-opencode. */
+const HORAS_REGISTRO_OPENCODE = 192
 
 // Las escrituras al store van en fila: el hilo principal y los subagentes responden a la vez.
 let cola: Promise<unknown> = Promise.resolve()
@@ -154,6 +175,15 @@ function clavesDeOpencode(registro: RegistroOpencode | null | undefined): Set<st
   return claves
 }
 
+/** `true` si el consumo tiene la forma vigente (cuentas y tramos propios y en cada fila); una de versión anterior se trata como `null`. */
+function esConsumoVigente(c: Consumo | null | undefined): c is Consumo {
+  if (typeof c !== 'object' || c === null) return false
+  const forma = c as unknown as { cuentas?: unknown; tramos?: unknown; filas?: unknown }
+  if (!Array.isArray(forma.cuentas) || !Array.isArray(forma.tramos) || !Array.isArray(forma.filas)) return false
+
+  return forma.filas.every(fila => typeof fila === 'object' && fila !== null && Array.isArray((fila as { cuentas?: unknown }).cuentas))
+}
+
 /**
  * Una clave por sesión: dos terminales abiertas no se pisan la misma clave.
  * Se cuenta todo lo que la API informó, hilo principal y subagentes.
@@ -171,27 +201,64 @@ async function anotarUso(
     const antes = comoRegistro(await $.store.get(k))
     await $.store.set(k, anotar(antes, t, clave(modelo, nivel, subagente), uso))
   })
-  await releerSemana($)
+  await releerConsumo($)
 }
 
 /**
  * Suma todas las sesiones del store (lee también lo que otras terminales escribieron)
- * y, aparte, solo la clave de esta sesión, entera.
+ * y, aparte, solo la clave de esta sesión, entera. Con mes, año o todo lee además el
+ * archivo mensual del rango; hoy y semana no lo tocan.
  */
-async function releerSemana($: EngineInterface) {
+async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
   try {
     const t = await $.clock.now()
     const m = await read($, medida)
-    const propia = `${PREFIJO}${await $.session.id()}`
-    const registros: Registro[] = []
+    const p = periodoElegido ?? (await read($, periodo)) ?? 'semana'
+    const idPropia = await $.session.id()
+    const limites = m?.limites ?? []
+    const usos = new Map<string, Registro>()
     let deEsta: Registro = {}
-    for (const k of await $.store.keys()) {
+    const claves = await $.store.keys()
+    for (const k of claves) {
       if (!k.startsWith(PREFIJO)) continue
       const r = comoRegistro(await $.store.get(k))
-      registros.push(r)
-      if (k === propia) deEsta = r
+      usos.set(k.slice(PREFIJO.length), r)
+      if (k === `${PREFIJO}${idPropia}`) deEsta = r
     }
-    await update($, semana, () => unirOrigenes(resumir(registros, inicioSemana(m?.limites ?? [], t), t)))
+    const archivos = new Map<string, Registro>()
+    if (p === 'mes' || p === 'anio' || p === 'todo') {
+      let clavesArchivo: string[]
+      if (p === 'todo') {
+        clavesArchivo = claves.filter(k => k.startsWith(PREFIJO_ARCHIVO))
+      } else {
+        const rangoBase = rangoPeriodo(p, limites, t, null)
+        clavesArchivo = mesesEnRango(Math.min(rangoBase.desde, rangoBase.anterior?.desde ?? rangoBase.desde), t)
+          .map(mes => `${PREFIJO_ARCHIVO}${mes}`)
+      }
+      for (const k of clavesArchivo) {
+        if (!claves.includes(k)) continue
+        for (const [id, r] of Object.entries(comoArchivo(await $.store.get(k)))) {
+          archivos.set(id, { ...(archivos.get(id) ?? {}), ...r })
+        }
+      }
+    }
+    const registros: Registro[] = []
+    for (const id of new Set([...usos.keys(), ...archivos.keys()])) {
+      const combinado = conArchivo(usos.get(id) ?? {}, archivos.get(id) ?? {})
+      registros.push(combinado)
+      if (id === idPropia) deEsta = combinado
+    }
+    let primero: number | null = null
+    for (const r of registros) {
+      for (const k of Object.keys(r)) {
+        const n = Number(k)
+        if (Number.isFinite(n) && (primero === null || n < primero)) primero = n
+      }
+    }
+    const rango = rangoPeriodo(p, limites, t, primero)
+    const resumen = resumir(registros, rango.desde, t, { unidad: rango.unidad, desde: rango.tramoDesde, hasta: rango.tramoHasta })
+    const anterior = compararAnterior(registros, rango, primero)
+    await update($, consumo, () => (anterior === null ? { ...resumen, periodo: p } : { ...resumen, periodo: p, anterior }))
     await update($, sesion, () => resumir([deEsta], 0))
   } catch {
     // Sin store la sección queda como estaba.
@@ -211,16 +278,29 @@ async function marcarActividad($: EngineInterface, cambio: (a: Actividad, t: num
   }
 }
 
-/** Lo de hace más de 15 días se borra: la semana del límite nunca mira tan atrás. */
-async function podarStore($: EngineInterface) {
+/** Lo de hace más de 15 días se archiva por día en `archivo:AAAA-MM`: la semana del límite nunca mira tan atrás. */
+async function archivarStore($: EngineInterface) {
   await enFila(async () => {
-    const desde = (await $.clock.now()) - RETENCION_MS
+    const corte = inicioDeDia((await $.clock.now()) - RETENCION_MS)
     for (const k of await $.store.keys()) {
       if (!k.startsWith(PREFIJO)) continue
-      const leido = comoRegistro(await $.store.get(k))
-      const queda = podar(leido, desde)
-      if (queda === null) await $.store.delete(k)
-      else if (Object.keys(queda).length < Object.keys(leido).length) await $.store.set(k, queda)
+      const id = k.slice(PREFIJO.length)
+      const registro = comoRegistro(await $.store.get(k))
+      const { quedan, dias } = archivar(registro, corte)
+      if (Object.keys(dias).length === 0) continue
+      const porMes = new Map<string, Registro>()
+      for (const [dia, porClave] of Object.entries(dias)) {
+        const mes = mesDe(Number(dia))
+        porMes.set(mes, { ...(porMes.get(mes) ?? {}), [dia]: porClave })
+      }
+      for (const [mes, diasDelMes] of porMes) {
+        const kArchivo = `${PREFIJO_ARCHIVO}${mes}`
+        const archivo = comoArchivo(await $.store.get(kArchivo))
+        archivo[id] = { ...(archivo[id] ?? {}), ...diasDelMes }
+        await $.store.set(kArchivo, archivo)
+      }
+      if (quedan === null) await $.store.delete(k)
+      else await $.store.set(k, quedan)
     }
   })
 }
@@ -427,6 +507,22 @@ async function elegirPestana($: EngineInterface, p: Pestana) {
   }
 }
 
+/**
+ * Elige el periodo de la pestaña Consumo, lo recuerda entre sesiones y relee el consumo.
+ * Pulsar el periodo abierto no cambia nada.
+ */
+async function elegirPeriodo($: EngineInterface, p: Periodo) {
+  const actual = (await read($, periodo)) ?? 'semana'
+  if (p === actual) return
+  await update($, periodo, () => p)
+  try {
+    await $.store.set(PREF_PERIODO, p)
+  } catch {
+    // Sin store vale solo para esta sesión.
+  }
+  await releerConsumo($, p)
+}
+
 async function precisar($: EngineInterface) {
   let yaEstaba = false
   await update($, precisando, antes => {
@@ -450,13 +546,13 @@ function avisar($: EngineInterface, texto: string) {
     const r: unknown = $.ui.toast(texto)
     if (r instanceof Promise) r.catch(() => undefined)
   } catch {
-    // Sin aviso el botón sigue sin romper nada.
+    // Sin aviso, /panel carpeta y los avisos de contexto siguen sin romper nada.
   }
 }
 
 /**
  * Abre la raíz de la sesión en el explorador del sistema. La ruta va solo como `cwd`,
- * nunca como argumento ni por un shell; `onPress` nunca rechaza.
+ * nunca como argumento ni por un shell; nunca rechaza.
  */
 async function abrirCarpeta($: EngineInterface): Promise<string> {
   try {
@@ -524,7 +620,7 @@ async function releerTrasLimpiar($: EngineInterface) {
     // Queda lo limpiado; el próximo turno vuelve a medir.
   }
   // La sesión nueva tiene otra clave: «Esta sesión» arranca vacía.
-  await releerSemana($)
+  await releerConsumo($)
 }
 
 function abrir($: EngineInterface) {
@@ -533,7 +629,7 @@ function abrir($: EngineInterface) {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    // Cada paso va aparte: si uno falla, la semana, el tick y el panel igual arrancan.
+    // Cada paso va aparte: si uno falla, el consumo, el tick y el panel igual arrancan.
     try {
       await $.command.register({
         name: 'panel',
@@ -573,18 +669,24 @@ export const register: Register = on => {
     } catch {
       // Sin store arranca en «Inicio».
     }
+    try {
+      const guardado = periodoValido(await $.store.get(PREF_PERIODO))
+      await update($, periodo, () => guardado)
+    } catch {
+      // Sin store arranca en «Semana».
+    }
     await medirDesglose($, 'summary')
     try {
-      await podarStore($)
+      await archivarStore($)
     } catch {
-      // Podar es limpieza: si falla, se intenta en la próxima sesión.
+      // Archivar es limpieza: si falla, se intenta en la próxima sesión.
     }
-    await releerSemana($)
+    await releerConsumo($)
 
     // Mueve la cuenta regresiva y suma lo que otras sesiones anotaron; no llama a ningún modelo.
     $.clock.every(TICK_MS, () => {
       void $.clock.now().then(t => update($, ahora, () => t)).catch(() => undefined)
-      void releerSemana($)
+      void releerConsumo($)
     })
 
     // El pulso solo avanza (y redibuja) mientras alguna fila o agente de opencode está en curso; en reposo no redibuja.
@@ -644,7 +746,7 @@ export const register: Register = on => {
     }
     if (e.changed.includes('context')) await medirDesglose($, 'summary')
     // El reinicio del límite semanal decide dónde empieza la semana.
-    if (e.changed.includes('rateLimits')) await releerSemana($)
+    if (e.changed.includes('rateLimits')) await releerConsumo($)
 
     return next(e)
   })
@@ -804,9 +906,12 @@ export const register: Register = on => {
     const esf = await read($, esfuerzo)
     const d = await read($, desglose)
     const ocupado = await read($, precisando)
-    const sem = await read($, semana)
-    const ses = await read($, sesion)
+    const semLeido = await read($, consumo)
+    const sesLeido = await read($, sesion)
     const act = await read($, actividad)
+    const per = periodoValido(await read($, periodo))
+    const sem = esConsumoVigente(semLeido) && semLeido.periodo === per ? semLeido : null
+    const ses = esConsumoVigente(sesLeido) ? sesLeido : null
     // Atoms nuevos: tras un `/reload-plugins` el estado anterior puede no traerlos.
     const pestGuardada = (await read($, pestana)) ?? 'inicio'
     const cac = (await read($, cache)) ?? null
@@ -831,10 +936,6 @@ export const register: Register = on => {
     const interior = Math.max(1, e.props.bodyColumns - MARCO)
     const ancho = Math.max(6, Math.min(40, interior))
 
-    // Fila de un día: etiqueta (6) + espacio (1) + barra + total (7) = `ancho`.
-    const anchoBarraDia = Math.max(1, ancho - 6 - 1 - 7)
-    const maxDia = (s: Semana) => Math.max(1, ...s.dias.map(x => x.total))
-
     /**
      * La barra de una fila: un `Text` por tramo (principal, subagente y vacío), sin los vacíos.
      * Con `activa` (petición en curso) su parte llena destella con `conPulso` en `DESTELLO`, al ritmo del atom `fase`; fuera del destello cada tramo conserva su color.
@@ -858,41 +959,44 @@ export const register: Register = on => {
       ))
     }
 
+    /** Una fila es de opencode si su modelo|esfuerzo sale de las claves de su registro; las de Claude conservan su actividad. */
+    const esDeOpencode = (clavesOpencode: ReadonlySet<string>, f: FilaConsumo) =>
+      clavesOpencode.has(`${f.modelo}|${nombreEsfuerzo(f.esfuerzo)}`)
+    /** El « xN» de una fila: N = agentes en curso con su modelo·esfuerzo (0 sin ninguno). */
+    const enCurso = (clavesOpencode: ReadonlySet<string>, f: FilaConsumo) =>
+      esDeOpencode(clavesOpencode, f)
+        ? enCursoOpencode(datos?.agentes, f.modelo, f.esfuerzo)
+        : agentesEnCurso(ags, `${f.modelo} ${f.esfuerzo}`)
+    /** El estado de una fila para su ■: activo, espera o inactivo. */
+    const estadoFila = (clavesOpencode: ReadonlySet<string>, f: FilaConsumo) =>
+      esDeOpencode(clavesOpencode, f)
+        ? (enCurso(clavesOpencode, f) > 0 ? 'activo' : 'inactivo')
+        : estadoDeFila(act, idsDeActividad(f), t)
+
     /**
-     * Tokens por modelo y esfuerzo: la misma tabla para la sesión y la semana.
-     * Cada tabla alinea en columnas las etiquetas de sus propias filas (familia · versión · esfuerzo).
+     * Tokens por modelo y esfuerzo de la sesión.
+     * Alinea en columnas las etiquetas de sus propias filas (familia · versión · esfuerzo).
      * Bajo cada fila va su barra con el % de la sección (barra + % = ancho).
      * Con `conActividad`, cada fila lleva un solo ■ y « xN» (`agentesEnCurso`, x0 sin ninguno). El ■ lleva el color
      * de la fila (`estadoDeFila`): verde si alguna petición está en vuelo, amarillo si espera, gris si está inactiva.
      * Con `conDesglose`, bajo la barra de cada fila con subagentes va su desglose (`desgloseTramos`).
-     * Con `conDias`, tras las filas va el total de cada día («por día»).
      * El encabezado lleva el total y la salida.
      */
     const tabla = (
       titulo: string,
       prefijo: string,
-      s: Semana | null,
+      s: Consumo | null,
       desde: string | null,
       conActividad = false,
       conDesglose = false,
-      conDias = false,
       cabecera: JSX.Element | null = null,
       subtotales: { claude: number; opencode: number } | null = null,
       clavesOpencode: ReadonlySet<string> = new Set(),
     ) => {
       const conSalida = s === null ? '' : totalConSalida(s.total, s.salida)
-      // Una fila de opencode sale de las claves de su registro; las de Claude conservan su actividad.
-      const esDeOpencode = (f: FilaSemana) => clavesOpencode.has(`${f.modelo}|${nombreEsfuerzo(f.esfuerzo)}`)
-      // El « xN» de una fila: N = agentes en curso con su modelo·esfuerzo (x0 sin ninguno).
-      const enCurso = (f: FilaSemana) =>
-        esDeOpencode(f)
-          ? enCursoOpencode(datos?.agentes, f.modelo, f.esfuerzo)
-          : agentesEnCurso(ags, `${f.modelo} ${f.esfuerzo}`)
-      const estadoFila = (f: FilaSemana) =>
-        esDeOpencode(f) ? (enCurso(f) > 0 ? 'activo' : 'inactivo') : estadoDeFila(act, idsDeActividad(f), t)
       // Las etiquetas van en columnas y dejan sitio a las cifras y, con `conActividad`, al sufijo « ■ xN».
       const anchoSufijo =
-        conActividad && s !== null ? Math.max(0, ...s.filas.map(f => ' ■ x'.length + String(enCurso(f)).length)) : 0
+        conActividad && s !== null ? Math.max(0, ...s.filas.map(f => ' ■ x'.length + String(enCurso(clavesOpencode, f)).length)) : 0
       const etiquetas =
         s !== null ? etiquetasAlineadas(s.filas, Math.max(1, interior - COLUMNAS_CIFRAS - anchoSufijo)) : []
 
@@ -932,9 +1036,9 @@ export const register: Register = on => {
                       <Box flexGrow={1}>
                         <Text wrap="truncate-end">{etiquetas[indice] ?? ''}</Text>
                         {conActividad && (
-                          <Text color={COLOR_ACTIVIDAD[estadoFila(f)]}>{' ■'}</Text>
+                          <Text color={COLOR_ACTIVIDAD[estadoFila(clavesOpencode, f)]}>{' ■'}</Text>
                         )}
-                        {conActividad && <Text dimColor>{` x${enCurso(f)}`}</Text>}
+                        {conActividad && <Text dimColor>{` x${enCurso(clavesOpencode, f)}`}</Text>}
                       </Box>
                       <Text>{tokens(f.total).padStart(7)}</Text>
                       <Text dimColor>{tokens(f.salida).padStart(7)}</Text>
@@ -944,7 +1048,7 @@ export const register: Register = on => {
                         parte,
                         ((f.sub ?? 0) / s.total) * 100,
                         Math.max(1, ancho - 7),
-                        conActividad && estadoFila(f) === 'activo',
+                        conActividad && estadoFila(clavesOpencode, f) === 'activo',
                       )}
                       <Text dimColor>{pct(parte).padStart(7)}</Text>
                     </Box>
@@ -962,18 +1066,6 @@ export const register: Register = on => {
             <Text key={`subtotales-${prefijo}`} dimColor wrap="truncate-end">
               {lineaSubtotales(subtotales.claude, subtotales.opencode, Math.min(interior, COLUMNAS))}
             </Text>
-          )}
-          {conDias && s !== null && s.dias.length > 0 && (
-            <Box flexDirection="column" marginTop={1}>
-              <Text dimColor>por día</Text>
-              {s.dias.map(dia => (
-                <Box key={`dia-${dia.inicio}`}>
-                  <Text>{`${etiquetaDia(dia.inicio).padEnd(6)} `}</Text>
-                  <Text color="claude">{barra((dia.total / maxDia(s)) * 100, anchoBarraDia)}</Text>
-                  <Text dimColor>{tokens(dia.total).padStart(7)}</Text>
-                </Box>
-              ))}
-            </Box>
           )}
           {s !== null && (desde !== null || s.total > 0) && (
             <Box key={`nota-${prefijo}`} marginTop={prefijo === 'n' ? 1 : 0}>
@@ -1008,11 +1100,11 @@ export const register: Register = on => {
 
     /**
      * Los botones de las pestañas, arriba de todo en todas las vistas, repartidos en filas según el ancho (cada uno mide `[ label ]`;
-     * las etiquetas son cortas para que los tres quepan en una fila de 32 columnas). «Carpeta» va al pie (`pieCarpeta`).
+     * las etiquetas son cortas para que los tres quepan en una fila de 32 columnas).
      */
     const botones = [
       { clave: 'pestana-inicio', pestana: 'inicio', hotkey: 'i', label: 'Inicio', alPulsar: () => elegirPestana($, 'inicio') },
-      { clave: 'pestana-semana', pestana: 'semana', hotkey: 's', label: 'Semana', alPulsar: () => elegirPestana($, 'semana') },
+      { clave: 'pestana-consumo', pestana: 'consumo', hotkey: 'c', label: 'Consumo', alPulsar: () => elegirPestana($, 'consumo') },
       ...(hayAgentes ? [{ clave: 'pestana-agentes', pestana: 'agentes', hotkey: 'a', label: 'Agentes', alPulsar: () => elegirPestana($, 'agentes') }] : []),
     ]
     const filaPestanas = (
@@ -1041,13 +1133,6 @@ export const register: Register = on => {
       </Box>
     )
 
-    /** «Carpeta», al pie de todas las vistas: abre la carpeta sin cambiar de pestaña. */
-    const pieCarpeta = (
-      <Box key="pie-carpeta" marginTop={1}>
-        <Button key="carpeta" hotkey="c" label="Carpeta" onPress={() => abrirCarpeta($)} />
-      </Box>
-    )
-
     /** Una tarjeta: borde redondeado del color de su sección y un hueco de 1 a cada lado (`MARCO`). */
     const tarjeta = (clave: string, color: Color, contenido: JSX.Element) => (
       <Box key={clave} flexDirection="column" borderStyle="round" borderColor={color} paddingX={1}>
@@ -1071,10 +1156,7 @@ export const register: Register = on => {
     const sesionUnida = ses === null ? null : unirOrigenes(ses)
     const sesionCon = conOpencode(sesionUnida, datos?.sesion, 'sub', 0, t)
     const sesionVista = sesionCon.semana
-    const semanaCon = conOpencode(sem, datos?.registro, 'directo', inicioSemana(limites, t), t)
-    const semanaVista = semanaCon.semana
     const clavesSesion = clavesDeOpencode(datos?.sesion)
-    const clavesSemana = clavesDeOpencode(datos?.registro)
     const estadoSesion = corriendoOpencode > 0 ? 'activo' : estadoDeFila(act, (sesionUnida?.filas ?? []).flatMap(idsDeActividad), t)
 
     /** La cabecera del panel, en todas las vistas: el nombre y el estado de la sesión (el de su fila más activa). */
@@ -1181,7 +1263,7 @@ export const register: Register = on => {
     )
 
     /**
-     * Leyenda de los tramos de las barras de las dos tablas; se dibuja en «Inicio» y en «Semana».
+     * Leyenda de los tramos de las barras de las dos tablas; se dibuja en «Inicio» y en «Consumo».
      * Va en filas (`repartir`) y ninguna pasa de 32 columnas.
      */
     const entradasLeyenda = [
@@ -1224,41 +1306,220 @@ export const register: Register = on => {
           {filaPestanas}
           {bloqueLimites}
           {bloqueAgentes}
-          {pieCarpeta}
         </Box>
       )
     }
 
-    if (pest === 'semana') {
+    if (pest === 'consumo') {
+      const semUnida = sem === null ? null : unirOrigenes(sem)
+      const clavesPorDia = per === 'todo' && datos?.porDia !== undefined ? Object.keys(datos.porDia).map(Number) : []
+      let primero = sem?.registroDesde ?? null
+      if (clavesPorDia.length > 0) {
+        const masViejo = Math.min(...clavesPorDia)
+        primero = primero === null ? masViejo : Math.min(primero, masViejo)
+      }
+      const rango = rangoPeriodo(per, limites, t, primero)
+      const registroOp = per === 'hoy' || per === 'semana' ? datos?.registro : datos?.porDia
+      const conOp = conOpencode(semUnida, registroOp, 'directo', rango.desde, t, {
+        unidad: rango.unidad,
+        desde: rango.tramoDesde,
+        hasta: rango.tramoHasta,
+      })
+      const baseVista = conOp.semana
+      let vista: Consumo | null = null
+      if (semUnida !== null && baseVista !== null) {
+        const anteriorClaude = semUnida?.anterior
+        let anterior: number | undefined
+        if (typeof anteriorClaude === 'number') {
+          if (registroOp === undefined) {
+            anterior = anteriorClaude
+          } else {
+            const primeroOp =
+              per === 'hoy' || per === 'semana' ? t - HORAS_REGISTRO_OPENCODE * 3_600_000 : Number.NEGATIVE_INFINITY
+            const anteriorOp = compararAnterior([comoRegistro(registroOp)], rango, primeroOp)
+            if (anteriorOp !== null) anterior = anteriorClaude + anteriorOp
+          }
+        }
+        vista = {
+          ...baseVista,
+          periodo: per,
+          ...(anterior !== undefined ? { anterior } : {}),
+        }
+      }
+      const claudeSolo = semUnida
+      const sinHistorialOpencode =
+        (per === 'mes' || per === 'anio' || per === 'todo') && datos !== null && datos.porDia === undefined
+      const filasLibres =
+        typeof e.props.scroll?.bodyRows === 'number' ? e.props.scroll.bodyRows - LINEAS_ARRIBA - LINEAS_FIJAS : 6
+      const N = Math.min(10, Math.max(3, filasLibres))
+      const clavesPeriodo = clavesDeOpencode(registroOp)
+      const periodos: { clave: string; periodo: Periodo; hotkey: string; label: string }[] = [
+        { clave: 'periodo-hoy', periodo: 'hoy', hotkey: 'h', label: 'Hoy' },
+        { clave: 'periodo-semana', periodo: 'semana', hotkey: 's', label: 'Semana' },
+        { clave: 'periodo-mes', periodo: 'mes', hotkey: 'm', label: 'Mes' },
+        { clave: 'periodo-anio', periodo: 'anio', hotkey: 'y', label: 'Año' },
+        { clave: 'periodo-todo', periodo: 'todo', hotkey: 't', label: 'Todo' },
+      ]
+      const cabecera = vista === null ? null : cabeceraConsumo(vista, per, ancho)
+      const conDatos = vista !== null && vista.filas.length > 0
+      const ev = conDatos && vista !== null && vista.tramos.length > 0
+        ? evolucion(vista.tramos, vista.unidad, Math.max(1, ancho - ANCHO_MAXIMO), 4, t)
+        : null
+      const modelos = conDatos && vista !== null ? juntarOtros(vista, 0.005, N) ?? vista : null
+      const filasModelos = modelos?.filas ?? []
+      const maxFila = Math.max(0, ...filasModelos.map(f => f.total))
+      const enMarcha = filasModelos.map(f =>
+        (per === 'hoy' || per === 'semana') && esDeOpencode(clavesPeriodo, f) ? enCurso(clavesPeriodo, f) : 0,
+      )
+      const sufijo = Math.max(0, ...enMarcha.map(n => (n > 0 ? 4 + String(n).length : 0)))
+      const topeEtiqueta = Math.max(8, ancho - 12 - sufijo)
+      const etiquetasModelos = etiquetasAlineadas(filasModelos, topeEtiqueta)
+      const anchoEtiqueta = Math.max(0, ...etiquetasModelos.map(e => e.length))
+      const anchoBarraModelos = Math.max(4, ancho - 7 - anchoEtiqueta - sufijo - 1)
+      const claudeParaOrigen: Consumo = claudeSolo ?? {
+        desde: vista?.desde ?? rango.desde,
+        filas: [],
+        total: 0,
+        salida: 0,
+        cuentas: [0, 0, 0, 0],
+        registroDesde: null,
+        unidad: vista?.unidad ?? rango.unidad,
+        tramos: [],
+      }
+      const filasComposicion = conDatos && vista !== null
+        ? composicion(origenes(claudeParaOrigen, vista), vista.cuentas, ancho)
+        : []
+
       return (
         <Box flexDirection="column">
           {cabeceraPanel}
           {filaPestanas}
           {bloqueLimites}
           {tarjeta(
-            'tarjeta-semana',
+            'tarjeta-consumo',
             'claude',
-            <Box key="semana" flexDirection="column">
-              {leyenda(false)}
-              {tabla(
-                'Esta semana',
-                's',
-                semanaVista,
-                semanaVista === null
-                  ? null
-                  : semanaVista.registroDesde !== null && semanaVista.registroDesde > semanaVista.desde
-                    ? `anotado desde ${cuando(t, semanaVista.registroDesde)}`
-                    : `desde ${cuando(t, semanaVista.desde)}`,
-                false,
-                false,
-                true,
-                null,
-                { claude: semanaCon.claude, opencode: semanaCon.opencode },
-                clavesSemana,
+            <Box key="consumo" flexDirection="column">
+              <Box key="periodos" flexDirection="column">
+                {repartir(periodos.map(p => `[ ${p.label} ]`.length), Math.min(interior, COLUMNAS)).map(fila => (
+                  <Box key={`periodos-${fila[0]}`}>
+                    {fila.flatMap(i => {
+                      const p = periodos[i]
+
+                      return p === undefined
+                        ? []
+                        : [
+                            p.periodo === per ? (
+                              <Button key={p.clave} hotkey={p.hotkey} label={p.label} variant="primary" onPress={() => elegirPeriodo($, p.periodo)} />
+                            ) : (
+                              <Button key={p.clave} hotkey={p.hotkey} label={p.label} dimColor onPress={() => elegirPeriodo($, p.periodo)} />
+                            ),
+                          ]
+                    })}
+                  </Box>
+                ))}
+              </Box>
+              {cabecera !== null && (
+                <Box key="consumo-cabecera" flexDirection="column" marginTop={1}>
+                  <Text key="cabecera-0" bold color="claude" wrap="truncate-end">
+                    {cabecera[0] ?? ''}
+                  </Text>
+                  <Text key="cabecera-1" dimColor wrap="truncate-end">
+                    {cabecera[1] ?? ''}
+                  </Text>
+                </Box>
+              )}
+              {!conDatos ? (
+                <Box key="consumo-vacio" marginTop={1}>
+                  <Text dimColor>sin respuestas anotadas todavía</Text>
+                </Box>
+              ) : (
+                <Box key="consumo-datos" flexDirection="column">
+                  {ev !== null && (
+                    <Box key="consumo-evolucion" flexDirection="column" marginTop={1}>
+                      {ev.filas.map((linea, i) => {
+                        const actual = ev.actual
+
+                        return (
+                          <Text key={`evolucion-fila-${i}`} wrap="truncate-end">
+                            {actual === null && (
+                              <Text color="claude" dimColor>
+                                {linea}
+                              </Text>
+                            )}
+                            {actual !== null && (
+                              <Text color="claude" dimColor>
+                                {linea.slice(0, actual.ini)}
+                              </Text>
+                            )}
+                            {actual !== null && <Text color="claude">{linea.slice(actual.ini, actual.fin)}</Text>}
+                            {actual !== null && (
+                              <Text color="claude" dimColor>
+                                {linea.slice(actual.fin)}
+                              </Text>
+                            )}
+                            {i === 0 && <Text dimColor>{` máx ${tokens(ev.maximo)}`}</Text>}
+                          </Text>
+                        )
+                      })}
+                      <Text dimColor>{ev.eje}</Text>
+                    </Box>
+                  )}
+                  <Box key="consumo-modelos" flexDirection="column" marginTop={1}>
+                    {leyenda(false)}
+                    <Box key="tabla-s" flexDirection="column">
+                      {filasModelos.map((f, i) => {
+                        const parte = maxFila > 0 ? (f.total / maxFila) * 100 : 0
+                        const sub = maxFila > 0 ? ((f.sub ?? 0) / maxFila) * 100 : 0
+
+                        return (
+                          <Box key={`s-${f.modelo}-${f.esfuerzo}-${f.origen}`}>
+                            <Box flexGrow={1}>
+                              <Text wrap="truncate-end">{etiquetasModelos[i]?.padEnd(anchoEtiqueta) ?? ''}</Text>
+                              {enMarcha[i] > 0 && (
+                                <Text color={COLOR_ACTIVIDAD[estadoFila(clavesPeriodo, f)]}>{' ■'}</Text>
+                              )}
+                              {enMarcha[i] > 0 && <Text dimColor>{` x${enMarcha[i]}`}</Text>}
+                            </Box>
+                            {barraConTramos(parte, sub, anchoBarraModelos, false)}
+                            <Text>{tokens(f.total).padStart(7)}</Text>
+                          </Box>
+                        )
+                      })}
+                    </Box>
+                  </Box>
+                  <Box key="consumo-composicion" flexDirection="column" marginTop={1}>
+                    {filasComposicion.map(fila => {
+                      const colores =
+                        fila.etiqueta === 'origen'
+                          ? ['claude', COLOR_SUB, 'permission']
+                          : ['claude', 'success', 'subtle', 'warning']
+
+                      return (
+                        <Box key={`composicion-${fila.etiqueta}`}>
+                          <Text dimColor>{fila.etiqueta}</Text>
+                          <Text>{'  '}</Text>
+                          {fila.barra.map((parte, i) => (
+                            <Text key={`parte-${i}`} color={colores[i]}>
+                              {parte}
+                            </Text>
+                          ))}
+                          <Text>{' '}</Text>
+                          <Text dimColor>{fila.leyenda}</Text>
+                        </Box>
+                      )
+                    })}
+                  </Box>
+                  {sinHistorialOpencode && (
+                    <Box key="nota-s" marginTop={1}>
+                      <Text dimColor wrap="truncate-end">
+                        opencode: sin historial en la extensión, solo Claude
+                      </Text>
+                    </Box>
+                  )}
+                </Box>
               )}
             </Box>,
           )}
-          {pieCarpeta}
         </Box>
       )
     }
@@ -1420,7 +1681,6 @@ export const register: Register = on => {
                 null,
                 true,
                 true,
-                false,
                 cabeceraSesion,
                 { claude: sesionCon.claude, opencode: sesionCon.opencode },
                 clavesSesion,
@@ -1430,8 +1690,6 @@ export const register: Register = on => {
             {sesionVista !== null && sesionVista.filas.length > 0 && leyenda(true)}
           </Box>,
         )}
-
-        {pieCarpeta}
       </Box>
     )
   })

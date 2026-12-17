@@ -2,7 +2,7 @@
 
 import type { SessionContextBreakdown } from 'claude-code'
 
-import type { Desglose, FilaSemana, Parte, Pesado, Pestana } from '../types'
+import type { Desglose, FilaConsumo, Parte, Periodo, Pesado, Pestana } from '../types'
 
 const MINUTO = 60_000
 const HORA = 60 * MINUTO
@@ -54,7 +54,7 @@ export function unirPorColor(trozos: readonly TrozoBarra[]): TrozoBarra[] {
  * El desglose de una fila por tramos: «directo 6,4M · sub 3M», sin los tramos en 0.
  * Sin sub, vacío. Si no cabe en `ancho` (mínimo 1) quita los espacios y, si aún no cabe, recorta con «…».
  */
-export function desgloseTramos(f: Pick<FilaSemana, 'total' | 'sub'>, ancho: number): string {
+export function desgloseTramos(f: Pick<FilaConsumo, 'total' | 'sub'>, ancho: number): string {
   const sub = f.sub ?? 0
   if (sub <= 0) return ''
 
@@ -79,7 +79,7 @@ export function desgloseTramos(f: Pick<FilaSemana, 'total' | 'sub'>, ancho: numb
  * tiene) y esfuerzo, cada una rellenada al más largo. Todas salen del mismo largo; si pasa de `ancho`
  * (mínimo 1), cada una se recorta por el final con «…» y se rellena hasta `ancho`.
  */
-export function etiquetasAlineadas(filas: readonly Pick<FilaSemana, 'modelo' | 'esfuerzo'>[], ancho: number): string[] {
+export function etiquetasAlineadas(filas: readonly Pick<FilaConsumo, 'modelo' | 'esfuerzo'>[], ancho: number): string[] {
   if (filas.length === 0) return []
 
   const partes = filas.map(f => {
@@ -276,13 +276,99 @@ export function repartir(medidas: readonly number[], ancho: number, separacion =
 }
 
 /**
- * La pestaña guardada si es una de las tres; con cualquier otro valor, `'inicio'`.
- * Con `vista`, `agentes` en `false` oculta «Agentes» y también da `'inicio'`; sin ella, todas valen.
+ * La pestaña guardada si es una de las tres; `'semana'` vale `'consumo'` y con cualquier otro
+ * valor da `'inicio'`. Con `vista`, `agentes` en `false` oculta «Agentes» y también da `'inicio'`;
+ * sin ella, todas valen.
  */
 export function pestanaValida(x: unknown, vista?: { agentes?: boolean }): Pestana {
-  if (x === 'agentes') return vista?.agentes === false ? 'inicio' : x
+  if (x === 'agentes') return vista?.agentes === false ? 'inicio' : 'agentes'
+  if (x === 'consumo' || x === 'semana') return 'consumo'
 
-  return x === 'semana' ? x : 'inicio'
+  return 'inicio'
+}
+
+/** El periodo guardado si es uno de los cinco; con cualquier otro valor, `'semana'`. */
+export function periodoValido(x: unknown): Periodo {
+  if (x === 'hoy' || x === 'semana' || x === 'mes' || x === 'anio' || x === 'todo') return x
+
+  return 'semana'
+}
+
+/** Columnas de texto por valor y espacios a la izquierda para centrar `n` columnas en `ancho`. */
+export function disposicionColumnas(n: number, ancho: number): { grosor: number, izq: number } {
+  const grosor = Math.max(1, Math.floor(ancho / Math.max(1, n)))
+  const izq = n <= 0 ? 0 : Math.max(0, Math.floor((ancho - n * grosor) / 2))
+
+  return { grosor, izq }
+}
+
+const BLOQUES = '▁▂▃▄▅▆▇█'
+
+/**
+ * Un gráfico de columnas verticales con bloques `▁▂▃▄▅▆▇█`: `alto` filas de exactamente `ancho`
+ * columnas, la primera arriba. Cada valor ocupa `grosor` columnas tras `izq` espacios; si sobran
+ * valores para el ancho, se usan los últimos. Sin valores, `alto` filas vacías.
+ */
+export function columnas(valores: readonly number[], ancho: number, alto: number): string[] {
+  if (valores.length === 0) return Array.from({ length: Math.max(0, alto) }, () => ' '.repeat(Math.max(0, ancho)))
+  const usados = valores.length > ancho ? valores.slice(valores.length - Math.max(0, ancho)) : valores
+  const { grosor, izq } = disposicionColumnas(usados.length, ancho)
+  const maximo = Math.max(...usados)
+  const niveles = usados.map(v =>
+    v === 0 || maximo === 0 ? 0 : Math.max(1, Math.round((v / maximo) * alto * 8))
+  )
+
+  return Array.from({ length: Math.max(0, alto) }, (_, r) => {
+    const texto = niveles
+      .map(nivel => {
+        const lleno = Math.min(8, Math.max(0, nivel - (alto - 1 - r) * 8))
+        const bloque = lleno === 0 ? ' ' : BLOQUES[lleno - 1]
+
+        return bloque.repeat(grosor)
+      })
+      .join('')
+
+    return `${' '.repeat(izq)}${texto}`.padEnd(ancho).slice(0, ancho)
+  })
+}
+
+/**
+ * Barras apiladas: una cadena por parte, con su tramo `█▒░▓` y largos que suman `ancho` cuando la
+ * suma de partes es positiva (método del mayor resto; cada parte positiva recibe al menos 1 si
+ * cabe). Una parte 0 da `''`; suma 0 da la primera barra en `░` y el resto vacías.
+ */
+export function barraApilada(partes: readonly number[], ancho: number): string[] {
+  const total = partes.reduce((s, p) => s + Math.max(0, p), 0)
+  const limite = Math.max(0, ancho)
+  if (total <= 0) return partes.map((_, i) => (i === 0 ? '░'.repeat(limite) : ''))
+
+  const exactos = partes.map(p => (Math.max(0, p) / total) * limite)
+  const largos = exactos.map(x => Math.floor(x))
+  let resto = limite - largos.reduce((s, x) => s + x, 0)
+  const orden = partes
+    .map((p, i) => ({ i, r: Math.max(0, p) > 0 ? exactos[i] - largos[i] : -1 }))
+    .sort((a, b) => b.r - a.r || a.i - b.i)
+  for (const { i } of orden) {
+    if (resto <= 0) break
+    if ((partes[i] ?? 0) > 0) {
+      largos[i] = (largos[i] ?? 0) + 1
+      resto--
+    }
+  }
+  for (let i = 0; i < partes.length; i++) {
+    if ((partes[i] ?? 0) > 0 && (largos[i] ?? 0) === 0 && limite >= partes.filter(p => p > 0).length) {
+      let mayor = -1
+      for (let j = 0; j < largos.length; j++) {
+        if ((partes[j] ?? 0) > 0 && (largos[j] ?? 0) > 1 && (mayor < 0 || (largos[j] ?? 0) > (largos[mayor] ?? 0))) mayor = j
+      }
+      if (mayor >= 0) {
+        largos[mayor] = (largos[mayor] ?? 1) - 1
+        largos[i] = 1
+      }
+    }
+  }
+
+  return partes.map((p, i) => (Math.max(0, p) > 0 ? '█▒░▓'[i % 4].repeat(largos[i] ?? 0) : ''))
 }
 
 /** Las ventanas conocidas primero (5 h, semana), el resto detrás en su orden. */

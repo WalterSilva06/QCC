@@ -1,7 +1,7 @@
 // Caché del prompt y aviso de relleno del contexto: cuánto queda del TTL del caché, qué parte de la entrada se leyó de él y cuándo avisar de un contexto lleno. Puro: sin `$`, para poder probarlo solo.
 
 import type { Cache } from '../types'
-import type { Uso } from './semana'
+import type { Uso } from './consumo'
 
 /** Cuánto vive el caché del prompt desde la última respuesta que lo usó: 5 minutos. */
 export const TTL_CACHE_MS = 300_000

@@ -30,7 +30,7 @@
   <text x="112" y="153" text-anchor="middle" class="b">panel</text>
   <text x="112" y="170" text-anchor="middle" class="dim chico">/panel</text>
   <text x="40" y="206" class="dim chico">límites, contexto,</text>
-  <text x="40" y="222" class="dim chico">sesión, semana y</text>
+  <text x="40" y="222" class="dim chico">sesión, consumo y</text>
   <text x="40" y="238" class="dim chico">agentes</text>
 
   <!-- qcc-panel-opencode -->
@@ -39,8 +39,8 @@
   <rect x="232" y="134" width="144" height="46" rx="8" class="caja" stroke="#7aa2f7"/>
   <text x="304" y="153" text-anchor="middle" class="b">panel-opencode</text>
   <text x="304" y="170" text-anchor="middle" class="dim chico">extensión opcional</text>
-  <text x="232" y="206" class="dim chico">opencode en la</text>
-  <text x="232" y="222" class="dim chico">semana, sesión y</text>
+  <text x="232" y="206" class="dim chico">opencode en el</text>
+  <text x="232" y="222" class="dim chico">consumo, sesión y</text>
   <text x="232" y="238" class="dim chico">agentes</text>
 
   <!-- qcc-flujos -->
