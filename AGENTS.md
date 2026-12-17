@@ -3,7 +3,7 @@
 Herramientas personales para Claude Code, en plugins de un marketplace (`qcc`, en `.claude-plugin/marketplace.json`; se instalan con `claude plugin install <plugin>@qcc`). Los plugins y sus comandos tienen nombre corto, pero las carpetas conservan el largo. `commit` lleva `.claude-plugin/plugin.json`, `skills/`, `agents/`, `herramientas/` y `hooks/hooks.json`; `panel`, `.claude-plugin/plugin.json`, `hooks/`, `tests/` y `types/`; `panel-opencode`, extensión opcional de `panel`, `.claude-plugin/plugin.json`, `hooks/`, `tests/` y `types/`; la carpeta `qcc-flujos/` sirve a los cinco plugins con `source: ./qcc-flujos`, los tres impl y los dos auditar:
 
 - **`panel`** (carpeta `qcc-panel/`): mod con un panel lateral que muestra el contexto de la sesión, los límites de uso, el esfuerzo y el consumo de tokens. Comando `/panel`. Ver [MODS.md](MODS.md).
-- **`panel-opencode`** (carpeta `qcc-panel-opencode/`): extensión opcional del plugin `panel`; se instala con `claude plugin install panel-opencode@qcc` y se quita con `claude plugin uninstall panel-opencode@qcc`. Lee la base local de opencode en solo lectura, necesita un Node con `node:sqlite` y el panel 0.42.0 o posterior, y deja el resultado en su `$.state`; el panel lo lee y lo suma a «Esta semana» (todo lo corrido en opencode, también a mano), «Esta sesión» (solo lo vinculado por `qcc-flujos`) y la pestaña «Agentes». La base de opencode es una sola para todas las cuentas de Claude. Ver [MODS.md](MODS.md).
+- **`panel-opencode`** (carpeta `qcc-panel-opencode/`): extensión opcional del plugin `panel`; se instala con `claude plugin install panel-opencode@qcc` y se quita con `claude plugin uninstall panel-opencode@qcc`. Lee la base local de opencode en solo lectura, necesita un Node con `node:sqlite` y el panel 0.42.0 o posterior, y deja el resultado en su `$.state`; el panel lo lee y lo suma a «Consumo» (todo lo corrido en opencode, también a mano), «Esta sesión» (solo lo vinculado por `qcc-flujos`) y la pestaña «Agentes». La base de opencode es una sola para todas las cuentas de Claude. Ver [MODS.md](MODS.md).
 - **`impl-n`, `impl-o` e `impl-d`** (carpeta `qcc-flujos/`, compartida): se instalan por separado y cada uno trae un modo. Su manifiesto es su entrada en `marketplace.json`, que lista su skill de `impl/modos/` y sus agentes de `impl/roles/` (nombres que Claude Code no escanea solo, para que cada plugin cargue únicamente lo suyo); los tres comparten `herramientas/` y `impl/opencode/`; la `version` es la misma en las cinco entradas. `/impl-n:n`, el flujo principal y el recomendado, sin plan ni aprobación y con el esfuerzo de `/effort`, y su modo opencode (`/impl-o:o`, experimental y más barato en Claude: la sesión no explora ni edita; en opencode explora y hace los frentes `deepseek-v4.1-flash` (build 1214), el único modelo de DeepSeek que usa, con un asesor Opus antes del primer frente, Opus de escalada y un revisor Opus al final) y su modo solo opencode (`/impl-d:d`, experimental: el flujo entero corre en el agente `impl` de opencode, en `deepseek-v4.1-flash`, también sus subagentes: edita `impl` si hay un solo frente y, con 2 o más, hasta 12 trabajadores a la vez; la sesión Haiku solo lo lanza y cierra; también corre desde opencode con `/impl`); las skills, su explorador, su asesor, su trabajador, su revisor, `corrida.mjs` (lo que la skill inyecta al empezar, el diff contra el estado inicial, el % de los límites que gastó y la fila de `registros/impl.jsonl`), `trabajar.mjs` (lo que `/impl-o:o`, `/impl-d:d` y `/auditar-o:o` corren en opencode) y `impl/opencode/` (la config de opencode de `/impl-d:d`), sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md#impl).
 - **`auditar-n`** (carpeta `qcc-flujos/`, `source: ./qcc-flujos`): el flujo `/auditar-n:n`, que audita el repo o lo que se le pida sin editar nada. La sesión, en Opus, reparte el mapa del repo entre inspectores `auditar-n:qcc-inspector` (Haiku low, de solo lectura), que devuelven sospechas con `ruta:línea` y cómo demostrarlas; un verificador `auditar-n:qcc-verificador` (Opus high, de solo lectura) abre cada una y la marca CONFIRMADA, SIN CONFIRMAR o DESCARTADA, y une las repetidas. La sesión escribe el informe en `~/.claude/flujos/auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md`, fuera del repo, y la corrida anota su fila en `registros/auditar.jsonl`, aparte de `impl.jsonl`; `corrida.mjs --informe` imprime la ruta del informe. Sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md).
 - **`auditar-o`** (carpeta `qcc-flujos/`, `source: ./qcc-flujos`): el flujo `/auditar-o:o`, la misma auditoría con la sesión en Sonnet high, que no lee el código ni juzga los hallazgos. Con `trabajar.mjs --rol inspector --lote`, inspectores `deepseek-v4.1-flash` en opencode devuelven las sospechas con `ruta:línea` y cómo demostrarlas, y un verificador `auditar-o:qcc-verificador` (Opus high, de solo lectura) abre cada una y la marca CONFIRMADA, SIN CONFIRMAR o DESCARTADA, y une las repetidas; su manifiesto lista solo ese agente. La sesión escribe el informe en `~/.claude/flujos/auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md`, fuera del repo, y la corrida anota su fila en `registros/auditar.jsonl`; manda el código del repo a OpenCode Go. Sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md).
@@ -52,15 +52,22 @@ qcc-panel/                        plugin panel
   .claude-plugin/plugin.json      manifiesto (nombre, versión, types)
   hooks/hooks.json                { "modules": ["./register.tsx"] }
   hooks/register.tsx              hooks, estado (atoms) y dibujo del panel
-  hooks/semana.ts                 puro: registro de tokens por hora, resumen por modelo·esfuerzo
-  hooks/formato.ts                puro: barras, cifras, tiempos, desglose del contexto
+  hooks/consumo.ts                puro: registro de tokens por hora, tramos por periodo, archivo mensual y resumen por modelo·esfuerzo
+  hooks/formato.ts                puro: barras, columnas, cifras, tiempos, desglose del contexto
+  hooks/evolucion.ts              puro: la evolución en el tiempo (columnas `▁…█` y eje de cada tramo, el máximo y el tramo actual)
+  hooks/graficos.ts               puro: la cabecera del periodo (con su comparación con el periodo anterior), la composición por origen y por tipo de token y `origenes`
   hooks/carpeta.ts                puro: validar la ruta y elegir el comando que abre la carpeta
   hooks/limites.ts                puro: el snapshot de límites (qcc-limites.json) que lee /impl
   hooks/agentes.ts                puro: anotar los subagentes y los archivos tocados de la pestaña Agentes
   hooks/cache.ts                  puro: la cuenta regresiva del caché del prompt y su % de aciertos; los avisos de contexto
   types/index.d.ts                tipos y contrato de $.state (PluginState['panel'])
   tests/panel.test.tsx            tests del panel (motor simulado)
-  tests/opencode-semana.test.tsx  tests de la semana con los datos de panel-opencode
+  tests/consumo.test.tsx          tests de la lógica pura de consumo
+  tests/formato.test.tsx          tests de las barras, columnas y cifras
+  tests/evolucion.test.tsx        tests de la evolución en el tiempo
+  tests/graficos.test.tsx         tests de la cabecera del periodo, la composición y `origenes`
+  tests/panel-consumo.test.tsx    tests de la pestaña Consumo del panel
+  tests/opencode-consumo.test.tsx tests del consumo con los datos de panel-opencode
   tests/opencode-agentes.test.tsx tests de los agentes de opencode en el panel
 qcc-panel-opencode/               extensión panel-opencode del plugin panel
   .claude-plugin/plugin.json      manifiesto
@@ -92,7 +99,7 @@ Los ocho comandos tienen que terminar sin errores antes de dar algo por hecho. Q
 
 ## Convenciones
 
-- Código, comentarios, nombres y textos de UI en **español** (`medida`, `releerSemana`, «sin respuestas anotadas todavía»). Los términos técnicos y los niveles de esfuerzo quedan en inglés.
+- Código, comentarios, nombres y textos de UI en **español** (`medida`, `releerConsumo`, «sin respuestas anotadas todavía»). Los términos técnicos y los niveles de esfuerzo quedan en inglés.
 - Estilo: sin punto y coma, comillas simples y JSDoc breve en español. La línea en blanco antes de `return` rige solo en `qcc-panel/`; `qcc-flujos/` y `qcc-commit/` no la usan.
 - Las del panel (atoms, hotkeys, versión) están en [MODS.md](MODS.md#convenciones-del-panel).
 - Documentación: describe cómo funciona el sistema ahora. Se reescribe la parte que cambió y se borra lo que dejó de ser cierto, sin «antes…/ahora…», «se cambió», fechas, versiones ni historial (eso lo guarda git), y solo con lo que un lector necesita para usar o mantener el sistema. Si un cambio no altera nada documentado, la documentación no se toca.

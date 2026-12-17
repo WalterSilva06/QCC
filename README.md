@@ -89,27 +89,27 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 
 <br clear="right">
 
-![Pestañas Semana y Agentes del panel](docs/img/panel-pestanas.svg)
+![Pestañas Consumo y Agentes del panel](docs/img/panel-pestanas.svg)
 
-- **Semana:** el gasto de la ventana semanal, sumando todas las sesiones, por modelo y esfuerzo y por día. Con `panel-opencode` suma también lo que corre en opencode.
+- **Consumo:** botones de periodo `[ Hoy ][ Semana ][ Mes ][ Año ][ Todo ]` y, en una sola vista sin scroll, la cabecera con la comparación contra el periodo anterior, la evolución en columnas, el consumo por modelo y esfuerzo y la composición (origen y tokens). Con `panel-opencode` suma también lo que corre en opencode. Las filas con menos del 0,5 % del total del periodo se juntan, si son 2 o más, en una fila «otros» (esfuerzo «—») al final de la tabla; una fila chica sola queda como está.
 - **Agentes:** los subagentes de la sesión (`▸` corriendo, `✓` listo, `✗` falló), con su tiempo, sus herramientas y su gasto, y los últimos 10 archivos editados. La pestaña sale cuando hay al menos un subagente, o un agente de opencode con `panel-opencode`.
 
 | Tecla | Qué hace |
 |---|---|
-| `i` · `s` · `a` | Pestañas Inicio, Semana y Agentes. El panel recuerda la última. |
+| `i` · `c` · `a` | Pestañas Inicio, Consumo y Agentes. El panel recuerda la última. |
+| `h` · `s` · `m` · `y` · `t` | Periodo de Consumo: Hoy, Semana, Mes, Año y Todo; solo con Consumo abierta. |
 | `p` | **Precisar:** cambia la estimación del contexto por un conteo exacto. |
-| `c` | **Carpeta:** abre la carpeta del proyecto en el explorador del sistema. |
 
 El panel avisa una vez cuando el contexto pasa del 80 % y otra cuando pasa del 95 %. En una terminal angosta queda en una sola línea: `ctx 42% · 5h 30% (en 2 h) · sem 12% · esfuerzo high`. Todo el detalle está en [MODS.md](MODS.md).
 
 **Con la extensión `panel-opencode`** (necesita `panel` 0.42.0 o posterior y un Node con `node:sqlite`)
 
 - **Lectura:** lee la base local de opencode en solo lectura y deja el resultado en su `$.state`. Sin la extensión el panel se ve igual.
-- **Esta semana:** mezcla las filas de opencode (modelo y esfuerzo) con las de Claude en el mismo orden de mayor a menor, con la misma barra y porcentaje sobre el total de los dos; «Por día» y el encabezado suman los dos. Bajo las filas muestra los subtotales `Claude 119M · opencode 220M` solo si hay algo de opencode.
-- **Esta sesión:** suma lo vinculado a la sesión de Claude abierta con la misma tabla y la línea de subtotales. Lo de opencode cuenta en el tramo de subagentes de la sesión y en el tramo directo de la semana.
-- **Estado y ■:** el estado de la cabecera y el pulso cuentan a los agentes de opencode corriendo. En una fila de opencode, el ■ es verde y ` xN` marca sus agentes corriendo con ese modelo y esfuerzo; es gris si no hay.
+- **Consumo:** mezcla las filas de opencode (modelo y esfuerzo) con las de Claude en el mismo orden de mayor a menor, la barra de cada fila se mide contra la fila mayor (la mayor la llena) y su ancho es lo que sobra tras la etiqueta; la evolución y la cabecera suman los dos. La composición por origen muestra opencode solo si hay algo de opencode.
+- **Esta sesión:** suma lo vinculado a la sesión de Claude abierta con la misma tabla y la línea de subtotales. Lo de opencode cuenta en el tramo de subagentes de la sesión y en el tramo opencode de Consumo.
+- **Estado y ■:** el estado de la cabecera y el pulso cuentan a los agentes de opencode corriendo. En las filas de opencode de Consumo (Hoy y Semana), el ■ verde y ` xN` salen solo mientras corren agentes con ese modelo y esfuerzo y sin ellos la fila no lleva marca.
 - **Agentes:** la pestaña lista también los agentes de opencode, mezclados con los de Claude, el más reciente primero, con su estado, tiempo, tokens y modelo con esfuerzo, sin número de herramientas. El tope de 40 agentes vale para los dos juntos y la línea resumen los cuenta.
-- **Alcance:** en la semana cuenta todo lo corrido en opencode, también lo lanzado a mano; en la sesión, solo lo vinculado por `qcc-flujos`. La base de opencode es una sola para todas las cuentas de Claude.
+- **Alcance:** en Consumo cuenta todo lo corrido en opencode, también lo lanzado a mano: Hoy y Semana por hora (los últimos 8 días) y Mes, Año y Todo por día (todo el historial de opencode); en la sesión, solo lo vinculado por `qcc-flujos`. La base de opencode es una sola para todas las cuentas de Claude.
 - **Instalación:** `claude plugin install panel-opencode@qcc` la agrega y `claude plugin uninstall panel-opencode@qcc` la quita.
 
 ## /impl
