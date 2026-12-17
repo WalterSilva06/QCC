@@ -23,9 +23,9 @@ Son herramientas personales, en siete plugins del marketplace `qcc` (`.claude-pl
 | Plugin | Carpeta | Qué es | Documentación |
 |---|---|---|---|
 | 📊 `panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, el consumo por modelo·esfuerzo y los subagentes. | [MODS.md](MODS.md) |
-| ⚡ `impl-n`, `impl-o`, `impl-d` | `qcc-impl/` | `/impl-n:n`, el flujo principal y el recomendado, y `/impl-o:o` y `/impl-d:d` (experimentales), cada uno en su plugin: sin plan ni aprobación, con verificación y una revisión independiente al final. Implementa la sesión en `/impl-n:n`, DeepSeek en opencode en `/impl-o:o` y el agente `impl` de opencode, o sus trabajadores, en `/impl-d:d`. | [FLUJOS.md](FLUJOS.md#impl) |
-| 🔍 `auditar-n` | `qcc-impl/` | `/auditar-n:n`: audita el proyecto sin editarlo, con hasta 24 inspectores Haiku y un verificador Opus high; el informe queda fuera del repo y comparte `qcc-impl/` con `impl-n`, `impl-o`, `impl-d` y `auditar-o`. | [FLUJOS.md](FLUJOS.md#auditar) |
-| 🔎 `auditar-o` | `qcc-impl/` | `/auditar-o:o`: audita el proyecto sin editarlo; la sesión, en Sonnet high, no lee el código: los inspectores, `deepseek-v4.1-flash` (build 1214) en opencode, revisan cada área, y un verificador Opus high confirma, deja sin confirmar o descarta cada sospecha. El informe queda fuera del repo y comparte `qcc-impl/` con `impl-n`, `impl-o`, `impl-d` y `auditar-n`. | [FLUJOS.md](FLUJOS.md#auditar) |
+| ⚡ `impl-n`, `impl-o`, `impl-d` | `qcc-flujos/` | `/impl-n:n`, el flujo principal y el recomendado, y `/impl-o:o` y `/impl-d:d` (experimentales), cada uno en su plugin: sin plan ni aprobación, con verificación y una revisión independiente al final. Implementa la sesión en `/impl-n:n`, DeepSeek en opencode en `/impl-o:o` y el agente `impl` de opencode, o sus trabajadores, en `/impl-d:d`. | [FLUJOS.md](FLUJOS.md#impl) |
+| 🔍 `auditar-n` | `qcc-flujos/` | `/auditar-n:n`: audita el proyecto sin editarlo, con hasta 24 inspectores Haiku y un verificador Opus high; el informe queda fuera del repo y comparte `qcc-flujos/` con `impl-n`, `impl-o`, `impl-d` y `auditar-o`. | [FLUJOS.md](FLUJOS.md#auditar) |
+| 🔎 `auditar-o` | `qcc-flujos/` | `/auditar-o:o`: audita el proyecto sin editarlo; la sesión, en Sonnet high, no lee el código: los inspectores, `deepseek-v4.1-flash` (build 1214) en opencode, revisan cada área, y un verificador Opus high confirma, deja sin confirmar o descarta cada sospecha. El informe queda fuera del repo y comparte `qcc-flujos/` con `impl-n`, `impl-o`, `impl-d` y `auditar-n`. | [FLUJOS.md](FLUJOS.md#auditar) |
 | 📝 `commit` | `qcc-commit/` | `/commit`: un commit en español por grupo de cambios y push, salvo con `--solo`; con `--anidados`, commitea además en cada repo git anidado con cambios; corre en un fork del agente, Haiku high. | [FLUJOS.md](FLUJOS.md#commit) |
 
 ## Panel
@@ -114,7 +114,7 @@ claude plugin validate .
 claude plugin validate qcc-panel
 claude plugin test qcc-panel
 node --test "qcc-commit/herramientas/*.test.mjs"
-node --test "qcc-impl/herramientas/*.test.mjs"
+node --test "qcc-flujos/herramientas/*.test.mjs"
 ```
 
 Los cinco comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)).

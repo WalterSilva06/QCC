@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
-/** Las entradas de `./qcc-impl` del marketplace del repo, en su orden. */
-const IMPL = JSON.parse(fs.readFileSync(new URL('../../.claude-plugin/marketplace.json', import.meta.url), 'utf8')).plugins.filter((p) => p.source === './qcc-impl')
+/** Las entradas de `./qcc-flujos` del marketplace del repo, en su orden. */
+const IMPL = JSON.parse(fs.readFileSync(new URL('../../.claude-plugin/marketplace.json', import.meta.url), 'utf8')).plugins.filter((p) => p.source === './qcc-flujos')
 const RESET_5H = '2026-11-14T05:00:00.000Z'
 const RESET_SEM = '2026-11-16T09:00:00.000Z'
 const lectura = (t, pct5, pctSem, reset5 = RESET_5H, resetSem = RESET_SEM) => ({ t, five_hour: { pct: pct5, resetsAt: reset5 }, seven_day: { pct: pctSem, resetsAt: resetSem } })
@@ -335,7 +335,7 @@ test('consumoDe suma la espera de AskUserQuestion y los comandos colgados', () =
   assert.equal(s.colgado, 0)
 })
 
-test('las cinco entradas de qcc-impl en el marketplace llevan la misma version', () => {
+test('las cinco entradas de qcc-flujos en el marketplace llevan la misma version', () => {
   assert.deepEqual(IMPL.map((p) => p.name), ['auditar-n', 'auditar-o', 'impl-n', 'impl-o', 'impl-d'])
   assert.match(IMPL[0].version, /^\d+\.\d+\.\d+$/)
   for (const p of IMPL) assert.equal(p.version, IMPL[0].version, p.name)

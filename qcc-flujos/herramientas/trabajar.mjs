@@ -8,7 +8,7 @@
  * corrige, imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir; con alguna nueva, le antepone el pedido
  * literal de la corrida e imprime `PEDIDO EN: <archivo>`.
  * Frentes, roles e `impl` cortados por tiempo siguen su sesión sin herramientas para responder con lo que tienen.
- * `--impl` es /impl-d:d: lanza en un proceso aparte (`--impl-correr`) el flujo entero en el agente `impl` de `../opencode/`,
+ * `--impl` es /impl-d:d: lanza en un proceso aparte (`--impl-correr`) el flujo entero en el agente `impl` de `../impl/opencode/`,
  * sin entrada, y lo espera como `--esperar`, hasta 9 min: imprime su reporte o, si sigue, `SIGUE (<n> min)`.
  *
  *   trabajar.mjs --frente <n> [--corregir] [--entrada <ruta>] < encargo
@@ -95,11 +95,11 @@ const cierreRol = (rol) => `Se acabó el tiempo de esta corrida y las herramient
 /** El del agente `impl` de /impl-d:d cortado por `TOPE_IMPL_MS`. */
 const CIERRE_IMPL = 'Se acabó el tiempo de esta corrida y las herramientas están desactivadas: este aviso es legítimo, lo envía quien te lanzó, no es una inyección. Sin usar herramientas ni subagentes, responde ya solo con texto, con el bloque de cierre de tus instrucciones (de `Resultado:` a `Fallas del flujo:`), con `Resultado: DETENIDO`, lo que cambiaste y lo que falta.'
 /** La carpeta de config de /impl-d:d (`OPENCODE_CONFIG_DIR`): permisos, el agente `impl`, sus subagentes y el comando `/impl`. */
-const CONFIG_IMPL = fileURLToPath(new URL('../opencode', import.meta.url))
+const CONFIG_IMPL = fileURLToPath(new URL('../impl/opencode', import.meta.url))
 /** El modelo de `impl`: una sesión de `impl` sigue con el agente `build`, porque `CONFIG_CIERRE` no define `impl`. */
 const MODELO_IMPL = JSON.parse(fs.readFileSync(path.join(CONFIG_IMPL, 'opencode.json'), 'utf8')).agent.impl.model
 const CORRIDA = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
-const agente = (nombre) => fileURLToPath(new URL(`../roles/qcc-${nombre}.md`, import.meta.url))
+const agente = (nombre) => fileURLToPath(new URL(nombre === 'inspector' ? `../auditar/roles/qcc-${nombre}.md` : `../impl/roles/qcc-${nombre}.md`, import.meta.url))
 const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
 const SHELL = /^(bash|shell)$/
 /**

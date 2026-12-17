@@ -191,7 +191,7 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
     assert.equal(prohibido(cmd), false, cmd)
     assert.equal(prohibido(cmd, true), false, cmd)
   }
-  for (const cmd of ['node --test "qcc-impl/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test']) {
+  for (const cmd of ['node --test "qcc-flujos/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
   for (const cmd of ['node --input-type=module -e "console.log(1)"', 'node -p 1', 'node --eval=1', 'bash -c "node -e 1"']) {
@@ -639,9 +639,9 @@ test('los patrones de bash no cubren todas las formas de leer .env; prohibido es
   assert.equal(prohibido('cat $(echo .env)'), true)
 })
 
-test('el bash de herramientas/opencode.json y los cuatro de opencode/opencode.json tienen las mismas claves y valores en orden', () => {
+test('el bash de herramientas/opencode.json y los cuatro de impl/opencode/opencode.json tienen las mismas claves y valores en orden', () => {
   const herramientas = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission.bash
-  const config = JSON.parse(fs.readFileSync(new URL('../opencode/opencode.json', import.meta.url), 'utf8'))
+  const config = JSON.parse(fs.readFileSync(new URL('../impl/opencode/opencode.json', import.meta.url), 'utf8'))
   for (const otro of [config.permission.bash, ...['qcc-trabajador', 'qcc-trabajador-max', 'qcc-revisor'].map((nombre) => config.agent[nombre].permission.bash)]) {
     assert.deepEqual(Object.keys(otro), Object.keys(herramientas))
     assert.deepEqual(Object.values(otro), Object.values(herramientas))
@@ -769,7 +769,7 @@ test('trabajar --rol corre el agente de solo lectura en MODELO con esfuerzo low,
   assert.equal(llamadas[2].args[llamadas[2].args.indexOf('--model') + 1], `${MODELO}#low`)
   assert.match(await trabajar(['--rol', 'explorador'], 'x', ejecutar('', { codigo: null, vencida: true })), /^SIN RESPUESTA: se pasó de 6 min y se cortó\nTOKENS: /)
   assert.match(await trabajar(['--rol', 'explorador'], 'x', ejecutar(jsonl(paso(1, 0, 0, 0, 0, 0)))), /^SIN RESPUESTA: opencode no devolvió texto\n/)
-  const inspector = await trabajar(['--rol', 'inspector', '--frente', '2'], 'PEDIDO: x\nÁREA: qcc-impl/', ejecutar(jsonl(texto(informe), herramienta('write', { path: 'b.mjs' }), herramienta('bash', { command: 'rm c.mjs' }))))
+  const inspector = await trabajar(['--rol', 'inspector', '--frente', '2'], 'PEDIDO: x\nÁREA: qcc-flujos/', ejecutar(jsonl(texto(informe), herramienta('write', { path: 'b.mjs' }), herramienta('bash', { command: 'rm c.mjs' }))))
   assert.ok(inspector.startsWith(`${informe}\nTOKENS: `))
   assert.match(inspector, /\nEDITÓ:\n- b\.mjs\nCOMANDOS PROHIBIDOS:\n- rm c\.mjs$/)
   const llamadaInspector = llamadas.at(-1)
@@ -1180,8 +1180,8 @@ test('entornoDe pasa un .json en OPENCODE_CONFIG y una carpeta en OPENCODE_CONFI
   assert.equal(r.stdout.trim(), 'sin /x/opencode')
 })
 
-test('opencode/ define el agente impl y sus subagentes en MODELO, solo con sus herramientas, sus pasos y el aviso de pasos, y el comando /impl', () => {
-  const dir = new URL('../opencode/', import.meta.url)
+test('impl/opencode/ define el agente impl y sus subagentes en MODELO, solo con sus herramientas, sus pasos y el aviso de pasos, y el comando /impl', () => {
+  const dir = new URL('../impl/opencode/', import.meta.url)
   const config = JSON.parse(fs.readFileSync(new URL('opencode.json', dir), 'utf8'))
   // Sin el deny general de los frentes: el agente impl necesita sus subagentes.
   const frentes = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission

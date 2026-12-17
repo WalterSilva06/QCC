@@ -11,7 +11,7 @@ allowed-tools:
 
 # /impl-d:d
 
-No exploras, no lees el repo, no editas ni revisas: el flujo /impl entero corre en opencode, en el agente `impl` de `${CLAUDE_PLUGIN_ROOT}/opencode/`, en deepseek-v4.1-flash (build 1214), también sus subagentes (explorador y asesor en low, trabajador y revisor en high, trabajador de escalada en max), y no pregunta nada. Tú lo lanzas, esperas su fin y cierras. Todo lo que escribes va en español.
+No exploras, no lees el repo, no editas ni revisas: el flujo /impl entero corre en opencode, en el agente `impl` de `${CLAUDE_PLUGIN_ROOT}/impl/opencode/`, en deepseek-v4.1-flash (build 1214), también sus subagentes (explorador y asesor en low, trabajador y revisor en high, trabajador de escalada en max), y no pregunta nada. Tú lo lanzas, esperas su fin y cierras. Todo lo que escribes va en español.
 
 ## 0. Preflight
 

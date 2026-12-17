@@ -498,9 +498,9 @@ export function consumoDe(sesion, desde, hasta) {
 /** La versión de los plugins `impl-*` y `auditar-*`: la de su entrada en el marketplace del repo. */
 function version() {
   try {
-    // shortcut: lee el marketplace de la carpeta de arriba, así que da 's/d' si Claude Code corre la copia de la caché (`~/.claude/plugins/cache/qcc/impl-n/<versión>`, p. ej. instalado desde git); si pasa, guardar la versión dentro de qcc-impl.
+    // shortcut: lee el marketplace de la carpeta de arriba, así que da 's/d' si Claude Code corre la copia de la caché (`~/.claude/plugins/cache/qcc/impl-n/<versión>`, p. ej. instalado desde git); si pasa, guardar la versión dentro de qcc-flujos.
     const { plugins } = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../.claude-plugin/marketplace.json', import.meta.url)), 'utf8'))
-    return plugins.find((p) => p.source === './qcc-impl').version
+    return plugins.find((p) => p.source === './qcc-flujos').version
   } catch {
     return 's/d'
   }
