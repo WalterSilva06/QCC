@@ -8,10 +8,11 @@ const MINUTO = 60_000
 const HORA = 60 * MINUTO
 const DIA = 24 * HORA
 
+/** Una barra de `ancho` celdas: `█` en lo lleno y espacios en lo vacío, que el dibujo pinta con fondo. */
 export function barra(porcentaje: number, ancho: number): string {
   const lleno = Math.round((Math.min(Math.max(porcentaje, 0), 100) / 100) * ancho)
 
-  return '█'.repeat(lleno) + '░'.repeat(ancho - lleno)
+  return '█'.repeat(lleno) + ' '.repeat(ancho - lleno)
 }
 
 /**
@@ -22,7 +23,7 @@ export function barraPartida(parte: number, sub: number, ancho: number): { princ
   const llenas = Math.min(Math.max(Math.round((Math.min(Math.max(parte, 0), 100) / 100) * ancho), 0), ancho)
   const celdasSub = Math.min(Math.max(Math.round((sub / 100) * ancho), 0), llenas)
 
-  return { principal: '█'.repeat(llenas - celdasSub), sub: '█'.repeat(celdasSub), vacio: '░'.repeat(ancho - llenas) }
+  return { principal: '█'.repeat(llenas - celdasSub), sub: '█'.repeat(celdasSub), vacio: ' '.repeat(ancho - llenas) }
 }
 
 /** Un trozo de barra ya dibujado: su texto y su color. */
@@ -335,12 +336,12 @@ export function columnas(valores: readonly number[], ancho: number, alto: number
 /**
  * Barras apiladas: una cadena por parte, con su tramo `█▒░▓` y largos que suman `ancho` cuando la
  * suma de partes es positiva (método del mayor resto; cada parte positiva recibe al menos 1 si
- * cabe). Una parte 0 da `''`; suma 0 da la primera barra en `░` y el resto vacías.
+ * cabe). Una parte 0 da `''`; suma 0 da la primera barra en espacios (lo vacío de `barra`) y el resto `''`.
  */
 export function barraApilada(partes: readonly number[], ancho: number): string[] {
   const total = partes.reduce((s, p) => s + Math.max(0, p), 0)
   const limite = Math.max(0, ancho)
-  if (total <= 0) return partes.map((_, i) => (i === 0 ? '░'.repeat(limite) : ''))
+  if (total <= 0) return partes.map((_, i) => (i === 0 ? ' '.repeat(limite) : ''))
 
   const exactos = partes.map(p => (Math.max(0, p) / total) * limite)
   const largos = exactos.map(x => Math.floor(x))

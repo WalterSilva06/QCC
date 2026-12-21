@@ -74,6 +74,9 @@ const PANE_ANCHO = { ...PANE, props: { ...PANE.props, bodyColumns: 49 + MARCO } 
 /** El panel con el ancho de diseño (40 columnas dentro de las tarjetas; al abrirse pide 48 para descontar el marco del dock). */
 const PANE_40 = { ...PANE, props: { ...PANE.props, bodyColumns: 40 + MARCO } } as const
 
+/** El fondo de lo vacío de toda barra. */
+const FONDO_VACIO = 'userMessageBackground'
+
 const MEDIDA: SessionMeasureInput = {
   context: { tokens: 96_200, window: 200_000, percent: 48 },
   rateLimits: [
@@ -143,7 +146,7 @@ function motorUsa(on: On, pedidos: string[] = []) {
 
 describe('formato', () => {
   test('barra, tono, tokens y cuenta regresiva', async () => {
-    expect(barra(50, 10)).toBe('█████░░░░░')
+    expect(barra(50, 10)).toBe('█████     ')
     expect(barra(130, 4)).toBe('████')
     expect(tono(20)).toBe('success')
     expect(tono(70)).toBe('warning')
@@ -180,10 +183,10 @@ describe('formato', () => {
   test('barraPartida: reparte lo lleno entre principal y subagente sin cambiar la barra', async () => {
     const ancho = 10
 
-    expect(barraPartida(50, 20, ancho)).toEqual({ principal: '███', sub: '██', vacio: '░░░░░' })
+    expect(barraPartida(50, 20, ancho)).toEqual({ principal: '███', sub: '██', vacio: '     ' })
     // Sin subagente, todo lo lleno es principal; con sub igual a la parte, todo es subagente.
-    expect(barraPartida(50, 0, ancho)).toEqual({ principal: '█████', sub: '', vacio: '░░░░░' })
-    expect(barraPartida(50, 50, ancho)).toEqual({ principal: '', sub: '█████', vacio: '░░░░░' })
+    expect(barraPartida(50, 0, ancho)).toEqual({ principal: '█████', sub: '', vacio: '     ' })
+    expect(barraPartida(50, 50, ancho)).toEqual({ principal: '', sub: '█████', vacio: '     ' })
 
     for (const parte of [0, 3, 14, 50, 77, 100, 130, -5]) {
       for (const sub of [0, 4, 20, 50, 100, 250, -10]) {
@@ -201,11 +204,11 @@ describe('formato', () => {
       unirPorColor([
         { texto: '██', color: 'claude' },
         { texto: '', color: 'cian' },
-        { texto: '░░', color: 'claude' },
+        { texto: '▒▒', color: 'claude' },
         { texto: '█', color: 'sub' },
       ]),
     ).toEqual([
-      { texto: '██░░', color: 'claude' },
+      { texto: '██▒▒', color: 'claude' },
       { texto: '█', color: 'sub' },
     ])
     expect(unirPorColor([{ texto: '', color: 'claude' }])).toEqual([])
@@ -982,17 +985,13 @@ describe('consumo', () => {
     expect(deSesion.filter(t => t === 'Opus 5.5 med…')).toHaveLength(1)
     expect(deSesion.filter(t => t === 'Opus 5.5 high')).toHaveLength(1)
     expect(deSesion.indexOf('Opus 5.5 med…')).toBeLessThan(deSesion.indexOf('Opus 5.5 high'))
-    // medium (200k de 300k, 100k de subagente): principal, sub y vacío; high (100k) sin subagente: una sola barra.
-    expect(
-      arbol
-        .slice(ses)
-        .filter(n => n.type === 'Text' && /^[█░]+$/.test(n.text ?? ''))
-        .map(n => [n.props.color, n.text]),
-    ).toEqual([
+    // medium (200k de 300k, 100k de subagente): principal, sub y vacío; high (100k) sin subagente: lleno y vacío.
+    expect(arbol.slice(ses).filter(esBarraDeFila).map(tramoDeBarra)).toEqual([
       ['claude', '█'.repeat(9)],
       ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(8)],
-      ['claude', '░'.repeat(8)],
-      ['claude', '█'.repeat(8) + '░'.repeat(17)],
+      [FONDO_VACIO, ' '.repeat(8)],
+      ['claude', '█'.repeat(8)],
+      [FONDO_VACIO, ' '.repeat(17)],
     ])
     // El desglose solo está en la fila con subagente.
     expect(deSesion.filter(t => /^(directo|sub) /.test(t))).toEqual(['directo 100k · sub 100k'])
@@ -1107,7 +1106,7 @@ describe('consumo', () => {
     expect(textos.slice(ses).filter(t => t === 'Opus 5.5 high')).toHaveLength(1)
     expect(textos.slice(ses).filter(t => t.startsWith('directo '))).toEqual(['directo 100k · sub 100k'])
     const sesionArbol = arbol.slice(arbol.findIndex(n => n.type === 'Text' && n.text === 'SESIÓN  '))
-    expect(sesionArbol.filter(n => n.type === 'Text' && /^[█░]+$/.test(n.text ?? '')).map(n => [n.props.color, n.text])).toEqual([
+    expect(sesionArbol.filter(esBarraDeFila).map(tramoDeBarra)).toEqual([
       ['claude', '█'.repeat(12)],
       ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(13)],
     ])
@@ -1118,7 +1117,7 @@ describe('consumo', () => {
     const i = deConsumo.findIndex(t => t.startsWith('Opus 5.5 high'))
     const fila = deConsumo.slice(i, deConsumo.indexOf('origen', i))
     expect(fila.some(t => t.includes('· sub'))).toBe(false)
-    expect(fila[1]).toMatch(/^[█░]+$/)
+    expect(fila[1]).toMatch(/^█+$/)
     expect(fila.find(t => t.trim().endsWith('200k'))).toBe('200k'.padStart(7))
     await ui.unmount()
   })
@@ -1141,10 +1140,9 @@ describe('consumo', () => {
     const arbolInicio = await ui.findAll({})
     const textosInicio = arbolInicio.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
     const ses = textosInicio.indexOf('SESIÓN  ')
-    const esBarra = (n: (typeof arbolInicio)[number]) => n.type === 'Text' && /^[█░]+$/.test(n.text ?? '')
     const filasSesion = textosInicio.flatMap((t, i) => (t === 'Opus 5.5 high' && i > ses ? [i] : []))
     expect(filasSesion).toHaveLength(1)
-    expect(arbolInicio.slice(ses).filter(esBarra).map(n => [n.props.color, n.text])).toEqual([
+    expect(arbolInicio.slice(ses).filter(esBarraDeFila).map(tramoDeBarra)).toEqual([
       ['claude', '█'.repeat(12)],
       ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(13)],
     ])
@@ -1165,9 +1163,9 @@ describe('consumo', () => {
     const tramosDe = (i: number) => {
       const out: typeof arbol = []
       for (let j = i + 1; j < textos.length; j++) {
-        const t = textos[j] ?? ''
-        if (/^[█░]+$/.test(t)) out.push(arbol[j])
-        else if (t.trim() !== '') break
+        const n = arbol[j]
+        if (n !== undefined && esBarraDeFila(n)) out.push(n)
+        else if ((textos[j] ?? '').trim() !== '') break
       }
       return out
     }
@@ -1175,16 +1173,16 @@ describe('consumo', () => {
     const sub = tramos.filter(n => n.props.color === 'purple_FOR_SUBAGENTS_ONLY')
 
     expect(sub.map(n => n.text)).toEqual(['██'])
-    expect(tramos.map(n => [n.props.color, n.text])).toEqual([
+    expect(tramos.map(tramoDeBarra)).toEqual([
       ['claude', '███'],
       ['purple_FOR_SUBAGENTS_ONLY', '██'],
-      ['claude', '░'.repeat(4)],
+      [FONDO_VACIO, ' '.repeat(4)],
     ])
     // Principal + sub + vacío = el ancho de la barra (9).
     expect(tramos.reduce((suma, n) => suma + (n.text ?? '').length, 0)).toBe(9)
 
     // La fila sin subagente conserva su único Text de barra y llena las 9 celdas.
-    expect(tramosDe(filaSonnet).map(n => [n.props.color, n.text])).toEqual([['claude', '█████████']])
+    expect(tramosDe(filaSonnet).map(tramoDeBarra)).toEqual([['claude', '█████████']])
     await ui.unmount()
   })
 
@@ -1257,7 +1255,7 @@ describe('consumo', () => {
     expect(textos.slice(j, j + 3)).toEqual(['Sonnet 5.5 low   ', '███████', '   400k'])
     const k = textos.indexOf('Opus   5.5 medium', sem)
     expect(k).toBeGreaterThan(j)
-    expect(textos.slice(k, k + 3)).toEqual(['Opus   5.5 medium', '██░░░░░', '   100k'])
+    expect(textos.slice(k, k + 4)).toEqual(['Opus   5.5 medium', '██', '     ', '   100k'])
     await ui.unmount()
   })
 
@@ -1391,9 +1389,9 @@ describe('consumo', () => {
       throw new Error('registro rechazado')
     })
     on('session.start', (_$, e) => ({ cwd: e.cwd }))
-    const abiertos: string[] = []
+    const abiertos: unknown[] = []
     on('ui.open', (_$, e) => {
-      abiertos.push(e.id)
+      abiertos.push([e.id, e.backgroundColor])
 
       return { value: { isPlaced: true } }
     })
@@ -1405,7 +1403,8 @@ describe('consumo', () => {
     expect(sem).toBeGreaterThan(-1)
     expect(textos[sem + 1]).toMatch(/^(desde|anotado desde) /)
     expect(textos.slice(sem).map(t => t.trimEnd())).toContain('Sonnet 5.5 low')
-    expect(abiertos).toEqual(['qcc-panel'])
+    // Sin fondo propio: se ve el de la terminal.
+    expect(abiertos).toEqual([['qcc-panel', 'transparent']])
     await ui.unmount()
   })
 
@@ -1692,7 +1691,7 @@ describe('consumo', () => {
     await ui.unmount()
   })
 
-  test('Inicio sin medición ni desglose: la fila ctx dibuja la barra vacía en subtle, cifra «—» y la cola', async ($, on) => {
+  test('Inicio sin medición ni desglose: la fila ctx dibuja la barra vacía con su fondo, cifra «—» y la cola', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
@@ -1701,18 +1700,37 @@ describe('consumo', () => {
     const fila = await ui.find({ type: 'Box', key: 'contexto-fila' })
     const linea = lineaContexto(null, 32)
     const textos = await ui.findAll({ type: 'Text' })
-    const vacia = textos.find(t => t.text === barra(0, linea.barra.length))
     const cifra = textos.find(t => t.text === linea.cifra)
     const cola = textos.find(t => t.text === linea.cola)
 
     expect(fila?.text).toBe(`${linea.etiqueta} ${barra(0, linea.barra.length)}${linea.cifra}${linea.cola}`)
     expect(linea.cifra).toBe('   —')
-    expect(vacia?.props.color).toBe('subtle')
+    expect(textos.filter(esBarraDeFila).map(tramoDeBarra)).toEqual([[FONDO_VACIO, ' '.repeat(linea.barra.length)]])
     expect(cifra?.props.dimColor).toBe(true)
     expect(cifra?.props.color).toBeUndefined()
     expect(cola?.props.dimColor).toBe(true)
     await ui.unmount()
   })
+
+  for (const { percent, tramos } of [
+    { percent: 0, tramos: [[FONDO_VACIO, ' '.repeat(12)]] },
+    { percent: 50, tramos: [['success', '█'.repeat(6)], [FONDO_VACIO, ' '.repeat(6)]] },
+    { percent: 100, tramos: [['error', '█'.repeat(12)]] },
+  ]) {
+    test(`Inicio medido al ${percent} % sin desglose: la barra lleva lo lleno en su tono y lo vacío con su fondo, sin tramos de largo 0`, async ($, on) => {
+      const context = { tokens: percent * 2_000, window: 200_000, percent }
+      mock.clock(on, { now: AHORA })
+      motorMide(on)
+      on('session.usage', () => ({ value: { startedAt: 0, context, rateLimits: [] } }))
+      await $.session.measure({ context, rateLimits: [], changed: ['context'] })
+
+      const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
+      const textos = await ui.findAll({ type: 'Text' })
+
+      expect(textos.filter(esBarraDeFila).map(tramoDeBarra)).toEqual(tramos)
+      await ui.unmount()
+    })
+  }
 
   test('SESIÓN vacía lleva solo su cabecera, sin aviso y sin margen propio; Consumo vacío dice sin respuestas', async ($, on) => {
     mock.clock(on, { now: AHORA })
@@ -2176,8 +2194,25 @@ function motorControlado(on: On, modelo: string) {
   return { detener, pidenHerramienta, fallan }
 }
 
-/** Una barra de fila: solo `█` y `░`. */
-const esBarraDeFila = (n: { type: string; text?: string | undefined }) => n.type === 'Text' && /^[█░]+$/.test(n.text ?? '')
+type NodoDeBarra = { type: string; text?: string | undefined; props: Record<string, unknown> }
+
+/** Un tramo de barra: solo `█`, o los espacios con fondo de lo vacío. */
+const esBarraDeFila = (n: NodoDeBarra) => n.type === 'Text' && (/^█+$/.test(n.text ?? '') || n.props.backgroundColor === FONDO_VACIO)
+
+/** El color de un tramo de barra (el fondo, en lo vacío) y su texto. */
+const tramoDeBarra = (n: NodoDeBarra) => [n.props.color ?? n.props.backgroundColor, n.text]
+
+/** Las celdas `[llenas, vacías]` de la barra de cada fila cuya clave empieza con `prefijo`. */
+function celdasDeBarras(nodos: (NodoDeBarra & { key?: unknown })[], prefijo: string): [number, number][] {
+  const filas: [number, number][] = []
+  for (const n of nodos) {
+    if (n.type === 'Box' && String(n.key).startsWith(prefijo)) filas.push([0, 0])
+    const fila = filas[filas.length - 1]
+    if (fila !== undefined && esBarraDeFila(n)) fila[n.props.backgroundColor === FONDO_VACIO ? 1 : 0] += (n.text ?? '').length
+  }
+
+  return filas
+}
 
 /**
  * Los `color` de los ■ seguidos que siguen a la etiqueta de la fila, en orden (el del principal primero).
@@ -2617,7 +2652,7 @@ describe('pestañas y agentes en el panel', () => {
       arbol
         .slice(ses)
         .filter(esBarraDeFila)
-        .map(n => [n.props.color, n.text]),
+        .map(tramoDeBarra),
     ).toEqual([
       ['claude', '█'.repeat(22)],
       ['purple_FOR_SUBAGENTS_ONLY', '█'.repeat(11)],
@@ -2846,9 +2881,10 @@ describe('pestañas y agentes en el panel', () => {
       expect(botones).toBeLessThan(Math.min(...lineas))
       // Cada línea: etiqueta, mini barra, % (en el tono del %) y lo que falta, todo en una fila.
       const primera = arbol.slice((lineas[0] ?? 0) + 1, lineas[1]).filter(n => n.type === 'Text')
-      expect(primera.map(n => n.text)).toEqual(['5h    ', '███░░░░░░░░░', ' 23%', ' 2 h 10 min'])
-      expect(primera[1]?.props.color).toBe(primera[2]?.props.color)
-      expect(primera[3]?.props.dimColor).toBe(true)
+      expect(primera.map(n => n.text)).toEqual(['5h    ', '███', '         ', ' 23%', ' 2 h 10 min'])
+      expect(primera[1]?.props.color).toBe(primera[3]?.props.color)
+      expect(primera[2]?.props.backgroundColor).toBe(FONDO_VACIO)
+      expect(primera[4]?.props.dimColor).toBe(true)
     }
 
     for (const key of ['pestana-inicio', 'pestana-consumo']) {
@@ -4585,10 +4621,11 @@ describe('opencode en el panel', () => {
 
     expect(cajasCon(nodos, 's-')).toEqual([
       'DeepSeek 4.1 medium█████████████ 400k',
-      'Opus 5.5 high ██████████░░░ 300k',
-      'GLM 5.3 — ███████░░░░░░ 200k',
-      'Sonnet 5.5 low ███░░░░░░░░░░ 100k',
+      'Opus 5.5 high ██████████ 300k',
+      'GLM 5.3 — ███████ 200k',
+      'Sonnet 5.5 low ███ 100k',
     ])
+    expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[13, 0], [10, 3], [7, 6], [3, 10]])
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 1M · sal 200k',
       expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
@@ -4640,8 +4677,9 @@ describe('opencode en el panel', () => {
 
     expect(cajasCon(nodos, 's-')).toEqual([
       'DeepSeek 4.1 medium█████████████ 400k',
-      'GLM 5.3 — ███████░░░░░░ 200k',
+      'GLM 5.3 — ███████ 200k',
     ])
+    expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[13, 0], [7, 6]])
     expect(textosDesde(nodos, 'tabla-s')).not.toContain('sin respuestas anotadas todavía')
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 600k · sal 100k',
@@ -4662,7 +4700,7 @@ describe('opencode en el panel', () => {
     await $.session.measure(MEDIDA)
     const nodos = await dibujar($, 'inicio')
 
-    expect(cajasCon(nodos, 'n-').map(t => t.replace(/[█░].*/, ''))).toEqual([
+    expect(cajasCon(nodos, 'n-').map(t => t.replace(/█.*/, ''))).toEqual([
       'DeepSeek 4.1 medium ■ x0 400k 100k',
       'Opus 5.5 high ■ x0 300k 100k',
       'GLM 5.3 — ■ x0 200k 0',
@@ -4678,7 +4716,7 @@ describe('opencode en el panel', () => {
     const vacia = await dibujar($, 'inicio')
 
     for (const nodos of [sinLeer, vacia]) {
-      expect(cajasCon(nodos, 'n-').map(t => t.replace(/[█░].*/, ''))).toEqual(['DeepSeek 4.1 medium ■ x0 400k 100k', 'GLM 5.3 — ■ x0 200k 0'])
+      expect(cajasCon(nodos, 'n-').map(t => t.replace(/█.*/, ''))).toEqual(['DeepSeek 4.1 medium ■ x0 400k 100k', 'GLM 5.3 — ■ x0 200k 0'])
       expect(subtotales(nodos)).toEqual(['Claude 0 · opencode 600k'])
     }
   })
@@ -4749,6 +4787,9 @@ describe('opencode en el panel', () => {
     const enPulso = await dibujar($, 'inicio')
     expect(filaDe(enPulso, 'DeepSeek 4.1-medium').barra).toBe('#d8cfc6')
     expect(filaDe(enPulso, 'Opus 5.5-high').barra).toBe('claude')
+    // Lo vacío de la fila que destella conserva su fondo.
+    const enCurso = enPulso.slice(enPulso.findIndex(n => String(n.key).startsWith('n-DeepSeek 4.1-medium-')))
+    expect(enCurso.filter(esBarraDeFila).slice(0, 2).map(n => tramoDeBarra(n)[0])).toEqual(['#d8cfc6', FONDO_VACIO])
 
     // En reposo el timer corre y no escribe estado, así que no hay redibujo.
     for (const valor of [datos({ sesion: REGISTRO, agentes: [deOpencode({ estado: 'listo', fin: AHORA })] }), null]) {

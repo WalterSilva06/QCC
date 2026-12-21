@@ -195,12 +195,12 @@ describe('composicion', () => {
     expect(impresa(a32[1]!)).toHaveLength(32)
   })
 
-  test('sin datos: barra de ░ y leyenda —', () => {
+  test('sin datos: barra de espacios y leyenda —', () => {
     const filas = composicion({ directo: 0, subagentes: 0, opencode: 0 }, [0, 0, 0, 0], 40)
 
     for (const f of filas) {
       expect(f.leyenda).toBe('—')
-      expect(f.barra.join('')).toBe('░'.repeat(30))
+      expect(f.barra.join('')).toBe(' '.repeat(30))
       expect(impresa(f)).toHaveLength(40)
     }
     expect(filas[0]?.barra).toHaveLength(2)

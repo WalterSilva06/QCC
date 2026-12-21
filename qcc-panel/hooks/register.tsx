@@ -138,6 +138,9 @@ const PREF_PERIODO = 'prefs:periodo'
 /** Color del tramo de subagentes en las tablas («Esta sesión» y «Consumo»). */
 const COLOR_SUB = 'purple_FOR_SUBAGENTS_ONLY'
 
+/** Fondo de lo vacío de las barras: un relleno liso, porque cada terminal dibuja `░` a su manera. */
+const FONDO_VACIO = 'userMessageBackground'
+
 /** Columnas de las cifras de cada fila: total (7) + salida (7). */
 const COLUMNAS_CIFRAS = 14
 
@@ -623,8 +626,9 @@ async function releerTrasLimpiar($: EngineInterface) {
   await releerConsumo($)
 }
 
+/** Abre el panel sin fondo propio: se ve el de la terminal, sea cual sea. */
 function abrir($: EngineInterface) {
-  return $.ui.open({ id: PANEL, title: 'Uso', columns: COLUMNAS_APERTURA, rows: 3 })
+  return $.ui.open({ id: PANEL, title: 'Uso', columns: COLUMNAS_APERTURA, rows: 3, backgroundColor: 'transparent' })
 }
 
 export const register: Register = on => {
@@ -937,7 +941,21 @@ export const register: Register = on => {
     const ancho = Math.max(6, Math.min(40, interior))
 
     /**
-     * La barra de una fila: un `Text` por tramo (principal, subagente y vacío), sin los vacíos.
+     * Una barra de `barra`: lo lleno en `color` y lo vacío, los espacios del final, con fondo `FONDO_VACIO`.
+     * Un tramo de largo 0 no lleva `Text`.
+     */
+    const pintarBarra = (clave: string, texto: string, color: Color | undefined) => {
+      const lleno = texto.trimEnd()
+      const vacio = texto.slice(lleno.length)
+
+      return [
+        ...(lleno === '' ? [] : [<Text key={`${clave}-lleno`} color={color}>{lleno}</Text>]),
+        ...(vacio === '' ? [] : [<Text key={`${clave}-vacio`} backgroundColor={FONDO_VACIO}>{vacio}</Text>]),
+      ]
+    }
+
+    /**
+     * La barra de una fila: un `Text` por tramo (principal, subagente y vacío), sin los de largo 0.
      * Con `activa` (petición en curso) su parte llena destella con `conPulso` en `DESTELLO`, al ritmo del atom `fase`; fuera del destello cada tramo conserva su color.
      */
     const barraConTramos = (parte: number, sub: number, anchoBarra: number, activa: boolean) => {
@@ -947,16 +965,12 @@ export const register: Register = on => {
         { texto: b.sub, color: COLOR_SUB },
       ]
       // Solo palpita lo lleno: lo vacío queda quieto.
-      const trozos = unirPorColor([
-        ...(activa ? conPulso(llenos, paso, DESTELLO) : llenos),
-        { texto: b.vacio, color: 'claude' },
-      ])
+      const trozos = activa ? conPulso(llenos, paso, DESTELLO) : unirPorColor(llenos)
 
-      return trozos.map((x, i) => (
-        <Text key={`trozo-${i}`} color={x.color}>
-          {x.texto}
-        </Text>
-      ))
+      return [
+        ...trozos.flatMap((x, i) => pintarBarra(`trozo-${i}`, x.texto, x.color)),
+        ...pintarBarra('trozo', b.vacio, undefined),
+      ]
     }
 
     /** Una fila es de opencode si su modelo|esfuerzo sale de las claves de su registro; las de Claude conservan su actividad. */
@@ -1193,7 +1207,7 @@ export const register: Register = on => {
             return (
               <Box key={`limite-${l.kind}`}>
                 <Text>{`${linea.etiqueta} `}</Text>
-                <Text color={tono(l.percentUsed)}>{linea.barra}</Text>
+                {pintarBarra('barra', linea.barra, tono(l.percentUsed))}
                 <Text bold color={tono(l.percentUsed)}>{linea.cifra}</Text>
                 {linea.cola !== '' && <Text dimColor>{linea.cola}</Text>}
               </Box>
@@ -1498,11 +1512,7 @@ export const register: Register = on => {
                         <Box key={`composicion-${fila.etiqueta}`}>
                           <Text dimColor>{fila.etiqueta}</Text>
                           <Text>{'  '}</Text>
-                          {fila.barra.map((parte, i) => (
-                            <Text key={`parte-${i}`} color={colores[i]}>
-                              {parte}
-                            </Text>
-                          ))}
+                          {fila.barra.flatMap((parte, i) => pintarBarra(`parte-${i}`, parte, colores[i]))}
                           <Text>{' '}</Text>
                           <Text dimColor>{fila.leyenda}</Text>
                         </Box>
@@ -1581,10 +1591,8 @@ export const register: Register = on => {
                     </Text>
                   ))}
                 </Box>
-              ) : lineaCtx.medido && m?.porcentaje !== undefined ? (
-                <Text color={tono(m.porcentaje)}>{lineaCtx.barra}</Text>
               ) : (
-                <Text color="subtle">{lineaCtx.barra}</Text>
+                pintarBarra('barra', lineaCtx.barra, m?.porcentaje === undefined ? undefined : tono(m.porcentaje))
               )}
               {!barraAncha && (lineaCtx.medido && m?.porcentaje !== undefined ? (
                 <Text color={tono(m.porcentaje)}>{lineaCtx.cifra}</Text>

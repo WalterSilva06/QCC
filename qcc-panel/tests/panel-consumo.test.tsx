@@ -426,6 +426,19 @@ describe('pestaña Consumo con opencode', () => {
   const filaDe = (nodos: Nodo[], modelo: string) =>
     nodos.find(n => n.type === 'Box' && String(n.key).startsWith(`s-${modelo}-`))
 
+  /** La barra de la fila de un modelo: sus celdas llenas y las vacías, que son los espacios con fondo. */
+  const barraDe = (nodos: Nodo[], modelo: string) => {
+    const i = nodos.findIndex(n => n.type === 'Box' && String(n.key).startsWith(`s-${modelo}-`))
+    const resto = nodos.slice(i + 1)
+    const fin = resto.findIndex(n => /^(s-|consumo-)/.test(String(n.key)))
+
+    return resto
+      .slice(0, fin)
+      .filter(n => n.type === 'Text' && (/^█+$/.test(n.text) || n.props.backgroundColor === 'userMessageBackground'))
+      .map(n => n.text)
+      .join('')
+  }
+
   const agenteEnMarcha = (i: number, estado: 'corriendo' | 'listo' = 'corriendo') => ({
     id: `a${i}`,
     titulo: '',
@@ -446,9 +459,8 @@ describe('pestaña Consumo con opencode', () => {
     const nodos = await nodosDe(ui)
     await ui.unmount()
 
-    const barraDe = (modelo: string) => /[█░]+/.exec(filaDe(nodos, modelo)?.text ?? '')?.[0] ?? ''
-    expect(barraDe('DeepSeek 4.1')).toBe('█'.repeat(14))
-    expect(barraDe('Opus 5.5')).toBe('█'.repeat(7) + '░'.repeat(7))
+    expect(barraDe(nodos, 'DeepSeek 4.1')).toBe('█'.repeat(14))
+    expect(barraDe(nodos, 'Opus 5.5')).toBe('█'.repeat(7) + ' '.repeat(7))
   })
 
   test('el ancho de la barra de una fila es ancho - 7 - largoEtiqueta - sufijo - 1', async ($, on) => {
@@ -461,8 +473,7 @@ describe('pestaña Consumo con opencode', () => {
       const nodos = await nodosDe(ui)
       await ui.unmount()
 
-      const barra = /[█░]+/.exec(filaDe(nodos, 'DeepSeek 4.1')?.text ?? '')?.[0] ?? ''
-      expect(barra.length).toBe(columnas - 7 - 'DeepSeek 4.1 xhigh'.length - 0 - 1)
+      expect(barraDe(nodos, 'DeepSeek 4.1').length).toBe(columnas - 7 - 'DeepSeek 4.1 xhigh'.length - 0 - 1)
     }
   })
 
@@ -494,9 +505,8 @@ describe('pestaña Consumo con opencode', () => {
 
       const fila = filaDe(nodos, 'DeepSeek 4.1')
       expect(fila?.text.startsWith(`DeepSeek 4.1 xhigh ■ x${n}`)).toBe(true)
-      const barra = /[█░]+/.exec(fila?.text ?? '')?.[0] ?? ''
       const sufijo = 4 + String(n).length
-      expect(barra.length).toBe(40 - 7 - 'DeepSeek 4.1 xhigh'.length - sufijo - 1)
+      expect(barraDe(nodos, 'DeepSeek 4.1').length).toBe(40 - 7 - 'DeepSeek 4.1 xhigh'.length - sufijo - 1)
 
       const lineas = [
         ...nodos.filter(x => x.type === 'Text').map(x => x.text),

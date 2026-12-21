@@ -57,13 +57,13 @@ describe('formato puro de consumo', () => {
     for (const fila of columnas([5], 6, 2)) expect(fila).toHaveLength(6)
   })
 
-  test('barraApilada: los largos suman el ancho, parte 0 es vacía y suma 0 da ░', () => {
+  test('barraApilada: los largos suman el ancho, parte 0 es vacía y suma 0 da espacios', () => {
     expect(barraApilada([3, 1, 0], 8)).toEqual(['██████', '▒▒', ''])
     const bars = barraApilada([3, 1, 0], 8)
     expect(bars.join('').length).toBe(8)
 
     expect(barraApilada([100, 1, 1], 3)).toEqual(['█', '▒', '░'])
-    expect(barraApilada([0, 0, 0], 5)).toEqual(['░░░░░', '', ''])
+    expect(barraApilada([0, 0, 0], 5)).toEqual(['     ', '', ''])
     expect(barraApilada([5], 4)).toEqual(['████'])
     expect(barraApilada([1, 1, 1, 1], 10).map(s => s.length).reduce((a, b) => a + b, 0)).toBe(10)
     expect(barraApilada([1, 1, 1, 1], 10)[3]?.startsWith('▓')).toBe(true)
