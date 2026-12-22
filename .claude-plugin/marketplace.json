@@ -17,16 +17,6 @@
       "agents": ["./auditar/roles/qcc-inspector.md", "./auditar/roles/qcc-verificador.md"]
     },
     {
-      "name": "auditar-o",
-      "source": "./qcc-flujos",
-      "version": "0.24.2",
-      "license": "MIT",
-      "author": { "name": "WalterSilva06" },
-      "description": "/auditar-o:o, /auditar-n:n gastando menos de Claude: la sesión, en Sonnet high, no lee el código; hasta 24 inspectores deepseek-v4.1-flash (build 1214) en opencode buscan sospechas, un verificador Opus high las confirma o descarta, el informe queda fuera del repo en ~/.claude/flujos/auditorias y anota la corrida en registros/auditar.jsonl. Manda el código del repo a OpenCode Go",
-      "skills": ["./auditar/modos/o"],
-      "agents": ["./auditar/roles/qcc-verificador.md"]
-    },
-    {
       "name": "impl-n",
       "source": "./qcc-flujos",
       "version": "0.24.2",

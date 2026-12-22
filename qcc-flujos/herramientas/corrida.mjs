@@ -363,16 +363,16 @@ const leerJsonl = (archivo) => {
 }
 
 /**
- * El comando que abre la corrida, escrito: `/impl-n:n` o `/auditar-n:n` (`normal`), `/impl-o:o` o `/auditar-o:o`
- * (`opencode`) y `/impl-d:d` (`solo-opencode`). La letra del plugin y la del modo coinciden, y auditar solo tiene `n` y `o`.
+ * El comando que abre la corrida, escrito: `/impl-n:n` o `/auditar-n:n` (`normal`), `/impl-o:o` (`opencode`) y
+ * `/impl-d:d` (`solo-opencode`). La letra del plugin y la del modo coinciden, y auditar solo tiene `n`.
  */
-const RE_COMANDO = /<command-name>\/((?:impl-([nod]):\2|auditar-([no]):\3))<\/command-name>/
+const RE_COMANDO = /<command-name>\/(impl-([nod]):\2|auditar-n:n)<\/command-name>/
 
 /** La skill de `RE_COMANDO` lanzada con la herramienta Skill, con `/` opcional delante. */
-const RE_SKILL = /^\/?(?:impl-([nod]):\1|auditar-([no]):\2)$/
+const RE_SKILL = /^\/?(?:impl-([nod]):\1|auditar-n:n)$/
 
 /** El `modo` de la fila según la skill; las `n` son `normal`. */
-const MODOS = { 'impl-o:o': 'opencode', 'impl-d:d': 'solo-opencode', 'auditar-o:o': 'opencode' }
+const MODOS = { 'impl-o:o': 'opencode', 'impl-d:d': 'solo-opencode' }
 
 /** El flujo de una skill reconocida: `auditar` para `auditar-*` e `impl` para `impl-*`. */
 const flujoDe = (skill) => (skill.startsWith('auditar-') ? 'auditar' : 'impl')
@@ -447,7 +447,7 @@ function tokensDe(eventos, desde, hasta) {
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
  * en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
  * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
- * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o` o `/auditar-o:o`, `solo-opencode`
+ * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o`, `solo-opencode`
  * con `/impl-d:d`, `s/d` sin comando), su `flujo` (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
  * AskUserQuestion y los `colgado` de comandos vencidos por timeout.
  */
@@ -546,7 +546,7 @@ function inicio() {
  * Devuelve `{ datos, archivos }`: lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta
  * sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin estado (`/impl-n:n`); y los archivos de estado leídos, que
  * `fin` borra tras anotar la fila. Además `roles` (por rol, agentes, pedidos, tokens y costo): en `/impl-o:o`, por el `rol` de
- * cada estado (`frente`, `explorador` o `inspector`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o
+ * cada estado (`frente` o `explorador`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o
  * `subagentes: 's/d'` si no se pudieron leer. Con `/impl-d:d`, también las `fallas` de su cierre, que `fin` pasa a la fila.
  */
 function opencodeDe() {
@@ -658,7 +658,7 @@ function fin(argv) {
       // El esfuerzo de la sesión: Claude Code lo pasa a los comandos de Bash en CLAUDE_EFFORT.
       esfuerzo: process.env.CLAUDE_EFFORT || 's/d',
       resultado,
-      // Con `-p` (`/impl-n:n`, `/impl-o:o`, `/auditar-n:n` y `/auditar-o:o`), por stdin: como argumento, Git Bash reescribe
+      // Con `-p` (`/impl-n:n`, `/impl-o:o` y `/auditar-n:n`), por stdin: como argumento, Git Bash reescribe
       // como ruta lo que empieza con `/` o trae `=/`. En /impl-d:d, del cierre de `impl`.
       fallas: fallasEnLinea(argv.includes('--fallas') ? fs.readFileSync(0, 'utf8') : opencode?.fallas),
       limites,

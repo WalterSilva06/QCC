@@ -355,8 +355,8 @@ test('consumoDe suma la espera de AskUserQuestion y los comandos colgados', () =
   assert.equal(s.colgado, 0)
 })
 
-test('las cinco entradas de qcc-flujos en el marketplace llevan la misma version', () => {
-  assert.deepEqual(IMPL.map((p) => p.name), ['auditar-n', 'auditar-o', 'impl-n', 'impl-o', 'impl-d'])
+test('las cuatro entradas de qcc-flujos en el marketplace llevan la misma version', () => {
+  assert.deepEqual(IMPL.map((p) => p.name), ['auditar-n', 'impl-n', 'impl-o', 'impl-d'])
   assert.match(IMPL[0].version, /^\d+\.\d+\.\d+$/)
   for (const p of IMPL) assert.equal(p.version, IMPL[0].version, p.name)
 })
@@ -414,7 +414,7 @@ test('pedidoDe lee del transcript el pedido de la corrida en curso, sin el -p in
   }
 })
 
-test('consumoDe reconoce /auditar-n:n y /auditar-o:o, escritos o lanzados con Skill, y anota su flujo', () => {
+test('consumoDe reconoce /auditar-n:n, escrito o lanzado con Skill, y anota su flujo', () => {
   const dir = temporal('consumo-auditar')
   const sesion = path.join(dir, 's.jsonl')
   const escrito = (skill, args) => ({ type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: `<command-name>/${skill}</command-name>\n<command-args>${args}</command-args>` } })
@@ -427,12 +427,12 @@ test('consumoDe reconoce /auditar-n:n y /auditar-o:o, escritos o lanzados con Sk
   assert.equal(normal.modo, 'normal')
   assert.equal(normal.pedido, 'revisa X')
   assert.equal(normal.flujo, 'auditar')
-  const opencode = correr(escrito('auditar-o:o', '-p'))
-  assert.equal(opencode.modo, 'opencode')
-  assert.equal(opencode.pedido, 'todo el repo')
-  assert.equal(opencode.flujo, 'auditar')
-  const lanzado = correr(skill('auditar-o:o', 'revisa Y'))
-  assert.equal(lanzado.modo, 'opencode')
+  const sinTexto = correr(escrito('auditar-n:n', '-p'))
+  assert.equal(sinTexto.modo, 'normal')
+  assert.equal(sinTexto.pedido, 'todo el repo')
+  assert.equal(sinTexto.flujo, 'auditar')
+  const lanzado = correr(skill('auditar-n:n', 'revisa Y'))
+  assert.equal(lanzado.modo, 'normal')
   assert.equal(lanzado.pedido, 'revisa Y')
   assert.equal(lanzado.flujo, 'auditar')
   const impl = correr(escrito('impl-n:n', 'cambia Z'))
@@ -440,13 +440,14 @@ test('consumoDe reconoce /auditar-n:n y /auditar-o:o, escritos o lanzados con Sk
   assert.equal(impl.flujo, 'impl')
 })
 
-test('consumoDe no abre corrida con /auditar-d:d ni con un comando cruzado de auditar', () => {
+test('consumoDe no abre corrida con /auditar-o:o, /auditar-d:d ni un comando cruzado de auditar', () => {
   const sesion = path.join(temporal('consumo-auditar-ajeno'), 's.jsonl')
   const t = '2026-11-14T01:00:00Z'
   fs.writeFileSync(sesion, [
     { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-d:d</command-name>\n<command-args>viejo</command-args>' } },
+    { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-o:o</command-name>\n<command-args>sin modo</command-args>' } },
     { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-n:o</command-name>\n<command-args>cruzado</command-args>' } },
-    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:n', args: 'cruzado' } }], usage: { output_tokens: 1 } } },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:n', args: 'cruzado' } }, { type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:o', args: 'sin modo' } }], usage: { output_tokens: 1 } } },
   ].map((e) => JSON.stringify(e)).join('\n'))
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, '')
@@ -472,7 +473,7 @@ test('pedidoDe devuelve todo el repo en auditar sin texto y deja vacío impl', (
     assert.equal(pedidoDe(), 'todo el repo')
     transcript(comando('auditar-n:n', '-p revisa X'))
     assert.equal(pedidoDe(), 'revisa X')
-    transcript(comando('auditar-o:o', '  '))
+    transcript(comando('auditar-n:n', '  '))
     assert.equal(pedidoDe(), 'todo el repo')
     transcript(comando('impl-n:n', ''))
     assert.equal(pedidoDe(), '')

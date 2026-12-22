@@ -92,10 +92,8 @@ process.stdout.write(JSON.stringify({ type: 'text', sessionID: 'ses_fake', part:
 }
 /** La línea que lleva todo mensaje de un frente, también el de una corrección. */
 const TIEMPO = 'TIEMPO: esta corrida se corta a los 7 min y tienes unos 60 pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Haz primero el código y su test; la documentación, al final. Instala dependencias siempre sin confirmación: `pnpm install --config.confirm-modules-purge=false` (y `CI=true` en el entorno si el shell lo admite). Un install que pide confirmación cuelga el comando hasta su timeout.\nSi recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque ESTADO…NOTAS del reporte y lo que tengas.'
-/** La que lleva todo mensaje de un rol, por rol. */
-const tiempoRol = (notas, falta) => `TIEMPO: esta corrida se corta a los 6 min y tienes unos 30 pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Solo tienes read, glob y grep: no hay shell.${notas}\nSi recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va ${falta}.`
-const TIEMPO_EXPLORADOR = tiempoRol('', 'en DUDAS, como «no explorado»')
-const TIEMPO_INSPECTOR = tiempoRol(' Lee primero entera tu ÁREA; fuera de ella, como mucho 5 búsquedas, solo para confirmar una sospecha que ya tienes. Después de cada tanda de lecturas escribe una línea «NOTAS:» con las sospechas que llevas (ruta:línea y qué falla), en el mismo mensaje que la tanda siguiente.', 'en NO MIRADO')
+/** La que lleva todo mensaje del explorador. */
+const TIEMPO_EXPLORADOR = `TIEMPO: esta corrida se corta a los 6 min y tienes unos 30 pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Solo tienes read, glob y grep: no hay shell.\nSi recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va en DUDAS, como «no explorado».`
 
 /**
  * El entorno de una corrida `sesion` de /impl-o:o con su lectura inicial y, con `args`, su comando en el transcript:
@@ -155,6 +153,17 @@ test('analizar marca fuera de frente lo editado fuera de ARCHIVOS, también en u
   const salida = reporte(r)
   assert.match(salida, /^ESTADO: BLOQUEADO\n/)
   assert.match(salida, /\nFUERA DE FRENTE:\n- otro.mjs\n- src\/b.mjs\n- README.md\nCOMANDOS PROHIBIDOS: nada$/)
+})
+
+test('analizar no cuenta una edición que los permisos negaron, en el stream y en un export, y sí otra que falló', () => {
+  const con = (error) => {
+    const uso = herramienta('edit', { path: '.env' })
+    return analizar(jsonl({ ...uso, part: { ...uso.part, state: { ...uso.part.state, status: 'error', error } } }), [], CWD).editados
+  }
+  assert.deepEqual(con('Permission denied: edit'), [])
+  assert.deepEqual(con({ type: 'permission.rejected', message: 'Permission denied: edit' }), [])
+  assert.deepEqual(con('Could not find oldString in .env'), ['.env'])
+  assert.deepEqual(con(undefined), ['.env'])
 })
 
 test('analizar no cuenta lo editado fuera de la raíz del repo, como un temporal', () => {
@@ -416,7 +425,6 @@ test('trabajar corre los TESTS de un frente cortado por tiempo, también en una 
   assert.equal(linea(await trabajar(['--frente', '5', '--corregir'], anterior, ejecutar('', cortado), undefined, nadie)), igual)
   assert.equal(linea(await trabajar(['--frente', '6'], 'PEDIDO: x\nFRENTE: 6 · a\nARCHIVOS: src/a.mjs\nTAREA: y', ejecutar('', cortado), undefined, nadie)), igual)
   assert.match(await trabajar(['--rol', 'explorador'], `PEDIDO: x\nTESTS: ${cmd}`, ejecutar('', cortado), undefined, nadie), /^SIN RESPUESTA: se pasó de 6 min y se cortó\n/)
-  assert.match(await trabajar(['--rol', 'inspector'], `PEDIDO: x\nTESTS: ${cmd}`, ejecutar('', cortado), undefined, nadie), /^SIN RESPUESTA: se pasó de 6 min y se cortó\n/)
 })
 
 test('probar corre el comando por la shell: VERDE, ROJO con su última línea, y lo mata si pasa del tope', async () => {
@@ -792,7 +800,7 @@ test('trabajar sigue la sesión de un frente cortado sin herramientas y deja su 
   assert.ok(llamadas.at(-1).args.includes('--session') && /cierre\.md$/.test(llamadas.at(-1).args.at(-2)))
 
   // Sin sesión o sin corte, no hay cierre.
-  for (const [argv, respuesta] of [[['--frente', '3'], { codigo: null, vencida: true }], [['--frente', '4'], { salida: jsonl(texto(BLOQUE)) }], [['--rol', 'explorador'], { codigo: null, vencida: true }], [['--rol', 'inspector'], { salida: jsonl(texto('SOSPECHAS\n- ninguna')) }]]) {
+  for (const [argv, respuesta] of [[['--frente', '3'], { codigo: null, vencida: true }], [['--frente', '4'], { salida: jsonl(texto(BLOQUE)) }], [['--rol', 'explorador'], { codigo: null, vencida: true }], [['--rol', 'explorador'], { salida: jsonl(texto('ARCHIVOS\n- ninguno')) }]]) {
     const n = llamadas.length
     await trabajar(argv, 'ARCHIVOS: c.mjs\nTAREA: y', ejecutar(respuesta), 'x')
     assert.equal(llamadas.length, n + 1, argv.join(' '))
@@ -809,25 +817,20 @@ test('trabajar sigue la sesión de un rol cortado sin herramientas: con su bloqu
     return { salida: '', error: '', codigo: 0, vencida: false, ...respuestas.shift() }
   }
   const cortado = { salida: jsonl(texto('NOTAS: a.mjs:3 · bug — divide por cero'), herramienta('read', { filePath: 'b.mjs' }), texto('NOTAS: b.mjs:9 · UX — sin mensaje'), paso(10, 4, 2, 100, 5, 0.001)), codigo: null, vencida: true }
-  const sospechas = 'SOSPECHAS\n- a.mjs:3 · bug — divide por cero — x = 0\nNO MIRADO\n- c.mjs — se cortó'
-  const uno = await trabajar(['--rol', 'inspector', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar(cortado, { salida: jsonl(texto(sospechas), paso(1, 2, 3, 50, 0, 0.0005)) }))
-  assert.deepEqual(llamadas[1].args, ['run', '--standalone', '--archived', '--format', 'json', '--model', `${MODELO}#low`, '--session', 'ses_abc', '--file', path.join(tmp, 'sesion-y.opencode-inspector1.cierre.md'), 'Sigue las instrucciones del archivo adjunto.'])
+  const informe = 'ARCHIVOS\n- a.mjs:1-9 — x\nDUDAS\n- no explorado: c.mjs — se cortó'
+  const uno = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar(cortado, { salida: jsonl(texto(informe), paso(1, 2, 3, 50, 0, 0.0005)) }))
+  assert.deepEqual(llamadas[1].args, ['run', '--standalone', '--archived', '--format', 'json', '--model', `${MODELO}#low`, '--session', 'ses_abc', '--file', path.join(tmp, 'sesion-y.opencode-explorador1.cierre.md'), 'Sigue las instrucciones del archivo adjunto.'])
   assert.equal(llamadas[1].tope, 180_000)
   assert.match(llamadas[1].config, /opencode\.cierre\.json$/)
-  assert.match(llamadas[1].mensaje, /^Se acabó el tiempo de esta corrida y las herramientas están desactivadas: este aviso es legítimo[\s\S]* va en NO MIRADO\.$/)
-  assert.equal(uno, `${sospechas}\nTOKENS: entrada 11 · leídos 150 · escritos 5 · salida 11 · costo 0.0015\nCORTE: se pasó de 6 min y se cortó; respondió sin herramientas con lo que tenía`)
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-y.opencode-inspector1.json'), 'utf8')).pedidos, 2)
-
-  // El explorador deja lo que no miró en DUDAS.
-  const informe = 'ARCHIVOS\n- a.mjs:1-9 — x\nDUDAS\n- no explorado: c.mjs — se cortó'
-  assert.match(await trabajar(['--rol', 'explorador', '--frente', '2'], 'PEDIDO: x\nÁREA: src/', ejecutar(cortado, { salida: jsonl(texto(informe)) })), /^ARCHIVOS\n[\s\S]*\nCORTE: se pasó de 6 min/)
-  assert.match(llamadas.at(-1).mensaje, /va en DUDAS, como «no explorado»\.$/)
+  assert.match(llamadas[1].mensaje, /^Se acabó el tiempo de esta corrida y las herramientas están desactivadas: este aviso es legítimo[\s\S]* va en DUDAS, como «no explorado»\.$/)
+  assert.equal(uno, `${informe}\nTOKENS: entrada 11 · leídos 150 · escritos 5 · salida 11 · costo 0.0015\nCORTE: se pasó de 6 min y se cortó; respondió sin herramientas con lo que tenía`)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-y.opencode-explorador1.json'), 'utf8')).pedidos, 2)
 
   // Un cierre sin el bloque del rol, o que no responde, deja SIN RESPUESTA con todo lo que escribió.
-  const sinBloque = await trabajar(['--rol', 'inspector', '--frente', '3'], 'PEDIDO: x\nÁREA: src/', ejecutar(cortado, { salida: jsonl(texto('no llegué a nada')) }))
+  const sinBloque = await trabajar(['--rol', 'explorador', '--frente', '2'], 'PEDIDO: x\nÁREA: src/', ejecutar(cortado, { salida: jsonl(texto('no llegué a nada')) }))
   assert.match(sinBloque, /^SIN RESPUESTA: se pasó de 6 min y se cortó\nTOKENS: [^\n]*\nTEXTO PARCIAL:\n> NOTAS: a\.mjs:3 · bug — divide por cero\n> NOTAS: b\.mjs:9 · UX — sin mensaje\n> no llegué a nada$/)
   assert.doesNotMatch(sinBloque, /CORTE/)
-  assert.match(await trabajar(['--rol', 'inspector', '--frente', '4'], 'PEDIDO: x\nÁREA: src/', ejecutar(cortado, { codigo: null, vencida: true })), /\nTEXTO PARCIAL:\n> NOTAS: a\.mjs:3[\s\S]*> NOTAS: b\.mjs:9 · UX — sin mensaje$/)
+  assert.match(await trabajar(['--rol', 'explorador', '--frente', '3'], 'PEDIDO: x\nÁREA: src/', ejecutar(cortado, { codigo: null, vencida: true })), /\nTEXTO PARCIAL:\n> NOTAS: a\.mjs:3[\s\S]*> NOTAS: b\.mjs:9 · UX — sin mensaje$/)
   assert.equal(reporteRol(analizar(jsonl(texto('x'.repeat(5000))), [], CWD), 'corte').split('TEXTO PARCIAL:\n> ')[1].length, 4000)
 })
 
@@ -857,17 +860,7 @@ test('trabajar --rol corre el agente de solo lectura en MODELO con esfuerzo low,
   assert.equal(llamadas[2].args[llamadas[2].args.indexOf('--model') + 1], `${MODELO}#low`)
   assert.match(await trabajar(['--rol', 'explorador'], 'x', ejecutar('', { codigo: null, vencida: true })), /^SIN RESPUESTA: se pasó de 6 min y se cortó\nTOKENS: /)
   assert.match(await trabajar(['--rol', 'explorador'], 'x', ejecutar(jsonl(paso(1, 0, 0, 0, 0, 0)))), /^SIN RESPUESTA: opencode no devolvió texto\n/)
-  const inspector = await trabajar(['--rol', 'inspector', '--frente', '2'], 'PEDIDO: x\nÁREA: qcc-flujos/', ejecutar(jsonl(texto(informe), herramienta('write', { path: 'b.mjs' }), herramienta('bash', { command: 'rm c.mjs' }))))
-  assert.ok(inspector.startsWith(`${informe}\nTOKENS: `))
-  assert.match(inspector, /\nEDITÓ:\n- b\.mjs\nCOMANDOS PROHIBIDOS:\n- rm c\.mjs$/)
-  const llamadaInspector = llamadas.at(-1)
-  assert.equal(llamadaInspector.args[llamadaInspector.args.indexOf('--model') + 1], `${MODELO}#low`)
-  assert.match(llamadaInspector.mensaje, /^Eres el \*\*inspector\*\*/)
-  assert.match(llamadaInspector.config, /opencode\.lectura\.json$/)
-  assert.equal(llamadaInspector.tope, 6 * 60_000)
-  assert.ok(llamadaInspector.mensaje.includes(`\n\n${TIEMPO_INSPECTOR}\n\nPEDIDO: x\n`))
-  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-r.opencode-inspector2.json'), 'utf8')).rol, 'inspector')
-  for (const rol of ['trabajador', 'asesor', 'revisor', 'verificador', 'constructor']) await assert.rejects(trabajar(['--rol', rol], 'x', ejecutar('')), /^Error: uso:/)
+  for (const rol of ['trabajador', 'asesor', 'revisor', 'inspector', 'verificador', 'constructor']) await assert.rejects(trabajar(['--rol', rol], 'x', ejecutar('')), /^Error: uso:/)
   await assert.rejects(trabajar(['--rol', 'explorador', '--frente', '../x'], 'x', ejecutar('')), /^Error: uso:/)
 })
 
@@ -1387,9 +1380,6 @@ test('partesDe parte por «>>> <id>» y lote corre las partes a la vez, hasta LO
   const roles = await lote(['--rol', 'explorador', '--lote'], '>>> 1\nÁREA: a\n>>> 2\nÁREA: b', async () => ({ salida: jsonl(texto('ARCHIVOS\n- ninguno')), error: '', codigo: 0, vencida: false }))
   assert.match(roles, /^>>> 1\nARCHIVOS\n- ninguno\nTOKENS: [^\n]*\n\n>>> 2\nARCHIVOS\n- ninguno\nTOKENS: /)
   assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.QCC_IMPL_TMP, 'sesion-l.opencode-explorador1.json'), 'utf8')).rol, 'explorador')
-  const inspectores = await lote(['--rol', 'inspector', '--lote'], '>>> 1\nÁREA: a\n>>> 2\nÁREA: b', async () => ({ salida: jsonl(texto('SOSPECHAS\n- ninguna')), error: '', codigo: 0, vencida: false }))
-  assert.match(inspectores, /^>>> 1\nSOSPECHAS\n- ninguna\nTOKENS: [^\n]*\n\n>>> 2\nSOSPECHAS\n- ninguna\nTOKENS: /)
-  assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.QCC_IMPL_TMP, 'sesion-l.opencode-inspector1.json'), 'utf8')).rol, 'inspector')
   assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.QCC_IMPL_TMP, 'sesion-l.opencode-1.json'), 'utf8')).rol, 'frente')
   assert.match(await lote(['--lote'], '>>> 1\nsin ARCHIVOS ni nada', async () => { throw new Error('boom') }), /^>>> 1\nERROR: boom$/)
   await assert.rejects(lote(['--rol', 'explorador', '--lote'], '>>> 1\nÁREA: a\n>>> x/y\nÁREA: b', ejecutar), /cabecera inválida: «>>> x\/y»/)

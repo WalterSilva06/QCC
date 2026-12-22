@@ -1,8 +1,7 @@
 /**
- * El brazo DeepSeek de /impl-o:o y de los inspectores de /auditar-o:o: corre en opencode, siempre con
- * deepseek-v4.1-flash, un frente (con esfuerzo high) y reporta como `impl-o:qcc-trabajador`, más lo que hizo fuera de su
- * frente; o un rol de solo lectura (`--rol`: el explorador de /impl-o:o o el inspector de /auditar-o:o, con esfuerzo
- * low) con el cuerpo de su agente. `--lote` corre varios a la vez.
+ * El brazo DeepSeek de /impl-o:o: corre en opencode, siempre con deepseek-v4.1-flash, un frente (con esfuerzo high) y
+ * reporta como `impl-o:qcc-trabajador`, más lo que hizo fuera de su frente; o un rol de solo lectura (`--rol`: el
+ * explorador, con esfuerzo low) con el cuerpo de su agente. `--lote` corre varios a la vez.
  * La sesión lo lanza con Bash y el encargo por stdin o con `--entrada <ruta>`. Una entrada corrige (`corrige`) con `--corregir` o, en un frente,
  * con una línea `ANTERIOR:` y ninguna `FRENTE:`, así que un lote junta correcciones y frentes nuevos. Con alguna que
  * corrige, imprime primero `ÁRBOL: <árbol>`, el estado antes de corregir; con alguna nueva, le antepone el pedido
@@ -13,7 +12,7 @@
  * Cada sesión nueva de opencode se anota en `opencode-sesiones.jsonl` (carpeta de registros) con la sesión de Claude que la lanzó (`CLAUDE_CODE_SESSION_ID`).
  *
  *   trabajar.mjs --frente <n> [--corregir] [--entrada <ruta>] < encargo
- *   trabajar.mjs --rol explorador|inspector [--frente <n>] [--corregir] [--entrada <ruta>] < prompt
+ *   trabajar.mjs --rol explorador [--frente <n>] [--corregir] [--entrada <ruta>] < prompt
  *   trabajar.mjs --lote [--rol <rol>] [--corregir] [--entrada <ruta>] < partes, cada una abierta por una línea «>>> <id>»
  *   trabajar.mjs --impl | --esperar
  *   trabajar.mjs --preflight
@@ -25,15 +24,11 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { arbolActual, mapaDe, memoriaDe, pedidoDe, prefijoOpencode, reglasDe, verificacionDe } from './corrida.mjs'
 
-/** El único modelo que corren /impl-o:o, en frentes y roles, y los inspectores de /auditar-o:o: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
+/** El único modelo que corre /impl-o:o, en frentes y roles: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
-/**
- * Los roles de solo lectura: el bloque con que empieza su respuesta y dónde va, si se cortan, lo que no alcanzaron a mirar.
- * Las `notas` del inspector ordenan su lectura y piden texto de avance, que queda si la corrida se corta sin cierre.
- */
+/** Los roles de solo lectura: el bloque con que empieza su respuesta y dónde va, si se cortan, lo que no alcanzaron a mirar. */
 const ROLES = {
-  explorador: { bloque: /^\W*ARCHIVOS\b/m, falta: 'en DUDAS, como «no explorado»', notas: '' },
-  inspector: { bloque: /^\W*SOSPECHAS\b/m, falta: 'en NO MIRADO', notas: ' Lee primero entera tu ÁREA; fuera de ella, como mucho 5 búsquedas, solo para confirmar una sospecha que ya tienes. Después de cada tanda de lecturas escribe una línea «NOTAS:» con las sospechas que llevas (ruta:línea y qué falla), en el mismo mensaje que la tanda siguiente.' },
+  explorador: { bloque: /^\W*ARCHIVOS\b/m, falta: 'en DUDAS, como «no explorado»' },
 }
 /**
  * Frentes y roles corren en primer plano, bajo los 10 min de Bash. Un frente se corta a los `TOPE_MS` (corte blando),
@@ -56,12 +51,12 @@ const TOPE_ESPERA_MS = 9 * 60 * 1000
 /** Pasado esto sin `.fin`, el corredor murió sin dejarlo (su propio corte es `TOPE_IMPL_MS`, más su cierre y los exports). */
 const TOPE_CORREDOR_MS = TOPE_IMPL_MS + 10 * 60 * 1000
 const TOPE_EXPORT_MS = 60 * 1000
-const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador|inspector [--frente <n>] [--corregir] | --lote … < encargo | --impl | --esperar | --preflight (la entrada va por stdin o con --entrada <ruta>)'
+const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--frente <n>] [--corregir] | --lote … < encargo | --impl | --esperar | --preflight (la entrada va por stdin o con --entrada <ruta>)'
 const SCRIPT = fileURLToPath(import.meta.url)
 /**
  * Permisos de opencode. Los frentes (`opencode.json`) niegan toda herramienta salvo read, glob, grep, edit y la shell,
- * sin git que escriba y sin leer `.env*` con read ni editarlo, con un tope de pasos (`steps`); los roles (explorador e
- * inspector, `opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` con read, también con `steps`; el
+ * sin git que escriba y sin leer `.env*` con read ni editarlo, con un tope de pasos (`steps`); los roles
+ * (`opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` con read, también con `steps`; el
  * cierre de un frente o un rol cortado, ninguna. El `grep` no se puede negar por ruta (su permiso mira el texto buscado):
  * el `.env*` que muestra lo marca `analizar`. Las tres declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
  * `#<esfuerzo>` no existe. Solo se aplican con `--standalone`.
@@ -83,12 +78,12 @@ const TIEMPO = [
 ].join('\n')
 /**
  * Lo que lleva el mensaje de un rol y de cada corrección suya, por lo mismo que `TIEMPO`: su corte, los pasos de
- * `CONFIG_LECTURA` y sus herramientas. No va en `qcc-explorador.md` ni en `qcc-inspector.md`, que son también los
- * agentes Haiku de /impl-n:n y /auditar-n:n.
+ * `CONFIG_LECTURA` y sus herramientas. No va en `qcc-explorador.md`, que es también el agente
+ * Haiku de /impl-n:n.
  */
 const PASOS_ROL = JSON.parse(fs.readFileSync(CONFIG_LECTURA, 'utf8')).agents.build.steps
 const tiempoRol = (rol) => [
-  `TIEMPO: esta corrida se corta a los ${minutos(TOPE_ROL_MS)} min y tienes unos ${PASOS_ROL} pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Solo tienes read, glob y grep: no hay shell.${ROLES[rol].notas}`,
+  `TIEMPO: esta corrida se corta a los ${minutos(TOPE_ROL_MS)} min y tienes unos ${PASOS_ROL} pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Solo tienes read, glob y grep: no hay shell.`,
   `Si recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va ${ROLES[rol].falta}.`,
 ].join('\n')
 /** El mensaje con que sigue, con `CONFIG_CIERRE`, la sesión de un frente cortado por `TOPE_MS`. */
@@ -102,7 +97,7 @@ const CONFIG_IMPL = fileURLToPath(new URL('../impl/opencode', import.meta.url))
 /** El modelo de `impl`: una sesión de `impl` sigue con el agente `build`, porque `CONFIG_CIERRE` no define `impl`. */
 const MODELO_IMPL = JSON.parse(fs.readFileSync(path.join(CONFIG_IMPL, 'opencode.json'), 'utf8')).agent.impl.model
 const CORRIDA = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
-const agente = (nombre) => fileURLToPath(new URL(nombre === 'inspector' ? `../auditar/roles/qcc-${nombre}.md` : `../impl/roles/qcc-${nombre}.md`, import.meta.url))
+const agente = (nombre) => fileURLToPath(new URL(`../impl/roles/qcc-${nombre}.md`, import.meta.url))
 /** La cabecera `<ruta>:` de un `.env*`, salvo `.env.example`, en la salida de `grep`; las líneas que halló van con sangría. */
 const RE_ENV_LEIDO = /^(?!\s)(?:.*[\\/])?\.env(?!\.example:)[^\\/\n]*:$/m
 const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
@@ -263,10 +258,13 @@ const rutasDe = (input) => [
 /** El texto que devolvió una herramienta: `state.output` en el stream de `opencode run`, `state.content` en un export. */
 const salidaDe = ({ state }) => String(state?.output ?? (Array.isArray(state?.content) ? state.content.map((c) => c?.text ?? '').join('\n') : ''))
 
+/** Si los permisos de opencode negaron la herramienta: `state.error` es un texto en el stream y `{ type, message }` en un export. */
+const negada = ({ state }) => state?.status === 'error' && /^Permission denied\b/.test(state.error?.message ?? state.error ?? '')
+
 /**
  * Lo que dejó una corrida de `opencode run --format json` (JSONL, con CRLF en Windows): `sesion`, el último `texto` y
  * todos (`textos`), el último texto con una línea `Resultado:` (`cierre`, o `''`), los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
- * de cada `step_finish`; y `llamadas`, las partes de `subagent`. Los `toolCalls` de `execute` cuentan como herramientas sueltas. Lo editado fuera de la raíz
+ * de cada `step_finish`; y `llamadas`, las partes de `subagent`. Los `toolCalls` de `execute` cuentan como herramientas sueltas; una edición que los permisos negaron no cuenta. Lo editado fuera de la raíz
  * de git (`rev-parse --show-toplevel` desde `cwd`, o `cwd` sin git; un temporal) no cuenta en `editados` ni en `fuera`: no
  * es parte del cambio, y lo de dentro de la raíz cuenta aunque la sesión esté en una subcarpeta. Las rutas de
  * `editados` y `fuera` y los `ARCHIVOS` se resuelven desde `cwd`. `esProhibido` decide qué
@@ -284,7 +282,7 @@ export function analizar(salida, archivos = [], cwd = process.cwd(), esProhibido
     if (SHELL.test(herramienta) && typeof input.command === 'string' && esProhibido(input.command)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
     if (/^opencode_worktree_/.test(herramienta)) r.prohibidos.push(`${herramienta} ${JSON.stringify(input)}`.slice(0, 200))
     if (herramienta === 'grep' && RE_ENV_LEIDO.test(salidaDe(uso))) r.prohibidos.push(`grep ${JSON.stringify(input).slice(0, 180)} (mostró un .env)`)
-    if (!EDITAN.test(herramienta)) return
+    if (!EDITAN.test(herramienta) || negada(uso)) return
     for (const ruta of rutasDe(input)) {
       const k = clave(ruta, cwd)
       if (vistos.has(k) || fueraDelRepo(path.relative(raiz, real(path.resolve(cwd, ruta))).split(path.sep).join('/'))) continue
