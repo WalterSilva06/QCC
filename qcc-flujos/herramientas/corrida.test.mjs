@@ -302,12 +302,40 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
   assert.equal(r.pedido, '-p arregla el login')
   assert.equal(r.modo, 'normal')
   assert.deepEqual(r.veredictos, ['RECHAZADO', 'APROBADO'])
-  assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 2, tokens: { entrada: 2, leidos: 200, escritos: 20, salida: 12 } })
+  assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 2, modelos: { 'claude-opus-5-5': 2 }, tokens: { entrada: 2, leidos: 200, escritos: 20, salida: 12 } })
   assert.equal(r.roles.explorador.agentes, 1)
-  assert.deepEqual(r.roles.revisor, { agentes: 2, pedidos: 2, tokens: { entrada: 2, leidos: 200, escritos: 20, salida: 6 } })
-  assert.deepEqual(r.roles.asesor, { agentes: 1, pedidos: 1, tokens: { entrada: 1, leidos: 100, escritos: 10, salida: 3 } })
-  assert.deepEqual(r.roles.trabajador, { agentes: 2, pedidos: 2, tokens: { entrada: 2, leidos: 200, escritos: 20, salida: 6 } })
+  assert.deepEqual(r.roles.revisor, { agentes: 2, pedidos: 2, modelos: { 'claude-opus-5-5': 2 }, tokens: { entrada: 2, leidos: 200, escritos: 20, salida: 6 } })
+  assert.deepEqual(r.roles.asesor, { agentes: 1, pedidos: 1, modelos: { 'claude-opus-5-5': 1 }, tokens: { entrada: 1, leidos: 100, escritos: 10, salida: 3 } })
+  assert.deepEqual(r.roles.trabajador, { agentes: 2, pedidos: 2, modelos: { 'claude-opus-5-5': 2 }, tokens: { entrada: 2, leidos: 200, escritos: 20, salida: 6 } })
   assert.equal(r.roles.otros, undefined)
+})
+
+test('consumoDe cuenta en modelos los pedidos por modelo de cada rol, sin <synthetic> ni ids repetidos', () => {
+  const dir = temporal('consumo-modelos')
+  const sesion = path.join(dir, 's.jsonl')
+  const uso = (id, model) => ({ type: 'assistant', timestamp: '2026-11-14T01:00:05Z', message: { id, model, usage: { output_tokens: 1 } } })
+  const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
+  const sub = path.join(dir, 's', 'subagents')
+  fs.mkdirSync(sub, { recursive: true })
+  const agente = (id, tipo, eventos) => {
+    fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: tipo }))
+    fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), lineas(eventos))
+  }
+  // Un pedido sin `model` cuenta como pedido, pero no como modelo.
+  fs.writeFileSync(sesion, lineas([uso('m1', 'claude-opus-5-6'), uso('m1', 'claude-opus-5-6'), uso('m2', 'claude-sonnet-5-6'), uso('m3', 'claude-opus-5-6'), uso('m4', '<synthetic>'), uso('m5')]))
+  agente('e1', 'impl-n:qcc-explorador', [uso('e1', 'claude-haiku-5-5'), uso('e2', 'claude-haiku-5-5')])
+  agente('r1', 'impl-n:qcc-revisor', [uso('r1', 'claude-opus-5-6')])
+  agente('r2', 'impl-n:qcc-revisor', [uso('r2', 'claude-opus-5-6'), uso('r3', 'claude-opus-5-5')])
+  agente('a1', 'impl-n:qcc-asesor', [uso('a1', '<synthetic>')])
+  agente('i1', 'auditar-n:qcc-inspector', [uso('i1', 'claude-haiku-5-5')])
+  const { roles } = consumoDe(sesion, '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
+  assert.equal(roles.sesion.pedidos, 4)
+  assert.deepEqual(roles.sesion.modelos, { 'claude-opus-5-6': 2, 'claude-sonnet-5-6': 1 })
+  assert.deepEqual(roles.explorador.modelos, { 'claude-haiku-5-5': 2 })
+  assert.deepEqual(roles.revisor.modelos, { 'claude-opus-5-6': 2, 'claude-opus-5-5': 1 })
+  assert.deepEqual(roles.otros.modelos, { 'claude-haiku-5-5': 1 })
+  assert.equal(roles.asesor.agentes, 1)
+  assert.equal('modelos' in roles.asesor, false)
 })
 
 test('consumoDe anota el modo opencode de /impl-o:o, escrito o lanzado con Skill', () => {
@@ -519,6 +547,7 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   assert.equal(fila.limites, '5h +4 % · sem +0 %')
   assert.ok(fila.edad.inicio >= 0 && fila.edad.inicio < 60 && fila.edad.fin >= 0 && fila.edad.fin < 60, JSON.stringify(fila.edad))
   assert.deepEqual(fila.roles.sesion.tokens, { entrada: 1, leidos: 0, escritos: 0, salida: 9 })
+  assert.deepEqual(fila.roles.sesion.modelos, { 'claude-opus-5-5': 1 })
   assert.equal(fila.roles.opencode, undefined)
   assert.equal('fallas' in fila, false)
   assert.equal(correr('--fin'), 'LÍMITES: 5h s/d · sem s/d (sin lectura inicial)')
@@ -789,6 +818,7 @@ test('--fin de una corrida de auditar anota la fila en registros/auditar.jsonl y
   const fila = JSON.parse(fs.readFileSync(path.join(registros, 'auditar.jsonl'), 'utf8'))
   assert.equal(fila.pedido, 'todo el repo')
   assert.equal(fila.modo, 'normal')
+  assert.deepEqual(fila.roles.sesion.modelos, { 'claude-opus-5-5': 1 })
 })
 
 test('--informe imprime la ruta del informe de auditar junto a los registros y no crea nada', () => {

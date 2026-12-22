@@ -32,7 +32,7 @@ Una sola persona, con 61 observaciones en 2 días, una cuenta, modelos mezclados
 
 ## 2. Sin dólares
 
-`/impl` no calcula dinero: el plan es de suscripción, el dinero no se gasta por pedido y la tabla de precios de la API no dice cuánto % de ventana consume nada. Su fila anota el % de cada ventana, los minutos y, por rol, agentes, pedidos y tokens. El `costo` de `roles.opencode` no lo calcula `/impl`: es el que reporta opencode.
+`/impl` no calcula dinero: el plan es de suscripción, el dinero no se gasta por pedido y la tabla de precios de la API no dice cuánto % de ventana consume nada. Su fila anota el % de cada ventana, los minutos y, por rol, agentes, pedidos, tokens y `modelos` (los pedidos por modelo). El `costo` de `roles.opencode` no lo calcula `/impl`: es el que reporta opencode.
 
 ## 3. Cómo se registra el % por corrida
 

@@ -424,16 +424,20 @@ export function pedidoDe() {
   }
 }
 
-/** Tokens y pedidos de los mensajes del asistente entre `desde` y `hasta` (ISO), sin repetir id ni contar `<synthetic>`. */
+/**
+ * Tokens, pedidos y `modelos` (los pedidos por `message.model`) de los mensajes del asistente entre `desde` y `hasta`
+ * (ISO), sin repetir id ni contar `<synthetic>`.
+ */
 function tokensDe(eventos, desde, hasta) {
   const vistos = new Set()
-  const r = { pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } }
+  const r = { pedidos: 0, modelos: {}, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } }
   for (const e of eventos) {
     const m = e.message
     if (e.type !== 'assistant' || !m?.usage || m.model === '<synthetic>' || vistos.has(m.id)) continue
     if (!(e.timestamp >= desde && e.timestamp <= hasta)) continue
     vistos.add(m.id)
     r.pedidos++
+    if (m.model) r.modelos[m.model] = (r.modelos[m.model] ?? 0) + 1
     r.tokens.entrada += m.usage.input_tokens ?? 0
     r.tokens.leidos += m.usage.cache_read_input_tokens ?? 0
     r.tokens.escritos += m.usage.cache_creation_input_tokens ?? 0
@@ -444,8 +448,8 @@ function tokensDe(eventos, desde, hasta) {
 
 /**
  * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
- * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
- * en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
+ * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos, tokens y `modelos`, los pedidos por
+ * modelo, que falta si no se conoce ninguno), los `veredictos` del revisor en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
  * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
  * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o`, `s/d` sin comando), su `flujo`
  * (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
@@ -474,9 +478,10 @@ export function consumoDe(sesion, desde, hasta) {
   for (const [i, { tipo, eventos }] of agentes.entries()) {
     const rol = /explorador/.test(tipo) ? 'explorador' : /revisor/.test(tipo) ? 'revisor' : /asesor/.test(tipo) ? 'asesor' : /trabajador/.test(tipo) ? 'trabajador' : 'otros'
     const t = tokensDe(eventos, desde, hasta)
-    const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
+    const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, modelos: {}, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
     acc.agentes++
     acc.pedidos += t.pedidos
+    for (const [modelo, n] of Object.entries(t.modelos)) acc.modelos[modelo] = (acc.modelos[modelo] ?? 0) + n
     for (const k of Object.keys(acc.tokens)) acc.tokens[k] += t.tokens[k]
     if (rol === 'trabajador') {
       // Cada corrección de un frente escalado es otro trabajador con el mismo `FRENTE:`.
@@ -489,6 +494,7 @@ export function consumoDe(sesion, desde, hasta) {
       veredictos.push((textos.at(-1)?.text.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto'))
     }
   }
+  for (const r of Object.values(roles)) if (!Object.keys(r.modelos).length) delete r.modelos
   const comando = comandoDe(principal, desde)
   const pedido = comando ? (comando.flujo === 'auditar' ? pedidoDeAuditar(comando) : comando.args.trim()) : ''
   const modo = comando ? (MODOS[comando.skill] ?? 'normal') : 's/d'
