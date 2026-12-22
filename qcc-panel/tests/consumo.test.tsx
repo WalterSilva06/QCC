@@ -6,6 +6,7 @@ import {
   compararAnterior,
   conArchivo,
   conOpencode,
+  horasAnteriores,
   inicioDeDia,
   inicioDeTramo,
   juntarOtros,
@@ -294,6 +295,22 @@ describe('leerDatosOpencode y conOpencode con porDia y cuentas', () => {
     expect('porDia' in (nulo ?? {})).toBe(false)
   })
 
+  test('conserva horas si es un número finito mayor que 0 y la omite si no', () => {
+    const base = { registro: {}, sesion: {}, agentes: [] }
+    const conHoras = leerDatosOpencode({ ...base, horas: 360 })
+    expect(conHoras?.horas).toBe(360)
+    expect('horas' in (conHoras ?? {})).toBe(true)
+
+    const sinHoras = leerDatosOpencode(base)
+    expect(sinHoras?.horas).toBeUndefined()
+    expect('horas' in (sinHoras ?? {})).toBe(false)
+    for (const horas of [0, -1, NaN, Infinity, '360', null]) {
+      const r = leerDatosOpencode({ ...base, horas })
+      expect(r?.horas).toBeUndefined()
+      expect('horas' in (r ?? {})).toBe(false)
+    }
+  })
+
   test('conOpencode suma las cuentas de opencode a las filas y al total combinado', () => {
     const ahora = new Date(2026, 4, 10, 12, 0, 0, 0).getTime()
     const h = inicioDeTramo(ahora, 'hora')
@@ -541,6 +558,19 @@ describe('archivado mensual', () => {
     expect(comoArchivo(x)).toEqual({ s1: valido })
     expect(comoArchivo(null)).toEqual({})
     expect(comoArchivo('x')).toEqual({})
+  })
+
+  test('horasAnteriores da las horas previas a la más vieja de uso, y todas con uso vacío', () => {
+    const r = {
+      [String(HORA)]: { 'opus|': [1, 0, 0, 0] as [number, number, number, number] },
+      [String(2 * HORA)]: { 'opus|': [2, 0, 0, 0] as [number, number, number, number] },
+      [String(3 * HORA)]: { 'opus|': [3, 0, 0, 0] as [number, number, number, number] },
+    }
+    const uso = { [String(4 * HORA)]: {}, [String(2 * HORA)]: {} }
+
+    expect(horasAnteriores(r, uso)).toEqual({ [String(HORA)]: { 'opus|': [1, 0, 0, 0] } })
+    expect(horasAnteriores(r, {})).toEqual(r)
+    expect(horasAnteriores({}, uso)).toEqual({})
   })
 
   test('conArchivo suma los días anteriores a la hora más vieja de uso y no duplica', () => {

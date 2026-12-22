@@ -1,0 +1,127 @@
+import { describe, expect, test } from 'claude-code/testing'
+
+import { CODIGO, comando, leerCorridas, lineasFlujo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
+import type { CorridaFlujo } from '../types'
+
+function corrida(parcial: Partial<CorridaFlujo> = {}): CorridaFlujo {
+  return { flujo: 'impl-n', t: 100, tokens: 0, minutos: 0, aprobado: null, commits: 0, error: false, ...parcial }
+}
+
+describe('resumen de corridas de los flujos', () => {
+  test('rutaRegistros prefiere FLUJOS_REGISTROS y si no usa home', () => {
+    expect(rutaRegistros('C:\\Users\\x', 'D:\\reg\\')).toBe('D:\\reg')
+    expect(rutaRegistros('C:\\Users\\x')).toBe('C:\\Users\\x\\.claude\\flujos\\registros')
+    expect(rutaRegistros('/home/x/')).toBe('/home/x/.claude/flujos/registros')
+    expect(rutaRegistros('', '/tmp/r')).toBe('/tmp/r')
+    expect(rutaRegistros('', undefined)).toBeNull()
+    expect(rutaRegistros('', '  ')).toBeNull()
+    expect(rutaRegistros('/h', '  ')).toBe('/h/.claude/flujos/registros')
+  })
+
+  test('comando pasa la carpeta como argumento y no la pega al código', () => {
+    expect(comando('/reg')).toEqual(['node', '-e', CODIGO, '/reg'])
+    expect(CODIGO.includes('process.argv.slice(1)')).toBe(true)
+    expect(CODIGO.includes('impl.jsonl')).toBe(true)
+    expect(CODIGO.includes('auditar.jsonl')).toBe(true)
+    expect(CODIGO.includes('commit.jsonl')).toBe(true)
+    expect(CODIGO.includes("endsWith('APROBADO')")).toBe(true)
+    expect(CODIGO.includes('"/reg"')).toBe(false)
+  })
+
+  test('leerCorridas valida un resultado correcto y conserva solo la forma conocida', () => {
+    const salida = JSON.stringify([
+      { flujo: 'impl-n', t: 100, tokens: 50, minutos: 10, aprobado: true, commits: 0, error: false, extra: 'x' },
+      { flujo: 'auditar', t: 200, tokens: 0, minutos: 45, aprobado: null, commits: 0, error: true },
+      { flujo: 'commit', t: 300, tokens: 0, minutos: 0, aprobado: null, commits: 2, error: false },
+    ])
+    expect(leerCorridas(salida)).toEqual([
+      { flujo: 'impl-n', t: 100, tokens: 50, minutos: 10, aprobado: true, commits: 0, error: false },
+      { flujo: 'auditar', t: 200, tokens: 0, minutos: 45, aprobado: null, commits: 0, error: true },
+      { flujo: 'commit', t: 300, tokens: 0, minutos: 0, aprobado: null, commits: 2, error: false },
+    ])
+    expect(leerCorridas('[]')).toEqual([])
+  })
+
+  test('leerCorridas da null con JSON inválido o que no es arreglo y salta elementos con forma mala', () => {
+    for (const salida of ['', 'no es json', 'null', '{}', '{"a":1}', '"texto"', '7']) {
+      expect(leerCorridas(salida)).toBeNull()
+    }
+    const bueno = corrida({ flujo: 'impl-o', aprobado: false })
+    const salida = JSON.stringify([
+      null,
+      [],
+      7,
+      'texto',
+      { ...bueno, flujo: 3 },
+      { ...bueno, t: '100' },
+      { ...bueno, tokens: NaN },
+      { ...bueno, minutos: '10' },
+      { ...bueno, commits: undefined },
+      { ...bueno, aprobado: 'si' },
+      { ...bueno, aprobado: undefined },
+      { ...bueno, error: 0 },
+      bueno,
+    ])
+    expect(leerCorridas(salida)).toEqual([bueno])
+  })
+
+  test('resumenFlujos filtra por desde, suma por flujo y ordena por tokens y corridas', () => {
+    const lista: CorridaFlujo[] = [
+      corrida({ flujo: 'impl-n', t: 100, tokens: 1000, minutos: 20, aprobado: true }),
+      corrida({ flujo: 'impl-n', t: 200, tokens: 500, minutos: 30, aprobado: false }),
+      corrida({ flujo: 'impl-n', t: 300, tokens: 0, minutos: 10, aprobado: null }),
+      corrida({ flujo: 'impl-o', t: 150, tokens: 2000, minutos: 40, aprobado: true }),
+      corrida({ flujo: 'commit', t: 120, tokens: 150, commits: 2 }),
+      corrida({ flujo: 'commit', t: 130, tokens: 150, commits: 0, error: true }),
+      corrida({ flujo: 'auditar', t: 110, tokens: 300, minutos: 45, error: true }),
+      corrida({ flujo: 'impl-n', t: 50, tokens: 9999, aprobado: true, minutos: 99 }),
+    ]
+    expect(resumenFlujos(lista, 100)).toEqual([
+      { flujo: 'impl-o', corridas: 1, tokens: 2000, minutos: 40, aprobadas: 1, revisadas: 1, commits: 0, errores: 0 },
+      { flujo: 'impl-n', corridas: 3, tokens: 1500, minutos: 60, aprobadas: 1, revisadas: 2, commits: 0, errores: 0 },
+      { flujo: 'commit', corridas: 2, tokens: 300, minutos: 0, aprobadas: 0, revisadas: 0, commits: 2, errores: 1 },
+      { flujo: 'auditar', corridas: 1, tokens: 300, minutos: 45, aprobadas: 0, revisadas: 0, commits: 0, errores: 1 },
+    ])
+    expect(resumenFlujos(lista, 1000)).toEqual([])
+  })
+
+  test('lineasFlujo arma las dos líneas exactas de impl, auditar y commit', () => {
+    expect(lineasFlujo(
+      { flujo: 'impl-n', corridas: 34, tokens: 120_000_000, minutos: 44.6, aprobadas: 4, revisadas: 5, commits: 0, errores: 0 },
+      40,
+    )).toEqual(['impl-n · 34 corridas · 120M', '45 min · 80 % aprobadas'])
+
+    expect(lineasFlujo(
+      { flujo: 'impl', corridas: 1, tokens: 0, minutos: 0, aprobadas: 0, revisadas: 0, commits: 0, errores: 0 },
+      40,
+    )).toEqual(['impl · 1 corrida', '0 min · aprobadas —'])
+
+    expect(lineasFlujo(
+      { flujo: 'commit', corridas: 30, tokens: 0, minutos: 0, aprobadas: 0, revisadas: 0, commits: 24, errores: 0 },
+      40,
+    )).toEqual(['commit · 30 corridas', '24 commits · 0 con error'])
+
+    expect(lineasFlujo(
+      { flujo: 'commit', corridas: 1, tokens: 0, minutos: 0, aprobadas: 0, revisadas: 0, commits: 1, errores: 1 },
+      40,
+    )).toEqual(['commit · 1 corrida', '1 commit · 1 con error'])
+
+    expect(lineasFlujo(
+      { flujo: 'auditar', corridas: 2, tokens: 0, minutos: 45.4, aprobadas: 0, revisadas: 0, commits: 0, errores: 0 },
+      40,
+    )).toEqual(['auditar · 2 corridas', '45 min · 0 detenidas'])
+
+    expect(lineasFlujo(
+      { flujo: 'auditar', corridas: 1, tokens: 0, minutos: 30, aprobadas: 0, revisadas: 0, commits: 0, errores: 1 },
+      40,
+    )).toEqual(['auditar · 1 corrida', '30 min · 1 detenida'])
+  })
+
+  test('lineasFlujo recorta cada línea con «…» a interior', () => {
+    const f = { flujo: 'auditar', corridas: 2, tokens: 0, minutos: 45, aprobadas: 0, revisadas: 0, commits: 0, errores: 0 }
+    expect(lineasFlujo(f, 12)).toEqual(['auditar · 2…', '45 min · 0…'])
+    expect(lineasFlujo(f, 1)).toEqual(['…', '…'])
+    expect(lineasFlujo(f, 0)).toEqual(['', ''])
+    expect(lineasFlujo(f, 16)).toEqual(['auditar · 2 cor…', '45 min · 0 dete…'])
+  })
+})

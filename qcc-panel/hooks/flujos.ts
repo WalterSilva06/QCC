@@ -1,0 +1,209 @@
+// Lo puro del resumen de corridas de los flujos: arma el comando que lee los registros
+// (impl.jsonl, auditar.jsonl y commit.jsonl), valida su salida y arma las líneas del panel.
+// Sin `$`, para poder probarlo solo.
+
+import type { CorridaFlujo } from '../types'
+
+import { tokens } from './formato'
+
+function unir(base: string, ...partes: string[]): string {
+  return [base.replace(/[\\/]+$/, ''), ...partes].join(base.includes('\\') ? '\\' : '/')
+}
+
+/** Carpeta de los registros de los flujos: `FLUJOS_REGISTROS` o `~/.claude/flujos/registros`; `null` sin ninguna. */
+export function rutaRegistros(home: string, flujos?: string): string | null {
+  const carpeta = flujos?.trim() ?? ''
+  if (carpeta !== '') return unir(carpeta)
+
+  const limpio = home.trim()
+  if (limpio === '') return null
+
+  return unir(limpio, '.claude', 'flujos', 'registros')
+}
+
+/**
+ * Código que corre `node -e`: recibe por argumentos (`process.argv.slice(1)`) la carpeta de los
+ * registros, lee `impl.jsonl`, `auditar.jsonl` y `commit.jsonl` (archivo ausente o línea rota se
+ * saltan) e imprime un JSON con un arreglo de corridas. Un archivo que existe y no se puede leer
+ * termina el proceso con error. Los valores nunca van pegados al código.
+ */
+export const CODIGO = String.raw`const fs = require('node:fs')
+const path = require('node:path')
+const [carpeta] = process.argv.slice(1)
+const numero = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+const filas = nombre => {
+  let texto
+  try {
+    texto = fs.readFileSync(path.join(carpeta, nombre), 'utf8')
+  } catch (e) {
+    if (e.code === 'ENOENT') return []
+    throw e
+  }
+  const lista = []
+  for (const linea of texto.split(/\r?\n/)) {
+    if (linea.trim() === '') continue
+    try {
+      const fila = JSON.parse(linea)
+      if (fila && typeof fila === 'object' && !Array.isArray(fila)) lista.push(fila)
+    } catch {
+      // Una línea rota se salta.
+    }
+  }
+  return lista
+}
+const tokensDe = roles => {
+  if (!roles || typeof roles !== 'object') return 0
+  let total = 0
+  for (const r of Object.values(roles)) {
+    if (!r || typeof r !== 'object' || !r.tokens || typeof r.tokens !== 'object') continue
+    total += numero(r.tokens.entrada) + numero(r.tokens.leidos) + numero(r.tokens.escritos) + numero(r.tokens.salida)
+  }
+  return total
+}
+const veredicto = fila => {
+  const v = fila.veredictos
+  if (!Array.isArray(v) || v.length === 0) return null
+  return String(v[v.length - 1]).trim().endsWith('APROBADO')
+}
+const fecha = fila => (typeof fila.t === 'string' ? Date.parse(fila.t) : NaN)
+const corridas = []
+for (const fila of filas('impl.jsonl')) {
+  const t = fecha(fila)
+  if (Number.isNaN(t)) continue
+  const modo = fila.modo
+  const flujo = modo === 'normal' ? 'impl-n' : modo === 'opencode' ? 'impl-o' : modo === 'solo-opencode' ? 'impl-d' : 'impl'
+  corridas.push({
+    flujo,
+    t,
+    tokens: tokensDe(fila.roles),
+    minutos: numero(fila.minutos),
+    aprobado: veredicto(fila),
+    commits: 0,
+    error: String(fila.resultado ?? '').startsWith('DETENIDO'),
+  })
+}
+for (const fila of filas('auditar.jsonl')) {
+  const t = fecha(fila)
+  if (Number.isNaN(t)) continue
+  corridas.push({
+    flujo: 'auditar',
+    t,
+    tokens: tokensDe(fila.roles),
+    minutos: numero(fila.minutos),
+    aprobado: null,
+    commits: 0,
+    error: String(fila.resultado ?? '').startsWith('DETENIDO'),
+  })
+}
+for (const fila of filas('commit.jsonl')) {
+  const t = fecha(fila)
+  if (Number.isNaN(t)) continue
+  corridas.push({
+    flujo: 'commit',
+    t,
+    tokens: tokensDe(fila.roles),
+    minutos: numero(fila.minutos),
+    aprobado: null,
+    commits: numero(fila.commits),
+    error: fila.codigo !== 0,
+  })
+}
+process.stdout.write(JSON.stringify(corridas))
+`
+
+/** Argumentos de `node -e` que leen los registros de los flujos con el código de `CODIGO`. */
+export function comando(carpeta: string): string[] {
+  return ['node', '-e', CODIGO, carpeta]
+}
+
+function esNumero(valor: unknown): valor is number {
+  return typeof valor === 'number' && Number.isFinite(valor)
+}
+
+function leerCorrida(valor: unknown): CorridaFlujo | null {
+  if (typeof valor !== 'object' || valor === null) return null
+
+  const c = valor as Record<string, unknown>
+  if (typeof c.flujo !== 'string') return null
+  if (!esNumero(c.t) || !esNumero(c.tokens) || !esNumero(c.minutos) || !esNumero(c.commits)) return null
+  if (c.aprobado !== null && typeof c.aprobado !== 'boolean') return null
+  if (typeof c.error !== 'boolean') return null
+
+  return { flujo: c.flujo, t: c.t, tokens: c.tokens, minutos: c.minutos, aprobado: c.aprobado, commits: c.commits, error: c.error }
+}
+
+/** Valida la salida JSON del proceso que lee los registros y la convierte; JSON inválido o que no sea arreglo da `null` y los elementos con forma mala se saltan. */
+export function leerCorridas(salida: string): CorridaFlujo[] | null {
+  let crudo: unknown
+  try {
+    crudo = JSON.parse(salida)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(crudo)) return null
+
+  const lista: CorridaFlujo[] = []
+  for (const valor of crudo) {
+    const corrida = leerCorrida(valor)
+    if (corrida !== null) lista.push(corrida)
+  }
+
+  return lista
+}
+
+/** Lo sumado de un flujo en un periodo. */
+export type ResumenFlujo = {
+  flujo: string
+  corridas: number
+  tokens: number
+  minutos: number
+  aprobadas: number
+  revisadas: number
+  commits: number
+  errores: number
+}
+
+/** Suma las corridas desde `desde` por flujo, ordenado por tokens desc y luego corridas desc. */
+export function resumenFlujos(corridas: readonly CorridaFlujo[], desde: number): ResumenFlujo[] {
+  const porFlujo = new Map<string, ResumenFlujo>()
+  for (const c of corridas) {
+    if (c.t < desde) continue
+    const r = porFlujo.get(c.flujo) ?? { flujo: c.flujo, corridas: 0, tokens: 0, minutos: 0, aprobadas: 0, revisadas: 0, commits: 0, errores: 0 }
+    r.corridas += 1
+    r.tokens += c.tokens
+    r.minutos += c.minutos
+    if (c.aprobado !== null) r.revisadas += 1
+    if (c.aprobado === true) r.aprobadas += 1
+    r.commits += c.commits
+    if (c.error) r.errores += 1
+    porFlujo.set(c.flujo, r)
+  }
+
+  return [...porFlujo.values()].sort((a, b) => b.tokens - a.tokens || b.corridas - a.corridas)
+}
+
+function recortar(texto: string, interior: number): string {
+  if (interior <= 0) return ''
+  if (texto.length <= interior) return texto
+
+  return `${texto.slice(0, interior - 1).trimEnd()}…`
+}
+
+/** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, sus minutos y resultado. */
+export function lineasFlujo(f: ResumenFlujo, interior: number): [string, string] {
+  const corrida = f.corridas === 1 ? 'corrida' : 'corridas'
+  const primera = f.tokens > 0 ? `${f.flujo} · ${f.corridas} ${corrida} · ${tokens(f.tokens)}` : `${f.flujo} · ${f.corridas} ${corrida}`
+  const minutos = Math.round(f.minutos)
+  let segunda: string
+  if (f.flujo === 'commit') {
+    segunda = `${f.commits} ${f.commits === 1 ? 'commit' : 'commits'} · ${f.errores} con error`
+  } else if (f.flujo === 'auditar') {
+    segunda = `${minutos} min · ${f.errores} ${f.errores === 1 ? 'detenida' : 'detenidas'}`
+  } else if (f.revisadas === 0) {
+    segunda = `${minutos} min · aprobadas —`
+  } else {
+    segunda = `${minutos} min · ${Math.round((f.aprobadas / f.revisadas) * 100)} % aprobadas`
+  }
+
+  return [recortar(primera, interior), recortar(segunda, interior)]
+}

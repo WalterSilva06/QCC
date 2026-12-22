@@ -1,0 +1,176 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { registerHooks } from 'node:module'
+import os from 'node:os'
+import path from 'node:path'
+
+registerHooks({
+  resolve(especificador, contexto, siguiente) {
+    if ((especificador.startsWith('./') || especificador.startsWith('../')) && path.extname(especificador) === '') {
+      return siguiente(`${especificador}.ts`, contexto)
+    }
+
+    return siguiente(especificador, contexto)
+  },
+})
+
+const { comando: comandoRecuperar } = await import('../hooks/recuperar.ts')
+const { comando: comandoFlujos } = await import('../hooks/flujos.ts')
+
+const HORA = 3_600_000
+const T = 1_700_000_000_000
+const H0 = Math.floor(T / HORA) * HORA
+
+const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-codigo-'))
+after(() => fs.rmSync(raiz, { recursive: true, force: true }))
+
+function carpeta(nombre) {
+  const dir = path.join(raiz, nombre)
+  fs.mkdirSync(dir, { recursive: true })
+
+  return dir
+}
+
+function escribir(ruta, lineas) {
+  fs.mkdirSync(path.dirname(ruta), { recursive: true })
+  fs.writeFileSync(ruta, lineas.map(l => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n'))
+}
+
+function correr(cmd) {
+  return execFileSync(cmd[0], cmd.slice(1), { encoding: 'utf8' })
+}
+
+function entrada({ id, sesion = 's1', modelo = 'claude-opus-4', t, uso }) {
+  return {
+    type: 'assistant',
+    sessionId: sesion,
+    timestamp: new Date(t).toISOString(),
+    message: {
+      id,
+      model: modelo,
+      usage: {
+        input_tokens: uso[0],
+        output_tokens: uso[1],
+        cache_read_input_tokens: uso[2],
+        cache_creation_input_tokens: uso[3],
+      },
+    },
+  }
+}
+
+function conocidas(nombre, lista) {
+  const ruta = path.join(raiz, nombre)
+  fs.writeFileSync(ruta, JSON.stringify(lista))
+
+  return ruta
+}
+
+test('recuperar: dedupe por message.id entre dos carpetas y gana el de más tokens', () => {
+  const a = carpeta('rec-a')
+  const b = carpeta('rec-b')
+  escribir(path.join(a, 'x.jsonl'), [entrada({ id: 'm1', t: H0 + 10, uso: [1, 0, 0, 0] })])
+  escribir(path.join(b, 'y.jsonl'), [entrada({ id: 'm1', t: H0 + 20, uso: [5, 1, 0, 0] })])
+  const datos = JSON.parse(correr(comandoRecuperar([a, b], conocidas('rec-dedupe.json', []))))
+  assert.deepEqual(datos, { s1: { [String(H0)]: { 'claude-opus-4|': [5, 1, 0, 0] } } })
+})
+
+test('recuperar: ignora <synthetic> y suma subagents/ en la clave modelo||sub', () => {
+  const dir = carpeta('rec-sub')
+  escribir(path.join(dir, 'sintetica.jsonl'), [
+    entrada({ id: 'm-sint', modelo: '<synthetic>', t: H0 + 1, uso: [99, 0, 0, 0] }),
+  ])
+  escribir(path.join(dir, 'principal.jsonl'), [
+    entrada({ id: 'm-main', sesion: 's1', t: H0 + 2, uso: [1, 2, 3, 4] }),
+  ])
+  escribir(path.join(dir, 'subagents', 'sub.jsonl'), [
+    entrada({ id: 'm-sub', sesion: 's2', t: H0 + 3, uso: [10, 20, 30, 40] }),
+  ])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], conocidas('rec-sub.json', []))))
+  assert.deepEqual(datos, {
+    s1: { [String(H0)]: { 'claude-opus-4|': [1, 2, 3, 4] } },
+    s2: { [String(H0)]: { 'claude-opus-4||sub': [10, 20, 30, 40] } },
+  })
+})
+
+test('recuperar: una sesión conocida no sale y sus message.id copiados en otra tampoco', () => {
+  const dir = carpeta('rec-conocida')
+  const lista = conocidas('rec-conocida.json', ['conocida'])
+  escribir(path.join(dir, 'a.jsonl'), [
+    entrada({ id: 'm-k', sesion: 'conocida', t: H0 + 1, uso: [1, 2, 3, 4] }),
+    entrada({ id: 'm-ok', sesion: 'otra', t: H0 + 2, uso: [5, 0, 0, 0] }),
+  ])
+  escribir(path.join(dir, 'b.jsonl'), [
+    entrada({ id: 'm-k', sesion: 'otra', t: H0 + 3, uso: [100, 0, 0, 0] }),
+  ])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], lista)))
+  assert.deepEqual(datos, { otra: { [String(H0)]: { 'claude-opus-4|': [5, 0, 0, 0] } } })
+})
+
+function filaImpl(extra = {}) {
+  return { t: new Date(H0 + 1000).toISOString(), modo: 'normal', minutos: 10, resultado: 'HECHO', veredictos: ['APROBADO'], roles: {}, ...extra }
+}
+
+test('flujos: impl, auditar y commit; línea rota y archivo ausente se saltan', () => {
+  const dir = carpeta('flujos')
+  escribir(path.join(dir, 'impl.jsonl'), [
+    filaImpl({
+      modo: 'normal',
+      veredictos: ['frente 1 APROBADO', 'integración APROBADO'],
+      roles: { principal: { tokens: { entrada: 1, leidos: 2, escritos: 3, salida: 4 }, sub: { tokens: { entrada: 1000, leidos: 1000, escritos: 1000, salida: 1000 } } }, extra: { tokens: { entrada: 5 } } },
+    }),
+    '{rota',
+    filaImpl({ modo: 'opencode', veredictos: ['RECHAZADO'], resultado: 'DETENIDO por corte' }),
+    filaImpl({ modo: 'solo-opencode' }),
+    filaImpl({ modo: undefined }),
+  ])
+  escribir(path.join(dir, 'auditar.jsonl'), [
+    { t: new Date(H0 + 2000).toISOString(), minutos: 4, resultado: 'HECHO', roles: { verificador: { tokens: { entrada: 7, salida: 3 } } } },
+    'no es json',
+  ])
+  escribir(path.join(dir, 'commit.jsonl'), [
+    { t: new Date(H0 + 3000).toISOString(), minutos: 2, commits: 3, codigo: 0, roles: {} },
+    { t: new Date(H0 + 4000).toISOString(), minutos: 1, commits: 0, codigo: 1, roles: {} },
+  ])
+  const corridas = JSON.parse(correr(comandoFlujos(dir)))
+  assert.equal(corridas.length, 7)
+
+  const impls = corridas.filter(c => c.flujo.startsWith('impl'))
+  assert.deepEqual(impls.map(c => c.flujo), ['impl-n', 'impl-o', 'impl-d', 'impl'])
+  assert.equal(impls[0].tokens, 15)
+  assert.equal(impls[0].aprobado, true)
+  assert.equal(impls[0].error, false)
+  assert.equal(impls[0].minutos, 10)
+  assert.equal(impls[1].aprobado, false)
+  assert.equal(impls[1].error, true)
+  assert.equal(impls[2].aprobado, true)
+
+  const auditadas = corridas.filter(c => c.flujo === 'auditar')
+  assert.equal(auditadas.length, 1)
+  assert.equal(auditadas[0].tokens, 10)
+  assert.equal(auditadas[0].aprobado, null)
+  assert.equal(auditadas[0].error, false)
+
+  const commits = corridas.filter(c => c.flujo === 'commit')
+  assert.equal(commits.length, 2)
+  assert.equal(commits[0].commits, 3)
+  assert.equal(commits[0].error, false)
+  assert.equal(commits[1].commits, 0)
+  assert.equal(commits[1].error, true)
+})
+
+test('flujos: carpeta vacía o sin archivos da una lista vacía', () => {
+  const dir = carpeta('flujos-vacio')
+  assert.deepEqual(JSON.parse(correr(comandoFlujos(dir))), [])
+  assert.deepEqual(JSON.parse(correr(comandoFlujos(path.join(dir, 'no-existe')))), [])
+})
+
+test('flujos: un registro que existe y no se puede leer termina con error', () => {
+  const dir = carpeta('flujos-ilegible')
+  fs.mkdirSync(path.join(dir, 'impl.jsonl'))
+  const [node, ...args] = comandoFlujos(dir)
+  const r = spawnSync(node, args, { encoding: 'utf8' })
+  assert.notEqual(r.status, 0)
+  assert.equal(r.stdout, '')
+})

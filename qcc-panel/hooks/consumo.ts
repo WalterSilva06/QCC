@@ -127,6 +127,13 @@ export function archivar(r: Registro, corte: number): { quedan: Registro | null;
   return { quedan: Object.keys(quedan).length === 0 ? null : quedan, dias }
 }
 
+/** Las horas de `r` anteriores a la más vieja de `uso`; si `uso` está vacío, todas. */
+export function horasAnteriores(r: Registro, uso: Registro): Registro {
+  const masVieja = Math.min(...Object.keys(uso).map(Number))
+
+  return Object.fromEntries(Object.entries(r).filter(([hora]) => Number(hora) < masVieja))
+}
+
 /** Valida el archivo mensual: `sesiónId → comoRegistro(valor)`, sin sesiones vacías ni valores que no sean objeto. */
 export function comoArchivo(x: unknown): Record<string, Registro> {
   if (!esObjetoPlano(x)) return {}
@@ -598,6 +605,7 @@ export function leerDatosOpencode(valor: unknown): DatosOpencode | null {
   const datos: DatosOpencode = { registro, sesion, agentes }
   const porDia = valor.porDia === undefined ? null : registroOpencodeValido(valor.porDia)
   if (porDia !== null) datos.porDia = porDia
+  if (typeof valor.horas === 'number' && Number.isFinite(valor.horas) && valor.horas > 0) datos.horas = valor.horas
 
   return datos
 }
