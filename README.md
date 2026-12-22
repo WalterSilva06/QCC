@@ -18,9 +18,9 @@ Un cambio no se da por hecho hasta que varios agentes lo aprueban: el quórum.
 
 ## Plugins
 
-Son herramientas personales, en ocho plugins del marketplace `qcc`, repartidos en cuatro carpetas. Cada uno se instala por separado; cinco comparten la carpeta `qcc-flujos/`.
+Son herramientas personales, en siete plugins del marketplace `qcc`, repartidos en cuatro carpetas. Cada uno se instala por separado; cuatro comparten la carpeta `qcc-flujos/`.
 
-![Mapa de QCC: el marketplace, sus ocho plugins en cuatro carpetas y los archivos que cada uno escribe fuera del repo](docs/img/mapa.svg)
+![Mapa de QCC: el marketplace, sus siete plugins en cuatro carpetas y los archivos que cada uno escribe fuera del repo](docs/img/mapa.svg)
 
 | Plugin | Comando | Carpeta | Qué hace | Documentación |
 |---|---|---|---|---|
@@ -30,7 +30,6 @@ Son herramientas personales, en ocho plugins del marketplace `qcc`, repartidos e
 | ⚡ `impl-o` | `/impl-o:o` | `qcc-flujos/` | Experimental. Como `/impl-n:n`, pero explora e implementa DeepSeek en opencode. | [FLUJOS.md](FLUJOS.md#impl) |
 | ⚡ `impl-d` | `/impl-d:d` | `qcc-flujos/` | Experimental. El flujo entero corre en opencode, con DeepSeek. | [FLUJOS.md](FLUJOS.md#impl) |
 | 🔍 `auditar-n` | `/auditar-n:n` | `qcc-flujos/` | Busca qué está mal o se puede mejorar, sin editar el proyecto. | [FLUJOS.md](FLUJOS.md#auditar) |
-| 🔎 `auditar-o` | `/auditar-o:o` | `qcc-flujos/` | La misma auditoría, con los inspectores en opencode. | [FLUJOS.md](FLUJOS.md#auditar) |
 | 📝 `commit` | `/commit` | `qcc-commit/` | Separa los cambios en grupos, hace un commit en español por grupo y los sube. | [FLUJOS.md](FLUJOS.md#commit) |
 
 Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el comando, nunca por iniciativa del modelo.
@@ -43,10 +42,10 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 |---|---|
 | Claude Code, con `claude plugin` | Todos los plugins. |
 | Node.js (`node` en el PATH) | Las herramientas de los flujos y de `/commit`. No hay dependencias que instalar. |
-| Node.js con `node:sqlite`, y `panel` 0.42.0 o posterior | `panel-opencode`, la extensión opcional del panel. |
+| Node.js 22.13 o posterior (en la rama 23, 23.5 o posterior), y `panel` 0.42.0 o posterior | `panel-opencode`, la extensión opcional del panel. |
 | git | `/commit`, y el diff contra el estado inicial en `/impl`. |
 | Un plan de suscripción de Claude | Ver el % de los límites. Sin él, el resto funciona igual. |
-| [opencode](https://opencode.ai) con la suscripción OpenCode Go | Solo `/impl-o:o`, `/impl-d:d` y `/auditar-o:o`. Tiene que listar el modelo `opencode-go/deepseek-v4.1-flash`. |
+| [opencode](https://opencode.ai) con la suscripción OpenCode Go | Solo `/impl-o:o` y `/impl-d:d`. Tiene que listar el modelo `opencode-go/deepseek-v4.1-flash`. |
 
 ### Comandos
 
@@ -60,7 +59,6 @@ claude plugin install impl-n@qcc
 claude plugin install impl-o@qcc
 claude plugin install impl-d@qcc
 claude plugin install auditar-n@qcc
-claude plugin install auditar-o@qcc
 claude plugin install commit@qcc
 ```
 
@@ -102,7 +100,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 
 El panel avisa una vez cuando el contexto pasa del 80 % y otra cuando pasa del 95 %. En una terminal angosta queda en una sola línea: `ctx 42% · 5h 30% (en 2 h) · sem 12% · esfuerzo high`. Todo el detalle está en [MODS.md](MODS.md).
 
-**Con la extensión `panel-opencode`** (necesita `panel` 0.42.0 o posterior y un Node con `node:sqlite`)
+**Con la extensión `panel-opencode`** (necesita `panel` 0.42.0 o posterior y Node 22.13 o posterior; en la rama 23, 23.5 o posterior)
 
 - **Lectura:** lee la base local de opencode en solo lectura y deja el resultado en su `$.state`. Sin la extensión el panel se ve igual.
 - **Consumo:** mezcla las filas de opencode (modelo y esfuerzo) con las de Claude en el mismo orden de mayor a menor, la barra de cada fila se mide contra la fila mayor (la mayor la llena) y su ancho es lo que sobra tras la etiqueta; la evolución y la cabecera suman los dos. La composición por origen muestra opencode solo si hay algo de opencode.
@@ -133,7 +131,7 @@ Implementa un cambio sin plan ni aprobación: explora, un asesor revisa el enfoq
 | El cambio es chico o de documentación | Ninguno: conviene pedirlo directo, sin flujo |
 
 > [!WARNING]
-> `/impl-o:o`, `/impl-d:d` y `/auditar-o:o` mandan el código del repo a OpenCode Go: para repos privados, `/impl-n:n` o `/auditar-n:n`.
+> `/impl-o:o` y `/impl-d:d` mandan el código del repo a OpenCode Go: para repos privados, `/impl-n:n`.
 
 ### Quién hace cada paso
 
@@ -186,20 +184,18 @@ y dentro de opencode, `/impl <qué cambiar>`. Así no queda fila en los registro
 
 Responde «¿qué está mal o se puede mejorar?» sin editar el proyecto ni correr sus tests. Sin texto, audita el repo entero.
 
-![Pasos de /auditar-n:n y /auditar-o:o y las tres marcas que pone el verificador](docs/img/auditar.svg)
+![Pasos de /auditar-n:n y las tres marcas que pone el verificador](docs/img/auditar.svg)
 
 ```
 /auditar-n:n
 /auditar-n:n los permisos de la API
-/auditar-o:o -p el módulo de pagos
+/auditar-n:n -p el módulo de pagos
 ```
 
 1. **Reparte** el repo en hasta 24 áreas, con sus tests y documentos.
 2. **Inspecciona:** cada inspector lee su área y anota sospechas de bugs, seguridad, riesgos, tests faltantes, rendimiento, velocidad, UX y código sobrante.
 3. **Verifica:** un solo verificador, Opus high, abre cada sospecha en el código, une las repetidas y la marca `CONFIRMADA`, `SIN CONFIRMAR` o `DESCARTADA`. Cada confirmada lleva severidad, prueba, arreglo mínimo, qué pasa si no se arregla y esfuerzo.
 4. **Informa** en `~/.claude/flujos/auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`, fuera del repo, para que un hallazgo de seguridad no termine en un commit. Lo que no se alcanzó a mirar va en «Áreas no miradas».
-
-En `/auditar-o:o` la sesión, en Sonnet high, no lee el código: los inspectores son flash en opencode, en lotes de 12, con un corte de 6 min cada uno. De Claude quedan la sesión y el verificador.
 
 ## /commit
 
@@ -240,7 +236,7 @@ En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el
 
 ![Cómo se mide el % de límites de una corrida: el panel escribe qcc-limites.json y corrida.mjs lo lee al empezar y al cerrar](docs/img/limites.svg)
 
-- **`MARGEN BAJO`:** desde 85 % de la ventana de 5 h, `/impl-n:n`, `/impl-o:o` y las dos auditorías preguntan si seguir; con `-p`, cierran como `DETENIDO` sin empezar.
+- **`MARGEN BAJO`:** desde 85 % de la ventana de 5 h, `/impl-n:n`, `/impl-o:o` y `/auditar-n:n` preguntan si seguir; con `-p`, cierran como `DETENIDO` sin empezar.
 - **Corridas simultáneas:** si otras sesiones de la cuenta gastaron a la vez, el cierre estima la parte propia: `5h +3,3 % (de +28 % de la cuenta)`.
 - **DeepSeek no cuenta:** el % es solo de Claude. Lo que gasta opencode queda aparte, en tokens y costo, en la fila del registro.
 
@@ -287,7 +283,7 @@ Si alcanza con un solo archivo para todos, va en `.claude/qcc-implementador.md`.
 | Qué ves | Por qué | Qué hacer |
 |---|---|---|
 | `LÍMITES: s/d` | No hay un % reciente: el panel no lo escribió o tiene más de 10 min. | Instala `panel` y espera la primera respuesta de la sesión. La corrida sigue igual. |
-| `OPENCODE: no (…)` | opencode no corre o no lista flash. | Revisa opencode y tu suscripción, o usa `/impl-n:n` o `/auditar-n:n`. |
+| `OPENCODE: no (…)` | opencode no corre o no lista flash. | Revisa opencode y tu suscripción, o usa `/impl-n:n`. |
 | Un flujo termina diciendo que fork mode está activo | Los subagentes perderían su modelo. | Pon `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json` y reinicia Claude Code. |
 | `/commit` dice que hay un merge o un rebase a medias | Seguir lo cancelaría. | Termínalo o cancélalo y repite `/commit`. |
 | Editaste un plugin y nada cambia | La sesión tiene la versión anterior cargada. | `/reload-plugins` o una sesión nueva. |
@@ -314,9 +310,9 @@ Los ocho comandos tienen que terminar sin errores antes de dar algo por hecho (v
 .claude-plugin/    el marketplace qcc
 qcc-panel/         el panel: hooks, dibujo, tipos y tests
 qcc-panel-opencode/ la extensión opcional del panel para opencode: tipos, motor y tests
-qcc-flujos/        los cinco plugins de flujos
+qcc-flujos/        los cuatro plugins de flujos
   impl/            modos n, o y d, sus roles y la config de opencode
-  auditar/         modos n y o y sus roles
+  auditar/         modo n y sus roles
   herramientas/    corrida.mjs, trabajar.mjs y sus tests
 qcc-commit/        /commit: skill, agente, guardia y commitear.mjs
 docs/img/          los diagramas de este README

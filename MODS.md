@@ -26,13 +26,13 @@ claude plugin marketplace add <ruta del repo>
 claude plugin install panel@qcc
 ```
 
-Si tenías instalados `impl-n@qcc`, `impl-o@qcc`, `impl-d@qcc`, `auditar-n@qcc`, `auditar-o@qcc` o `commit@qcc`, vuelve a instalarlos también.
+Si tenías instalados `impl-n@qcc`, `impl-o@qcc`, `impl-d@qcc`, `auditar-n@qcc` o `commit@qcc`, vuelve a instalarlos también.
 
 El id de los atoms sale del nombre del plugin: con otro nombre se pierde el estado guardado del panel (la pestaña recordada, por ejemplo).
 
 ## Extensión panel-opencode
 
-`panel-opencode` es una extensión opcional del plugin `panel` (carpeta `qcc-panel-opencode/`, plugin `panel-opencode`). Se instala con `claude plugin install panel-opencode@qcc` y se quita con `claude plugin uninstall panel-opencode@qcc`. No abre ningún panel ni dibuja nada: lee la base local de opencode en solo lectura y deja el resultado en su `$.state` (clave `datos`), que el panel lee y suma. El panel solo lee ese estado, nunca lo escribe, y no guarda nada de opencode en su store ni lleva SQL ni rutas de opencode. Necesita un Node con `node:sqlite` y el panel 0.42.0 o posterior. La base de opencode es una sola para todas las cuentas de Claude.
+`panel-opencode` es una extensión opcional del plugin `panel` (carpeta `qcc-panel-opencode/`, plugin `panel-opencode`). Se instala con `claude plugin install panel-opencode@qcc` y se quita con `claude plugin uninstall panel-opencode@qcc`. No abre ningún panel ni dibuja nada: lee la base local de opencode en solo lectura y deja el resultado en su `$.state` (clave `datos`), que el panel lee y suma. El panel solo lee ese estado, nunca lo escribe, y no guarda nada de opencode en su store ni lleva SQL ni rutas de opencode. Necesita Node 22.13 o posterior (en la rama 23, 23.5 o posterior), por `node:sqlite` y su `db.function`, y el panel 0.42.0 o posterior. La base de opencode es una sola para todas las cuentas de Claude.
 
 Qué agrega al panel:
 
