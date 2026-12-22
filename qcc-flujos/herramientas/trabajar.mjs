@@ -60,9 +60,10 @@ const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador|insp
 const SCRIPT = fileURLToPath(import.meta.url)
 /**
  * Permisos de opencode. Los frentes (`opencode.json`) niegan toda herramienta salvo read, glob, grep, edit y la shell,
- * sin git que escriba y sin leer `.env*`, con un tope de pasos (`steps`); los roles (explorador e inspector,
- * `opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*`, también con `steps`; el cierre de un frente
- * o un rol cortado, ninguna. Las tres declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
+ * sin git que escriba y sin leer `.env*` con read ni editarlo, con un tope de pasos (`steps`); los roles (explorador e
+ * inspector, `opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` con read, también con `steps`; el
+ * cierre de un frente o un rol cortado, ninguna. El `grep` no se puede negar por ruta (su permiso mira el texto buscado):
+ * el `.env*` que muestra lo marca `analizar`. Las tres declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
  * `#<esfuerzo>` no existe. Solo se aplican con `--standalone`.
  */
 const CONFIG = fileURLToPath(new URL('./opencode.json', import.meta.url))
@@ -102,6 +103,8 @@ const CONFIG_IMPL = fileURLToPath(new URL('../impl/opencode', import.meta.url))
 const MODELO_IMPL = JSON.parse(fs.readFileSync(path.join(CONFIG_IMPL, 'opencode.json'), 'utf8')).agent.impl.model
 const CORRIDA = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 const agente = (nombre) => fileURLToPath(new URL(nombre === 'inspector' ? `../auditar/roles/qcc-${nombre}.md` : `../impl/roles/qcc-${nombre}.md`, import.meta.url))
+/** La cabecera `<ruta>:` de un `.env*`, salvo `.env.example`, en la salida de `grep`; las líneas que halló van con sangría. */
+const RE_ENV_LEIDO = /^(?!\s)(?:.*[\\/])?\.env(?!\.example:)[^\\/\n]*:$/m
 const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
 const SHELL = /^(bash|shell)$/
 /**
@@ -109,11 +112,14 @@ const SHELL = /^(bash|shell)$/
  * (tras `|`, `;`, `&&`, `||`, `&`, `(`, una comilla invertida o un salto de línea, sin los `PREFIJOS`), para que una
  * ruta o un texto con esas palabras no cuente. Las opciones de git que llevan su valor tras un espacio van primero: lo
  * que sigue a otra es el subcomando. En git, `branch` cuenta si borra o renombra (aunque vaya tras otras opciones, sin
- * contar el valor de las que lo llevan tras un espacio), `tag` si no es `-l` ni `--list`, y `worktree` si no es `list`.
+ * contar el valor de las que lo llevan tras un espacio), `tag` si no es `-l` ni `--list`, `worktree` si no es `list`,
+ * `reflog` si expira o borra, `remote` si agrega, quita o cambia uno, y `config` si da un valor a una clave, borra o edita
+ * (también con opciones delante, sin contar el valor de las que lo llevan tras un espacio), no si lee una clave o lista;
+ * lo que sigue a un `)`, a un `}` que no cierra un `${…}` (ver `escribeGit`) o a un `#` al principio de una palabra no
+ * es su valor.
  */
-const GIT_ESCRIBE = /^git\b(?:\s+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\s+\S+|(?!-[Cc]\s|--(?:git-dir|work-tree|namespace|config-env|attr-source)\s)-{1,2}[\w-]+(?:=\S+)?))*\s+(?:(?:commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv|merge(?!-base)|rebase|pull|switch|revert|cherry-pick|apply|am)\b|branch\b(?=(?:\s+(?:--(?:sort|format|contains|no-contains|merged|no-merged|points-at)(?:=\S+|\s+\S+)|(?!(?:--(?:delete|move)|--(?:sort|format|contains|no-contains|merged|no-merged|points-at))(?:\s|=|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$))\S+))*\s+(?:--(?:delete|move)(?=\s|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$)))|tag\b(?!\s+(?:-l|--list)(?=\s|$))(?=\s+\S)|worktree\b(?!\s+list(?=\s|$))(?=\s+\S))/
+const GIT_ESCRIBE = /^git\b(?:\s+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\s+\S+|(?!-[Cc]\s|--(?:git-dir|work-tree|namespace|config-env|attr-source)\s)-{1,2}[\w-]+(?:=\S+)?))*\s+(?:(?:commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv|merge(?!-base)|rebase|pull|switch|revert|cherry-pick|apply|am|update-ref|gc|prune)\b|reflog\s+(?:expire|delete)\b|remote\s+(?:(?:-v|--verbose)\s+)?(?:add|remove|rm|rename|set-url|set-head|set-branches|prune)\b|config\b(?=(?:\s+(?:(?:-f|--(?:file|blob|type|default|value|comment|url))\s+\S+|(?!(?:-f|--(?:file|blob|type|default|value|comment|url)|-l|--list|--get\S*)(?=\s|$))-[^\s)}]+))*\s+(?:edit(?=[\s)]|$)|(?!(?:get|list)\s|[-#])[^\s)}]+\s+(?!\d*>|[)#}])\S)|(?:[^\s)}]|\s(?!#))*\s(?:-e|--(?:unset|unset-all|add|replace-all|edit|remove-section|rename-section))(?=[\s)]|$))|branch\b(?=(?:\s+(?:--(?:sort|format|contains|no-contains|merged|no-merged|points-at)(?:=\S+|\s+\S+)|(?!(?:--(?:delete|move)|--(?:sort|format|contains|no-contains|merged|no-merged|points-at))(?:\s|=|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$))\S+))*\s+(?:--(?:delete|move)(?=\s|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$)))|tag\b(?!\s+(?:-l|--list)(?=\s|$))(?=\s+\S)|worktree\b(?!\s+list(?=\s|$))(?=\s+\S))/
 const PROHIBIDOS = [
-  GIT_ESCRIBE,
   /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,
   /^sed\b.*\s(-i|--in-place)/,
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
@@ -137,6 +143,52 @@ const sinComillas = (cmd) => {
   return { limpio: cmd.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (m) => `"${textos.push(m) - 1}"`), textos }
 }
 
+/** Dónde termina el `${…}` que abre en `i`, con los que lleva adentro y los `}` pegados que cierran sus `{` sueltos; -1 si no cierra. */
+const finLlaves = (texto, i) => {
+  let nivel = 0
+  let sueltas = 0
+  for (let j = i; j < texto.length; j++) {
+    if (texto.startsWith('${', j)) {
+      nivel++
+      j++
+    } else if (texto[j] === '{') sueltas++
+    else if (texto[j] === '}' && --nivel === 0) {
+      j++
+      while (sueltas-- > 0 && texto[j] === '}') j++
+      return j
+    }
+  }
+  return -1
+}
+
+/** El texto con cada `${…}` cerrado cambiado por `cambio(<el ${…}>)`; uno sin cerrar queda como está. */
+const sinLlaves = (texto, cambio) => {
+  let r = ''
+  for (let i = 0; i < texto.length;) {
+    const fin = texto.startsWith('${', i) ? finLlaves(texto, i) : -1
+    r += fin < 0 ? texto[i] : cambio(texto.slice(i, fin))
+    i = fin < 0 ? i + 1 : fin
+  }
+  return r
+}
+
+/**
+ * Un `${…}` que puede poner sus propias palabras en el comando: el nombre (con `!` o subíndice) y el operador `-`, `+` o
+ * `=`, con o sin `:`. Con otro operador (`//`, `%`, `#`, `:?`, `^`, `:n:m`) son un patrón, un mensaje o un índice. Un
+ * subíndice con corchetes, llaves o `\` adentro no deja saber cuál `]` lo cierra: cuenta si alguno va seguido del operador.
+ */
+const CON_PALABRAS = /^\$\{!?(?:\w+|[@*#?$!-])(?:\[[^[\]{}\\]*\]|(?!\[[^[\]{}\\]*\])\[.*\])?:?[-+=]/
+
+/** Un `${…}` con sus palabras a la vista, sin las llaves, si es `CON_PALABRAS`, y los que lleva adentro igual; si no, `$`. */
+const aLaVista = (llaves) => CON_PALABRAS.test(llaves) ? '$' + sinLlaves(llaves.slice(2), aLaVista).replace(/\}/g, '') : '$'
+
+/**
+ * Si un tramo escribe en git, mirado de dos formas: con cada `${…}` como una sola palabra, y con las palabras de los
+ * `CON_PALABRAS` a la vista, porque un `${X:+--unset a.b}` trae parte del comando. Ante la duda marca: la lectura
+ * `git config ${K:-a b}` cuenta como escritura.
+ */
+const escribeGit = (tramo) => [() => '$', aLaVista].some((cambio) => GIT_ESCRIBE.test(sinLlaves(tramo, cambio)))
+
 /**
  * El texto que un tramo le pasa a otra shell (`bash -c`, `bash -lc`, `pwsh -ExecutionPolicy Bypass -Command`, `cmd /c`),
  * sin sus comillas ni sus `\` de escape, para revisarlo como comando.
@@ -156,7 +208,8 @@ export const prohibido = (cmd, soloGit = false) => {
   const { limpio, textos } = sinComillas(cmd)
   const tramos = limpio.split(/\|\|?|&&?|;|\n|\(|`/).map((t) => t.trim().replace(PREFIJOS, ''))
   if (/(^|[^\w.-])\.env/.test(cmd)) return true
-  if (soloGit) return tramos.some((t) => GIT_ESCRIBE.test(t) || prohibido(envuelto(t, textos), true))
+  if (tramos.some(escribeGit)) return true
+  if (soloGit) return tramos.some((t) => prohibido(envuelto(t, textos), true))
   return redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || NODE_EVAL.test(t) || prohibido(envuelto(t, textos)))
 }
 
@@ -207,6 +260,9 @@ const rutasDe = (input) => [
   ...[...String(input.patchText ?? input.patch ?? '').matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map((m) => m[1].trim()),
 ].filter((ruta) => ruta && typeof ruta === 'string')
 
+/** El texto que devolvió una herramienta: `state.output` en el stream de `opencode run`, `state.content` en un export. */
+const salidaDe = ({ state }) => String(state?.output ?? (Array.isArray(state?.content) ? state.content.map((c) => c?.text ?? '').join('\n') : ''))
+
 /**
  * Lo que dejó una corrida de `opencode run --format json` (JSONL, con CRLF en Windows): `sesion`, el último `texto` y
  * todos (`textos`), el último texto con una línea `Resultado:` (`cierre`, o `''`), los archivos `editados`, los de `fuera` de `archivos`, los comandos `prohibidos`, y `pedidos`, `tokens` y `costo`
@@ -214,7 +270,8 @@ const rutasDe = (input) => [
  * de git (`rev-parse --show-toplevel` desde `cwd`, o `cwd` sin git; un temporal) no cuenta en `editados` ni en `fuera`: no
  * es parte del cambio, y lo de dentro de la raíz cuenta aunque la sesión esté en una subcarpeta. Las rutas de
  * `editados` y `fuera` y los `ARCHIVOS` se resuelven desde `cwd`. `esProhibido` decide qué
- * comando va a `prohibidos`; también van las herramientas `opencode_worktree_*`, que los permisos de opencode no niegan.
+ * comando va a `prohibidos`; también van las herramientas `opencode_worktree_*` y el `grep` que mostró un `.env*`, que los
+ * permisos de opencode no niegan.
  */
 export function analizar(salida, archivos = [], cwd = process.cwd(), esProhibido = prohibido) {
   const r = { sesion: '', texto: '', textos: [], cierre: '', editados: [], fuera: [], prohibidos: [], llamadas: [], pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
@@ -226,6 +283,7 @@ export function analizar(salida, archivos = [], cwd = process.cwd(), esProhibido
     const input = uso.state?.input ?? uso.input ?? {}
     if (SHELL.test(herramienta) && typeof input.command === 'string' && esProhibido(input.command)) r.prohibidos.push(input.command.replace(/\s+/g, ' ').trim().slice(0, 200))
     if (/^opencode_worktree_/.test(herramienta)) r.prohibidos.push(`${herramienta} ${JSON.stringify(input)}`.slice(0, 200))
+    if (herramienta === 'grep' && RE_ENV_LEIDO.test(salidaDe(uso))) r.prohibidos.push(`grep ${JSON.stringify(input).slice(0, 180)} (mostró un .env)`)
     if (!EDITAN.test(herramienta)) return
     for (const ruta of rutasDe(input)) {
       const k = clave(ruta, cwd)
@@ -549,8 +607,8 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
 
 /**
  * Las partes de un `--lote`, `{ id, texto }`: cada una abre en una línea `>>> <id>` (id de `\w`) y sigue hasta la
- * próxima. Una línea que empieza con `>>> ` y no es una cabecera así, o texto antes de la primera, es error: una parte
- * no se pierde ni se pega a otra en silencio.
+ * próxima. Una línea que empieza con `>>> ` y no es una cabecera así, texto antes de la primera o una parte sin texto es
+ * error: una parte no se pierde, no se pega a otra en silencio ni corre sin encargo.
  */
 export function partesDe(entrada) {
   const [antes, ...resto] = entrada.replace(/\r\n/g, '\n').split(/^(>>> .*)$/m)
@@ -559,7 +617,9 @@ export function partesDe(entrada) {
     if (i % 2) return []
     const id = cabecera.match(/^>>> (\w+)[ \t]*$/)?.[1]
     if (!id) throw new Error(`--lote con una cabecera inválida: «${cabecera.slice(0, 80)}» (va sola: «>>> <id>», id de letras, dígitos o _)`)
-    return [{ id, texto: resto[i + 1].trim() }]
+    const texto = resto[i + 1].trim()
+    if (!texto) throw new Error(`--lote con la parte ${id} vacía`)
+    return [{ id, texto }]
   })
 }
 
@@ -636,16 +696,16 @@ const archivosDeEncargo = (mensaje, i) => {
   return archivosDe(texto.slice(i ? 0 : Math.max(0, texto.search(/^FRENTE:/m))).split(/^(?:ANTERIOR|PEDIDO):/m)[0])
 }
 
-/** Lo que `impl` y sus trabajadores tienen prohibido en la shell: git que escribe y `.env*`. */
+/** Lo que `impl` y sus subagentes tienen prohibido en la shell: git que escribe y `.env*`. */
 const prohibidoImpl = (cmd) => prohibido(cmd, true)
 
 /**
  * Los subagentes de `impl`, cuyo `analizar` es `deImpl`. Lo que gastaron: `roles` (explorador, asesor, revisor,
  * trabajador, trabajador-max y otros, cada uno con agentes, pedidos, tokens de su `info.tokens` y costo de su
  * `info.cost`), `veredictos`, `agentes`, `pedidos`, `tokens` y `costo` sumados; si falla un export o no tiene la forma de una sesión, `subagentes: 's/d'` en
- * vez de todo eso. Y siempre lo que hicieron los trabajadores: `editados`, `prohibidos` y `fuera`, una línea por
- * trabajador que editó fuera de los `ARCHIVOS` de sus encargos o cuyo export no se leyó. Sin el export de `impl`, los
- * subagentes salen de su stream.
+ * vez de todo eso. Y siempre lo que hicieron: `prohibidos`, los de todos, con una línea por subagente que no es trabajador
+ * y cuyo export no se leyó; y de los trabajadores, `editados` y `fuera`, una línea por el que editó fuera de los `ARCHIVOS`
+ * de sus encargos o cuyo export no se leyó. Sin el export de `impl`, los subagentes salen de su stream.
  */
 async function hijasDe(deImpl, exportarSesion, cwd) {
   const hechos = { editados: [], prohibidos: [], fuera: [] }
@@ -676,15 +736,16 @@ async function hijasDe(deImpl, exportarSesion, cwd) {
       const { messages } = exportes.get(id)
       pedidos = messages.filter((m) => m.type === 'assistant').length
       const usos = messages.flatMap((m) => m.content ?? []).filter((p) => p.type === 'tool')
-      if (trabajador) suyo = analizar(usos.map((part) => JSON.stringify({ type: 'tool_use', part })).join('\n'), encargos.flatMap(archivosDeEncargo), cwd, prohibidoImpl)
+      suyo = analizar(usos.map((part) => JSON.stringify({ type: 'tool_use', part })).join('\n'), encargos.flatMap(archivosDeEncargo), cwd, prohibidoImpl)
     } catch {
       exportes.delete(id)
       if (trabajador) hechos.fuera.push(`${quien}: s/d (no se leyó su export: sus comandos quedan sin revisar y sus ediciones, sin verificar, pueden salir en EDITÓ SIN HERRAMIENTA)`)
+      else hechos.prohibidos.push(`${quien}: s/d (no se leyó su export: lo que corrió queda sin revisar)`)
       continue
     }
-    if (suyo) {
+    hechos.prohibidos.push(...suyo.prohibidos)
+    if (trabajador) {
       hechos.editados.push(...suyo.editados)
-      hechos.prohibidos.push(...suyo.prohibidos)
       if (suyo.fuera.length) hechos.fuera.push(`${quien}: ${suyo.fuera.join(', ')}`)
     }
     const { info } = exportes.get(id)
@@ -740,7 +801,7 @@ export const fallasDe = (cierre) => [...cierre.replace(/\r\n/g, '\n').matchAll(/
  * `fallas` de su cierre, si trae) queda en `<sesión>.opencode-impl.json`, que `corrida.mjs --fin` suma en
  * `roles.opencode`, con las `fallas` aparte, en la fila. Devuelve su último texto con
  * `Resultado:` (el bloque de cierre; sin él, su última respuesta) como un rol: con `TOKENS` de todos y, si los hubo, lo que `EDITÓ`, los `COMANDOS PROHIBIDOS`
- * (solo git que escribe y `.env*`), lo que cada trabajador editó `FUERA DE FRENTE` y lo que `EDITÓ SIN HERRAMIENTA`. Si se corta en `TOPE_IMPL_MS` sin haber cerrado,
+ * de `impl` y sus subagentes (solo git que escribe y `.env*`, también el que mostró un `grep`), lo que cada trabajador editó `FUERA DE FRENTE` y lo que `EDITÓ SIN HERRAMIENTA`. Si se corta en `TOPE_IMPL_MS` sin haber cerrado,
  * sigue su sesión con `CIERRE_IMPL` en el agente `build` (corte blando): su bloque, con `Resultado: DETENIDO`, es el
  * cierre, con `CORTE`; sin él, `SIN RESPUESTA` con su texto parcial. Anota la sesión del agente `impl` con `vinculoDe`;
  * el cierre de un corte (`cerrar`) sigue esa sesión y no la repite.
@@ -759,7 +820,7 @@ export async function impl(ejecutar = opencode, pedido, exportarSesion = exporta
   fs.writeFileSync(`${ruta}.md`, [
     `PEDIDO: ${literal}`,
     `DIFF: ${base ? `node "${CORRIDA.split(path.sep).join('/')}" --diff ${base}` : 'git diff HEAD'}`,
-    ...mapaDe(cwd, base),
+    ...mapaDe(raiz, base),
     ...verificacionDe(raiz),
     reglasDe(raiz),
     `MEMORIA: ${memoriaDe(cwd) ?? 'ninguna'}`,

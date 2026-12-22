@@ -281,6 +281,41 @@ test('prohibido marca git branch que borra o renombra, git tag que crea o borra 
   }
 })
 
+test('prohibido marca git update-ref, gc, prune y los reflog, remote y config que escriben, no los que leen', () => {
+  for (const cmd of ['git update-ref -d refs/heads/x', 'git gc', 'git gc --prune=now', 'git prune', 'git reflog expire --expire=now --all', 'git reflog delete HEAD@{1}', 'git remote add origin x', 'git remote -v add origin x', 'git remote remove origin', 'git remote set-url origin x', 'git -C . remote rename a b', 'git config user.name x', 'git config user.name "X Y"', 'git config --global user.name x', 'git config --file .gitmodules a.b valor', 'git config -f .gitmodules a.b valor', 'git config --type bool core.bare true', 'git config set user.name x', 'git config unset user.name', 'git config --unset user.name', 'git config --file .gitmodules --unset a.b', 'git config --add a.b c', 'git config --remove-section a', 'git config --edit', 'git config -e', 'git config edit', 'git -c a=b config a.b c', 'git config -f list a.b valor', 'git config --file get a.b valor', 'git config -f otro --unset a.b', '(git config a.b c)', 'echo $(git config --unset a.b)', '(git config --edit)', '(git config edit)', 'git config branch.${BRANCH}.remote origin', 'git config ${KEY} valor', 'git config --file=${F} --unset a.b', 'git config --file=${F} a.b c', 'git config -f ${F} a.b c', 'git config branch.fix#12.remote origin', 'git config --unset branch.fix#12.remote', 'git config branch.fix#12.remote --unset', '(git config ${KEY} valor)', 'git config ${KEY:-${DEF}} valor', 'git config --file=${F:-${G}} --unset a.b', 'git config --file=${F:-${G}} a.b c', 'git config branch.${B:-${C}}.remote origin', 'git config ${K%{*} valor', 'git config --file=${F%{*} --unset a.b', 'git config ${K:-a b$(x)} v', 'git config ${K:-{a b}} v', 'git config ${K:-{a b}} --unset', 'git config a.${K:-{a b}} v', 'git config ${A:-x ${B:-${C}}} v', 'git config ${A:-x ${B:-${C}}} --unset', 'git config ${A:-${B:-${C} y}} v', 'git config ${A:-${B:-${C}}} v', 'git branch ${F:+--force -D old}', 'git branch ${F:+-r -d origin/x}', 'git -C ${D:-a b} branch -D x', 'git config ${A}${F:+-f a.b}','git config ${G:+--global --unset a.b}', 'git config ${G:+--global --add a.b c}', 'git config ${G:+--global a.b c}', 'git config ${KEY:-a b}', 'git config ${KEY-a b}', 'git config ${KEY:=a b}', 'git config ${KEY=a b}', 'git config ${G+--global --unset a.b}', 'git config ${!G:+--unset a.b}', 'git config ${1:+--unset a.b}', 'git config ${@:+--unset a.b}', 'git config ${A[0]:+--unset a.b}', 'git config ${A[B[C[0]]]:+--unset a.b}', 'git config ${A[B[C[D[0]]]]:+--unset a.b}', 'git config ${A[${K#[}]:+--unset a.b}', 'git config ${A[${K%]}]:+--unset a.b}', 'git config ${A[${I}]:+--unset a.b}', 'git config ${A[\\]]:+--unset a.b}', 'git config ${A[]:+--unset a.b}','git config ${F:+${G:+--unset a.b}}', 'git config ${F:+--unset ${G// /_}}']) {
+    assert.equal(prohibido(cmd), true, cmd)
+    assert.equal(prohibido(cmd, true), true, cmd)
+  }
+  for (const cmd of ['git config --get user.name', 'git config --get-all a.b', 'git config --get-regexp a b', 'git config --list', 'git config -l', 'git config list', 'git config get user.name', 'git config --global --get user.name', 'git config --list --show-origin', 'git config --show-origin --list', 'git config user.name', 'git config --global user.name', 'git config user.name 2>/dev/null', 'git config user.name 2>&1', 'git config user.name | cat', 'git config --file .gitmodules --get a.b', 'git config -f .gitmodules --list', 'git config --file .gitmodules a.b', 'git config --file=.gitmodules a.b', 'git config --type bool core.bare', 'git remote', 'git remote -v', 'git remote show origin', 'git remote get-url origin', 'git reflog', 'git reflog show HEAD', 'git log --grep gc', 'git diff prune', 'git -C config status', 'echo $(git config user.name) listo', '(git config core.hooksPath) -eq "x"', 'git config user.name # nombre', 'if ($x) { git config user.name } else { ls }','echo $(git config --global user.name) listo', 'echo $(git config --list) a b', 'echo $(git config -l) a b', 'echo $(git config --get a.b) c d', 'echo $(git config user.name) --add x', 'git config -f list --get a.b', 'git config --default x --get a.b', 'echo $(git config ${KEY}) listo', 'git config branch.${B}.remote # nombre', 'git config branch.fix#12.remote', 'git config --file=${F} a.b', 'git config user.name # --unset', 'git config ${KEY:-${DEF}}', 'echo $(git config ${KEY:-${DEF}}) listo', 'git config --file=${F:-${G}} a.b', 'git config ${K%{*}', 'git config ${A:-${B:-${C}}}', '{ git config ${K%{*} } else','echo $(git remote) add','git remote # add', 'echo $(git reflog) expire', 'git config --file=${F// /_} --get a.b', 'git config --file=${F// /_} a.b', 'git config --file=${F%% *} --get a.b', 'git config --file ${F:?falta ruta} --get a.b', 'git config --file=${F/ /_} a.b', 'git config --file=${F% *} a.b', 'git config --file=${F#* x} a.b', 'git config --file=${F##* x} a.b', 'git config --file=${F?falta ruta} a.b', 'git config --file=${F^^[a b]} a.b', 'git config --file=${F,,[A B]} a.b', 'git config --file=${F: 1 : 2} a.b', 'git config --file=${A[0]//[ x]-/_} a.b', 'git config --file=${A[${I}]// /_} a.b', 'git config --file=${A[B[0]]%% *} a.b','git config --file=${F:-${G// /_}} a.b', 'git config --file=${F//${G:-a b}/_} a.b']) {
+    assert.equal(prohibido(cmd), false, cmd)
+    assert.equal(prohibido(cmd, true), false, cmd)
+  }
+  // Muchas opciones o muchos `${` seguidos, también sin cerrar, no la cuelgan.
+  const inicio = Date.now()
+  const abiertos = '${${A}'.repeat(26)
+  for (const cmd of [`git config ${abiertos}`, `git config --file=${abiertos} a.b`, `git config a.b ${abiertos} --unse`, `git config ${'${'.repeat(200)}`,`git config${' -f'.repeat(200)}`, `git config${' -f x'.repeat(200)}`, `git config${' --global'.repeat(200)}`, `git config ${'${A}'.repeat(200)}`, `git config ${'${A:-'.repeat(200)}`, `git config ${'${A:-'.repeat(200)}${'}'.repeat(200)}`, `git config \${A${'[[]'.repeat(200)}}`]) prohibido(cmd)
+  assert.ok(Date.now() - inicio < 2000)
+})
+
+/** La salida de `grep` de opencode con un hallazgo en cada ruta. */
+const grepDe = (...rutas) => `Found ${rutas.length} matches\n${rutas.map((r) => `${r}:\n  Line 1: CLAVE=x\n`).join('\n')}`
+
+test('analizar marca el grep que mostró un .env*, en el stream y en un export, y no el que solo lo nombra', () => {
+  const con = (salida) => analizar(jsonl(herramienta('grep', { pattern: 'CLAVE' }, salida), texto(BLOQUE)), ['a.mjs'], CWD)
+  for (const ruta of ['.env', '/repo/.env', 'D:\\repo\\apps\\web\\.env.local', 'D:\\repo\\.env.example.bak']) {
+    for (const salida of [{ output: grepDe('/repo/a.mjs', ruta) }, { content: [{ type: 'text', text: grepDe(ruta, '/repo/a.mjs') }] }]) {
+      const r = con(salida)
+      assert.deepEqual(r.prohibidos, ['grep {"pattern":"CLAVE"} (mostró un .env)'], ruta)
+      assert.match(reporte(r), /^ESTADO: BLOQUEADO\n[\s\S]*\nCOMANDOS PROHIBIDOS:\n- grep /)
+    }
+  }
+  for (const salida of [{}, { output: 'No files found' }, { output: grepDe('/repo/.env.example', '/repo/src/env.mjs', '/repo/.env/a.mjs') }, { output: 'Found 1 matches\n/repo/a.mjs:\n  Line 3: lee apps/.env:' }, { content: 'x' }, { content: [null] }]) {
+    assert.deepEqual(con(salida).prohibidos, [], JSON.stringify(salida))
+  }
+  // Un rol lo muestra en su reporte.
+  assert.match(reporteRol(con({ output: grepDe('/repo/.env') })), /\nCOMANDOS PROHIBIDOS:\n- grep \{"pattern":"CLAVE"\} \(mostró un \.env\)$/)
+})
+
 test('reporte copia unas NOTAS de varias líneas hasta la línea en blanco o el cierre del bloque', () => {
   const notas = 'NOTAS:\n- descartado: src/a.mjs:3 — pasa sin cambio\n- sin tests de b'
   const bloque = `ESTADO: HECHO\nARCHIVOS:\nsrc/a.mjs — x\nTESTS: node --test · VERDE\nFUERA: nada\n${notas}`
@@ -610,8 +645,8 @@ test('opencode.json niega toda herramienta salvo las del frente y fija sus pasos
   // En opencode gana la última regla que calza: el deny general va primero.
   assert.equal(Object.keys(permission)[0], '*')
   assert.equal(permission['*'], 'deny')
-  for (const h of ['glob', 'grep', 'edit', 'external_directory']) assert.equal(permission[h], 'allow', h)
-  assert.deepEqual(Object.entries(permission.read), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['*.env.example', 'allow']])
+  for (const h of ['glob', 'grep', 'external_directory']) assert.equal(permission[h], 'allow', h)
+  for (const h of ['read', 'edit']) assert.deepEqual(Object.entries(permission[h]), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['*.env.example', 'allow']], h)
   assert.equal(permission.bash['*'], 'allow')
   assert.equal(agents.build.steps, 60)
   assert.match(TIEMPO, /unos 60 pasos/)
@@ -629,7 +664,7 @@ test('opencode.lectura.json deja a los roles solo read, glob y grep, sin .env*, 
   assert.match(TIEMPO_EXPLORADOR, /unos 30 pasos/)
 })
 
-test('opencode.json niega todo git que prohibido marca, con las lecturas después de su deny', () => {
+test('opencode.json niega los git que escriben de su lista, que prohibido también marca, con las lecturas después de su deny', () => {
   const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
   for (const verbo of ['commit', 'add', 'push', 'reset', 'checkout', 'stash', 'restore', 'clean', 'rm', 'mv', 'merge', 'rebase', 'pull', 'switch', 'revert', 'cherry-pick', 'apply', 'am']) {
     assert.equal(prohibido(`git ${verbo}`), true, verbo)
@@ -861,7 +896,7 @@ test('impl corre el flujo entero en el agente impl con la carpeta opencode, el p
   assert.match(mensaje, /^PEDIDO: arregla x\nDIFF: (node "[^"\n]*\/corrida\.mjs" --diff [0-9a-f]{40}|git diff HEAD)\n/)
   const hash = mensaje.match(/--diff ([0-9a-f]{40})/)?.[1]
   const lineas = mensaje.split('\n')
-  const mapa = mapaDe(process.cwd(), hash)
+  const mapa = mapaDe(raizDe(process.cwd()), hash)
   assert.deepEqual(lineas.slice(2, 2 + mapa.length), mapa)
   assert.match(lineas[2 + mapa.length], /^VERIFICAR/)
   assert.match(mensaje, /^VERIFICAR/m)
@@ -1005,8 +1040,8 @@ test('impl suma sus subagentes, marca lo escrito sin herramienta y solo prohíbe
 /** Una llamada a un trabajador con su `prompt`, como parte del export de `impl` y como evento de su stream. */
 const encargo = (agent, sessionID, prompt) => ({ type: 'assistant', content: [{ type: 'tool', name: 'subagent', state: { status: 'completed', input: { agent, prompt }, metadata: { sessionID, status: 'running' } } }] })
 const lanzamiento = (agent, sessionID, prompt) => ({ type: 'tool_use', part: { type: 'tool', tool: 'subagent', state: { status: 'completed', input: { agent, prompt }, metadata: { metadata: { sessionID, status: 'running' } } } } })
-/** El export de un trabajador: los `usos` (`[herramienta, input]`) en un mensaje y `pedidos` 1. */
-const obrero = (agent, ...usos) => ({ info: { agent, cost: 0.001, tokens: { input: 10, output: 2, reasoning: 3, cache: { read: 100, write: 0 } } }, messages: [{ type: 'assistant', content: [{ type: 'text', text: 'ESTADO: HECHO' }, ...usos.map(([name, input]) => ({ type: 'tool', name, state: { status: 'completed', input } }))] }, { type: 'idle' }] })
+/** El export de un subagente: los `usos` (`[herramienta, input, salida]`, la salida opcional) en un mensaje y `pedidos` 1. */
+const obrero = (agent, ...usos) => ({ info: { agent, cost: 0.001, tokens: { input: 10, output: 2, reasoning: 3, cache: { read: 100, write: 0 } } }, messages: [{ type: 'assistant', content: [{ type: 'text', text: 'ESTADO: HECHO' }, ...usos.map(([name, input, salida]) => ({ type: 'tool', name, state: { status: 'completed', input, ...(salida ? { content: [{ type: 'text', text: salida }] } : {}) } }))] }, { type: 'idle' }] })
 
 /** Corre `impl` en un repo con `a.txt`, donde cambian a, b, c y d, con los `exportes` por sesión (el que falta, falla). */
 async function implConFrentes(sesion, eventos, exportes) {
@@ -1058,6 +1093,45 @@ test('impl cuenta lo que editaron sus trabajadores, sus comandos prohibidos, lo 
   const gasto = (agentes) => ({ agentes, pedidos: agentes, tokens: { entrada: 10 * agentes, leidos: 100 * agentes, escritos: 0, salida: 5 * agentes }, costo: 0.001 * agentes })
   assert.deepEqual(estado.roles, { trabajador: gasto(2), 'trabajador-max': gasto(1) })
   assert.equal(estado.agentes, 4)
+})
+
+test('impl marca el grep que mostró un .env* y los comandos prohibidos de cualquier subagente, y avisa del que no se leyó', async () => {
+  const deImpl = { messages: [
+    encargo('qcc-explorador', 'ses_e', 'ÁREA: .'),
+    encargo('qcc-revisor', 'ses_r', 'PEDIDO: cambia a'),
+    encargo('qcc-trabajador', 'ses_t', 'FRENTE: 1 · a\nARCHIVOS: a.txt, b.txt, c.txt, d.txt\nTAREA: x'),
+  ] }
+  const ses_r = obrero('qcc-revisor', ['shell', { command: 'git stash' }], ['shell', { command: 'node --test > salida.txt' }])
+  const ses_t = obrero('qcc-trabajador', ['grep', { pattern: 'B' }, grepDe('/repo/.env.local')], ...['a', 'b', 'c', 'd'].map((f) => ['write', { path: `${f}.txt` }]))
+  const grepE = ['grep', { pattern: 'A' }, grepDe('/repo/.env')]
+  const { salida, estado } = await implConFrentes('sesion-env', [], { ses_abc: deImpl, ses_e: obrero('qcc-explorador', grepE), ses_r, ses_t })
+  assert.match(salida, /\nCOMANDOS PROHIBIDOS:\n- grep \{"pattern":"A"\} \(mostró un \.env\)\n- git stash\n- grep \{"pattern":"B"\} \(mostró un \.env\)$/)
+  assert.equal(estado.agentes, 4)
+  const sinExplorador = await implConFrentes('sesion-env2', [], { ses_abc: deImpl, ses_r, ses_t })
+  assert.match(sinExplorador.salida, /\nCOMANDOS PROHIBIDOS:\n- ses_e \(explorador\): s\/d \(no se leyó su export: lo que corrió queda sin revisar\)\n- git stash\n/)
+  assert.equal(sinExplorador.estado.subagentes, 's/d')
+})
+
+test('impl manda el MAPA del repo entero con la sesión en una subcarpeta', async () => {
+  const dir = repoGit('impl-mapa')
+  const sub = path.join(dir, 'sub')
+  fs.mkdirSync(sub)
+  fs.writeFileSync(path.join(sub, 'b.txt'), 'dos\n')
+  process.env.QCC_IMPL_TMP = temporal('impl-mapa-tmp')
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-mapa'
+  let mensaje = ''
+  const previo = process.cwd()
+  process.chdir(sub)
+  try {
+    await impl(async (args) => {
+      mensaje = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8')
+      return { salida: jsonl(texto('Resultado: COMPLETO')), error: '', codigo: 0, vencida: false }
+    }, 'x', async () => ({ messages: [] }))
+  } finally {
+    process.chdir(previo)
+  }
+  assert.match(mensaje, /^MAPA: 2 líneas/m)
+  assert.ok(mensaje.includes(`\n${mapaDe(dir, mensaje.match(/--diff ([0-9a-f]{40})/)[1]).join('\n')}\n`), mensaje)
 })
 
 test('impl sigue con un export que falla: lo de ese trabajador queda sin verificar y lo de los demás, contado', async () => {
@@ -1238,13 +1312,18 @@ test('impl/opencode/ define el agente impl y sus subagentes en MODELO, solo con 
   const config = JSON.parse(fs.readFileSync(new URL('opencode.json', dir), 'utf8'))
   // Sin el deny general de los frentes: el agente impl necesita sus subagentes.
   const frentes = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
-  assert.deepEqual(config.permission, { webfetch: 'deny', websearch: 'deny', read: Object.fromEntries(Object.entries(frentes.read).filter(([k]) => k !== '*')), bash: frentes.bash })
+  const sinComodin = (reglas) => Object.fromEntries(Object.entries(reglas).filter(([k]) => k !== '*'))
+  assert.deepEqual(config.permission, { webfetch: 'deny', websearch: 'deny', read: sinComodin(frentes.read), edit: sinComodin(frentes.edit), bash: frentes.bash })
+  // Gana la última regla que calza: el orden de las claves cuenta.
+  for (const p of [config.permission, config.agent['qcc-trabajador'].permission, config.agent['qcc-trabajador-max'].permission]) {
+    assert.deepEqual(Object.keys(p.edit).filter((k) => k !== '*'), ['*.env', '*.env.*', '*.env.example'])
+  }
   const [proveedor, modelo] = MODELO.split('/')
   const esfuerzos = config.providers[proveedor].models[modelo].capabilities.reasoning.effort
   // impl va sin tope de pasos.
   const variantes = { impl: ["high"], 'qcc-explorador': ['low', 30], 'qcc-asesor': ['low', 30], 'qcc-trabajador': ['high', 60], 'qcc-trabajador-max': ['max', 60], 'qcc-revisor': ['high', 60] }
   assert.deepEqual(Object.keys(config.agent).sort(), Object.keys(variantes).sort())
-  // Explorador y asesor solo ven read, glob y grep; el revisor, además, la shell de los frentes; los trabajadores, todo lo de los frentes. Ninguno lee .env*.
+  // Explorador y asesor solo ven read, glob y grep; el revisor, además, la shell de los frentes; los trabajadores, todo lo de los frentes. Ninguno lee .env* con read ni lo edita.
   const lectura = { '*': 'deny', read: frentes.read, glob: 'allow', grep: 'allow', external_directory: 'allow' }
   for (const [nombre, [variante, pasos]] of Object.entries(variantes)) {
     const a = config.agent[nombre]
@@ -1283,6 +1362,7 @@ test('partesDe parte por «>>> <id>» y lote corre las partes a la vez, hasta LO
   }
   assert.throws(() => partesDe('>>> 1 · título\nA\n>>> 2\nB\n'), /cabecera inválida: «>>> 1 · título»/)
   assert.deepEqual(partesDe('\n  \n>>> 1\nA'), [{ id: '1', texto: 'A' }])
+  for (const vacia of ['>>> 1\nA\n>>> 2', '>>> 1\nA\n>>> 2\n \n', '>>> 2\n>>> 1\nA']) assert.throws(() => partesDe(vacia), /--lote con la parte 2 vacía/, vacia)
   process.env.QCC_IMPL_TMP = temporal('lote')
   process.env.CLAUDE_CODE_SESSION_ID = 'sesion-l'
   let corriendo = 0

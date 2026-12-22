@@ -17,6 +17,11 @@
       "*.env.*": "deny",
       "*.env.example": "allow"
     },
+    "edit": {
+      "*.env": "deny",
+      "*.env.*": "deny",
+      "*.env.example": "allow"
+    },
     "bash": {
       "*": "allow",
       "* .env*": "deny",
@@ -163,7 +168,12 @@
         },
         "glob": "allow",
         "grep": "allow",
-        "edit": "allow",
+        "edit": {
+          "*": "allow",
+          "*.env": "deny",
+          "*.env.*": "deny",
+          "*.env.example": "allow"
+        },
         "external_directory": "allow",
         "bash": {
           "*": "allow",
@@ -264,7 +274,12 @@
         },
         "glob": "allow",
         "grep": "allow",
-        "edit": "allow",
+        "edit": {
+          "*": "allow",
+          "*.env": "deny",
+          "*.env.*": "deny",
+          "*.env.example": "allow"
+        },
         "external_directory": "allow",
         "bash": {
           "*": "allow",
