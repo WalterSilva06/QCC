@@ -156,7 +156,7 @@ Un **frente** es una parte del pedido que no comparte archivos con otra, así va
 - **Asesor:** busca lo que el revisor rechazaría (partes sin cubrir, reglas violadas, tests faltantes) antes de que se edite nada.
 - **Verificación:** corre los comandos del proyecto (ver [Configurar un proyecto](#configurar-un-proyecto)). Si tras 2 correcciones siguen fallando, la corrida cierra como `DETENIDO`.
 - **Revisión:** un `RECHAZADO` vuelve a la implementación con sus problemas, hasta 3 ciclos; el tercero cierra como `DETENIDO`.
-- **Git:** ningún flujo hace commits ni toca `.env*`. Los cambios quedan sin commit, para revisarlos y usar `/commit`.
+- **Git:** ningún flujo hace commits ni toca `.env*`. Los cambios quedan sin commit, para revisarlos y usar `/commit`. En opencode, una búsqueda con `grep` puede mostrarle al modelo un `.env` que git no ignora: el reporte lo avisa en `COMANDOS PROHIBIDOS`, pero no lo impide.
 - **Comandos irreversibles o externos** (migraciones, deploys, borrados): `/impl-n:n` y `/impl-o:o` preguntan antes; lo que no se corre queda en «Queda para ti».
 - **`-p`:** no pregunta nada, para usarlo con `claude -p "/impl-n:n -p …"`. Anota cada decisión en el cierre. `/impl-d:d` nunca pregunta, con o sin `-p`.
 
@@ -197,7 +197,7 @@ Responde «¿qué está mal o se puede mejorar?» sin editar el proyecto ni corr
 1. **Reparte** el repo en hasta 24 áreas, con sus tests y documentos.
 2. **Inspecciona:** cada inspector lee su área y anota sospechas de bugs, seguridad, riesgos, tests faltantes, rendimiento, velocidad, UX y código sobrante.
 3. **Verifica:** un solo verificador, Opus high, abre cada sospecha en el código, une las repetidas y la marca `CONFIRMADA`, `SIN CONFIRMAR` o `DESCARTADA`. Cada confirmada lleva severidad, prueba, arreglo mínimo, qué pasa si no se arregla y esfuerzo.
-4. **Informa** en `~/.claude/flujos/auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md`, fuera del repo, para que un hallazgo de seguridad no termine en un commit. Lo que no se alcanzó a mirar va en «Áreas no miradas».
+4. **Informa** en `~/.claude/flujos/auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`, fuera del repo, para que un hallazgo de seguridad no termine en un commit. Lo que no se alcanzó a mirar va en «Áreas no miradas».
 
 En `/auditar-o:o` la sesión, en Sonnet high, no lee el código: los inspectores son flash en opencode, en lotes de 12, con un corte de 6 min cada uno. De Claude quedan la sesión y el verificador.
 
@@ -228,9 +228,9 @@ Las opciones van como primeras palabras, en cualquier orden; `--solo` y `--rama`
 - **Grupos:** toma todo lo que no tiene commit, esté o no en stage, y lo separa en hasta 8 grupos lógicos: el código con sus tests y su documentación.
 - **Mensajes:** en español, con el tono de `git log` del repo. Nunca llevan atribuciones a Claude: el autor es tu cuenta de git.
 - **Contexto limpio:** corre en un fork del agente `qcc-generador-commit` (Haiku high), sin el historial de tu sesión.
-- **Guardia `solo-git`:** el agente solo puede correr `git status`, `diff`, `log` y `show`, y `commitear.mjs`, que hace los commits y el push.
-- **Secretos:** `.env*`, `.pem`, `.key`, `id_rsa*` y similares nunca entran en un commit; el cierre los nombra. Las plantillas `.env.example`, `.env.sample` y `.env.template` sí entran, salvo que traigan un valor que parece real.
-- **Frenos:** nunca usa `--amend`, `--no-verify` ni `--force`. Con un merge, rebase, cherry-pick o revert a medias, o archivos en conflicto, no toca git. Corta en el primer fallo y dice qué quedó en stage.
+- **Guardia `solo-git`:** el agente solo puede correr `git status`, `diff`, `log` y `show`, y `commitear.mjs`, que hace los commits y el push. Niega los que nombran un archivo de secretos o un `.npmrc`.
+- **Secretos:** `.env*`, `.pem`, `.key`, `id_rsa*`, `.netrc`, `.tfstate` y similares nunca entran en un commit, ni un `.npmrc` con un token literal; el cierre los nombra. Las plantillas `.env.example`, `.env.sample` y `.env.template` sí entran, salvo que traigan un valor que parece real.
+- **Frenos:** nunca usa `--amend`, `--no-verify` ni `--force`. Con un merge, rebase, cherry-pick o revert a medias, o archivos en conflicto, no toca git. Corta en el primer fallo y dice qué quedó en stage; si no llegó a hacer ningún commit, el stage vuelve a como estaba.
 
 Detalles en [FLUJOS.md](FLUJOS.md#commit).
 
