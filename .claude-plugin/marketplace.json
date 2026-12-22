@@ -1,6 +1,6 @@
 {
   "name": "qcc",
-  "description": "Herramientas personales para Claude Code: panel lateral, /commit, el implementador /impl en tres modos y la auditoría /auditar",
+  "description": "Herramientas personales para Claude Code: panel lateral, /commit, el implementador /impl en dos modos y la auditoría /auditar",
   "owner": { "name": "WalterSilva06" },
   "plugins": [
     { "name": "panel", "source": "./qcc-panel" },
@@ -35,15 +35,6 @@
       "description": "/impl-o:o, /impl-n:n gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode deepseek-v4.1-flash (build 1214), el único modelo de DeepSeek que usa, explora e implementa cada frente sin archivos en común, con un trabajador Opus de escalada; un asesor Opus revisa el enfoque antes del primer frente y cierra un solo revisor Opus high",
       "skills": ["./impl/modos/o"],
       "agents": ["./impl/roles/qcc-asesor.md", "./impl/roles/qcc-trabajador.md", "./impl/roles/qcc-revisor.md"]
-    },
-    {
-      "name": "impl-d",
-      "source": "./qcc-flujos",
-      "version": "0.24.2",
-      "license": "MIT",
-      "author": { "name": "WalterSilva06" },
-      "description": "/impl-d:d (experimental), el flujo /impl entero en opencode, en deepseek-v4.1-flash (build 1214), también sus subagentes, y sin Claude: la sesión, en Haiku, solo lanza el agente impl de opencode y cierra; impl edita él mismo si hay un solo frente y, con 2 o más independientes, lanza hasta 12 trabajadores flash high a la vez, con escalada a flash max",
-      "skills": ["./impl/modos/d"]
     }
   ]
 }

@@ -18,9 +18,9 @@ Un cambio no se da por hecho hasta que varios agentes lo aprueban: el quórum.
 
 ## Plugins
 
-Son herramientas personales, en siete plugins del marketplace `qcc`, repartidos en cuatro carpetas. Cada uno se instala por separado; cuatro comparten la carpeta `qcc-flujos/`.
+Son herramientas personales, en seis plugins del marketplace `qcc`, repartidos en cuatro carpetas. Cada uno se instala por separado; tres comparten la carpeta `qcc-flujos/`.
 
-![Mapa de QCC: el marketplace, sus siete plugins en cuatro carpetas y los archivos que cada uno escribe fuera del repo](docs/img/mapa.svg)
+![Mapa de QCC: el marketplace, sus seis plugins en cuatro carpetas y los archivos que cada uno escribe fuera del repo](docs/img/mapa.svg)
 
 | Plugin | Comando | Carpeta | Qué hace | Documentación |
 |---|---|---|---|---|
@@ -28,7 +28,6 @@ Son herramientas personales, en siete plugins del marketplace `qcc`, repartidos 
 | 🧩 `panel-opencode` | — | `qcc-panel-opencode/` | Extensión opcional de `panel`: suma al panel lo que corre en opencode. | [MODS.md](MODS.md) |
 | ⚡ `impl-n` | `/impl-n:n` | `qcc-flujos/` | Implementa un cambio con Claude. Es el flujo principal y el recomendado. | [FLUJOS.md](FLUJOS.md#impl) |
 | ⚡ `impl-o` | `/impl-o:o` | `qcc-flujos/` | Experimental. Como `/impl-n:n`, pero explora e implementa DeepSeek en opencode. | [FLUJOS.md](FLUJOS.md#impl) |
-| ⚡ `impl-d` | `/impl-d:d` | `qcc-flujos/` | Experimental. El flujo entero corre en opencode, con DeepSeek. | [FLUJOS.md](FLUJOS.md#impl) |
 | 🔍 `auditar-n` | `/auditar-n:n` | `qcc-flujos/` | Busca qué está mal o se puede mejorar, sin editar el proyecto. | [FLUJOS.md](FLUJOS.md#auditar) |
 | 📝 `commit` | `/commit` | `qcc-commit/` | Separa los cambios en grupos, hace un commit en español por grupo y los sube. | [FLUJOS.md](FLUJOS.md#commit) |
 
@@ -45,7 +44,7 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 | Node.js 22.13 o posterior (en la rama 23, 23.5 o posterior), y `panel` 0.42.0 o posterior | `panel-opencode`, la extensión opcional del panel. |
 | git | `/commit`, y el diff contra el estado inicial en `/impl`. |
 | Un plan de suscripción de Claude | Ver el % de los límites. Sin él, el resto funciona igual. |
-| [opencode](https://opencode.ai) con la suscripción OpenCode Go | Solo `/impl-o:o` y `/impl-d:d`. Tiene que listar el modelo `opencode-go/deepseek-v4.1-flash`. |
+| [opencode](https://opencode.ai) con la suscripción OpenCode Go | Solo `/impl-o:o`. Tiene que listar el modelo `opencode-go/deepseek-v4.1-flash`. |
 
 ### Comandos
 
@@ -57,20 +56,19 @@ claude plugin install panel@qcc
 claude plugin install panel-opencode@qcc
 claude plugin install impl-n@qcc
 claude plugin install impl-o@qcc
-claude plugin install impl-d@qcc
 claude plugin install auditar-n@qcc
 claude plugin install commit@qcc
 ```
 
 Para empezar sin opencode alcanza con `panel`, `impl-n`, `auditar-n` y `commit`. `panel-opencode` es opcional: se quita con `claude plugin uninstall panel-opencode@qcc`.
 
-Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o una sesión nueva lo vuelve a leer. Detalles del panel en [MODS.md](MODS.md#instalación) y de los flujos en [FLUJOS.md](FLUJOS.md#instalación).
+Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o una sesión nueva lo vuelve a leer; con `panel` instalado, también un `/clear`. Detalles del panel en [MODS.md](MODS.md#instalación) y de los flujos en [FLUJOS.md](FLUJOS.md#instalación).
 
 ## Panel
 
 <img align="right" width="330" src="docs/img/panel.svg" alt="Pestaña Inicio del panel: límites, contexto y sesión">
 
-`/panel` lo abre al costado de la conversación y `/panel carpeta` abre la carpeta del proyecto. Cuesta 0 tokens: solo mira los eventos que ya pasan por Claude Code (**Precisar** sí hace peticiones a la API de conteo).
+`/panel` lo abre al costado de la conversación y `/panel carpeta` abre la carpeta del proyecto. Mostrarlo cuesta 0 tokens: solo mira los eventos que ya pasan por Claude Code (**Precisar** sí hace peticiones a la API de conteo). Tras un `/clear` o `/new` corre `/reload-plugins`, que deja unas líneas en la conversación.
 
 **En todas las pestañas**
 
@@ -114,7 +112,7 @@ El panel avisa una vez cuando el contexto pasa del 80 % y otra cuando pasa del 9
 
 Implementa un cambio sin plan ni aprobación: explora, un asesor revisa el enfoque antes de editar, implementa, verifica y cierra con un revisor independiente que compara el resultado con el pedido literal.
 
-![Pasos de /impl-n:n, /impl-o:o y /impl-d:d, con el modelo, el esfuerzo y los topes de cada uno](docs/img/flujos.svg)
+![Pasos de /impl-n:n y /impl-o:o, con el modelo, el esfuerzo y los topes de cada uno](docs/img/flujos.svg)
 
 ```
 /impl-n:n agrega un botón para exportar la tabla a CSV
@@ -127,27 +125,26 @@ Implementa un cambio sin plan ni aprobación: explora, un asesor revisa el enfoq
 |---|---|
 | No sabes cuál, el repo es privado o el cambio es delicado | `/impl-n:n` |
 | El pedido se parte en varias partes independientes y quieres gastar menos límites de Claude | `/impl-o:o` |
-| Quieres gastar lo mínimo de Claude y aceptas que todo lo haga DeepSeek | `/impl-d:d` |
 | El cambio es chico o de documentación | Ninguno: conviene pedirlo directo, sin flujo |
 
 > [!WARNING]
-> `/impl-o:o` y `/impl-d:d` mandan el código del repo a OpenCode Go: para repos privados, `/impl-n:n`.
+> `/impl-o:o` manda el código del repo a OpenCode Go: para repos privados, `/impl-n:n`.
 
 ### Quién hace cada paso
 
 «flash» es `deepseek-v4.1-flash` (build 1214), en opencode.
 
-| Paso | `/impl-n:n` | `/impl-o:o` | `/impl-d:d` |
-|---|---|---|---|
-| Sesión | Opus, con el esfuerzo de `/effort` | Sonnet high: reparte y verifica, no edita | Haiku low: lanza y cierra |
-| Exploración | Haiku low, hasta 24 áreas de ~2.000 líneas | flash low, hasta 12 áreas de ~4.000 líneas | flash low, hasta 12 áreas de ~4.000 líneas |
-| Asesor | Opus high | Opus high | flash low |
-| Implementación | La sesión | flash high, hasta 12 frentes a la vez | flash high: el agente `impl` o, con 2 frentes o más, hasta 12 trabajadores a la vez |
-| Escalada | — | Opus medium | flash max |
-| Revisión | Opus high; xhigh si la sesión va en high o xhigh, y max si va en max | Opus high | flash high |
-| Corte por tiempo | — | 7 min por frente, 6 por explorador | 60 min toda la corrida |
+| Paso | `/impl-n:n` | `/impl-o:o` |
+|---|---|---|
+| Sesión | Opus, con el esfuerzo de `/effort` | Sonnet high: reparte y verifica, no edita |
+| Exploración | Haiku low, hasta 24 áreas de ~2.000 líneas | flash low, hasta 12 áreas de ~4.000 líneas |
+| Asesor | Opus high | Opus high |
+| Implementación | La sesión | flash high, hasta 12 frentes a la vez |
+| Escalada | — | Opus medium |
+| Revisión | Opus high; xhigh si la sesión va en high o xhigh, y max si va en max | Opus high |
+| Corte por tiempo | — | 7 min por frente, 6 por explorador |
 
-Un **frente** es una parte del pedido que no comparte archivos con otra, así varias se editan a la vez. Uno que no sale bien tras corregirse, o que se sale de sus archivos, **escala** a un modelo o esfuerzo mayor.
+Un **frente** es una parte del pedido que no comparte archivos con otra, así varias se editan a la vez. Uno que no sale bien tras corregirse, o que se sale de sus archivos, **escala** a un modelo mayor.
 
 ### Qué comparten
 
@@ -156,7 +153,7 @@ Un **frente** es una parte del pedido que no comparte archivos con otra, así va
 - **Revisión:** un `RECHAZADO` vuelve a la implementación con sus problemas, hasta 3 ciclos; el tercero cierra como `DETENIDO`.
 - **Git:** ningún flujo hace commits ni toca `.env*`. Los cambios quedan sin commit, para revisarlos y usar `/commit`. En opencode, una búsqueda con `grep` puede mostrarle al modelo un `.env` que git no ignora: el reporte lo avisa en `COMANDOS PROHIBIDOS`, pero no lo impide.
 - **Comandos irreversibles o externos** (migraciones, deploys, borrados): `/impl-n:n` y `/impl-o:o` preguntan antes; lo que no se corre queda en «Queda para ti».
-- **`-p`:** no pregunta nada, para usarlo con `claude -p "/impl-n:n -p …"`. Anota cada decisión en el cierre. `/impl-d:d` nunca pregunta, con o sin `-p`.
+- **`-p`:** no pregunta nada, para usarlo con `claude -p "/impl-n:n -p …"`. Anota cada decisión en el cierre.
 
 El cierre es siempre un bloque como este:
 
@@ -169,16 +166,6 @@ Riesgos pendientes: ninguno
 Queda para ti: nada
 Límites: 5h +7 % · sem +1 %
 ```
-
-### Desde opencode
-
-`/impl-d:d` también corre sin Claude Code, con su carpeta de configuración. En bash:
-
-```
-OPENCODE_CONFIG_DIR=<repo QCC>/qcc-flujos/impl/opencode opencode --standalone
-```
-
-y dentro de opencode, `/impl <qué cambiar>`. Así no queda fila en los registros. Ver [FLUJOS.md](FLUJOS.md#impl).
 
 ## /auditar
 
@@ -272,7 +259,7 @@ Los registros se comparten entre cuentas, y la base local de opencode es una sol
 
 | Archivo | Quién lo lee |
 |---|---|
-| `planificar.md` y `ejecutor.md` | La sesión y, en `/impl-o:o` y `/impl-d:d`, también quien hace cada frente |
+| `planificar.md` y `ejecutor.md` | La sesión y, en `/impl-o:o`, también quien hace cada frente |
 | `buscar.md` | Los exploradores y los inspectores |
 | `revisor.md` | El asesor, el revisor y el verificador de `/auditar` |
 
@@ -286,7 +273,7 @@ Si alcanza con un solo archivo para todos, va en `.claude/qcc-implementador.md`.
 | `OPENCODE: no (…)` | opencode no corre o no lista flash. | Revisa opencode y tu suscripción, o usa `/impl-n:n`. |
 | Un flujo termina diciendo que fork mode está activo | Los subagentes perderían su modelo. | Pon `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json` y reinicia Claude Code. |
 | `/commit` dice que hay un merge o un rebase a medias | Seguir lo cancelaría. | Termínalo o cancélalo y repite `/commit`. |
-| Editaste un plugin y nada cambia | La sesión tiene la versión anterior cargada. | `/reload-plugins` o una sesión nueva. |
+| Editaste un plugin y nada cambia | La sesión tiene la versión anterior cargada. | `/reload-plugins`, `/clear` (con `panel` instalado) o una sesión nueva. |
 | Moviste la carpeta del repo | El marketplace apunta a la ruta vieja. | `claude plugin marketplace remove qcc` y vuelve a [instalar](#instalar). |
 
 ## Verificar
@@ -310,8 +297,8 @@ Los ocho comandos tienen que terminar sin errores antes de dar algo por hecho (v
 .claude-plugin/    el marketplace qcc
 qcc-panel/         el panel: hooks, dibujo, tipos y tests
 qcc-panel-opencode/ la extensión opcional del panel para opencode: tipos, motor y tests
-qcc-flujos/        los cuatro plugins de flujos
-  impl/            modos n, o y d, sus roles y la config de opencode
+qcc-flujos/        los tres plugins de flujos
+  impl/            modos n y o, y sus roles
   auditar/         modo n y sus roles
   herramientas/    corrida.mjs, trabajar.mjs y sus tests
 qcc-commit/        /commit: skill, agente, guardia y commitear.mjs

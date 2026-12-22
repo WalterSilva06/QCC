@@ -363,16 +363,16 @@ const leerJsonl = (archivo) => {
 }
 
 /**
- * El comando que abre la corrida, escrito: `/impl-n:n` o `/auditar-n:n` (`normal`), `/impl-o:o` (`opencode`) y
- * `/impl-d:d` (`solo-opencode`). La letra del plugin y la del modo coinciden, y auditar solo tiene `n`.
+ * El comando que abre la corrida, escrito: `/impl-n:n` o `/auditar-n:n` (`normal`) y `/impl-o:o` (`opencode`). La letra
+ * del plugin y la del modo coinciden, y auditar solo tiene `n`.
  */
-const RE_COMANDO = /<command-name>\/(impl-([nod]):\2|auditar-n:n)<\/command-name>/
+const RE_COMANDO = /<command-name>\/(impl-([no]):\2|auditar-n:n)<\/command-name>/
 
 /** La skill de `RE_COMANDO` lanzada con la herramienta Skill, con `/` opcional delante. */
-const RE_SKILL = /^\/?(?:impl-([nod]):\1|auditar-n:n)$/
+const RE_SKILL = /^\/?(?:impl-([no]):\1|auditar-n:n)$/
 
 /** El `modo` de la fila según la skill; las `n` son `normal`. */
-const MODOS = { 'impl-o:o': 'opencode', 'impl-d:d': 'solo-opencode' }
+const MODOS = { 'impl-o:o': 'opencode' }
 
 /** El flujo de una skill reconocida: `auditar` para `auditar-*` e `impl` para `impl-*`. */
 const flujoDe = (skill) => (skill.startsWith('auditar-') ? 'auditar' : 'impl')
@@ -447,8 +447,8 @@ function tokensDe(eventos, desde, hasta) {
  * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos y tokens), los `veredictos` del revisor
  * en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
  * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
- * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o`, `solo-opencode`
- * con `/impl-d:d`, `s/d` sin comando), su `flujo` (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
+ * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o`, `s/d` sin comando), su `flujo`
+ * (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
  * AskUserQuestion y los `colgado` de comandos vencidos por timeout.
  */
 export function consumoDe(sesion, desde, hasta) {
@@ -543,11 +543,10 @@ function inicio() {
 }
 
 /**
- * Devuelve `{ datos, archivos }`: lo que gastaron los frentes, los roles y el flujo de `/impl-d:d` de `trabajar.mjs` en esta
- * sesión, `{ agentes, pedidos, tokens, costo }`, o `undefined` sin estado (`/impl-n:n`); y los archivos de estado leídos, que
- * `fin` borra tras anotar la fila. Además `roles` (por rol, agentes, pedidos, tokens y costo): en `/impl-o:o`, por el `rol` de
- * cada estado (`frente` o `explorador`); en `/impl-d:d`, los de sus subagentes, con sus `veredictos`, o
- * `subagentes: 's/d'` si no se pudieron leer. Con `/impl-d:d`, también las `fallas` de su cierre, que `fin` pasa a la fila.
+ * Devuelve `{ datos, archivos }`: lo que gastaron los frentes y los roles de `trabajar.mjs` en esta sesión,
+ * `{ agentes, pedidos, tokens, costo }`, o `undefined` sin estado (`/impl-n:n`); y los archivos de estado leídos, que `fin`
+ * borra tras anotar la fila. Además `roles` (por rol, agentes, pedidos, tokens y costo), por el `rol` de cada estado
+ * (`frente` o `explorador`).
  */
 function opencodeDe() {
   const prefijo = path.basename(prefijoOpencode())
@@ -566,29 +565,23 @@ function opencodeDe() {
   if (!estados.length) return { datos: undefined, archivos }
   const r = { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const roles = {}
-  const veredictos = []
   for (const e of estados) {
-    r.agentes += e.agentes ?? 1
+    r.agentes++
     r.pedidos += e.pedidos ?? 0
     for (const k of Object.keys(r.tokens)) r.tokens[k] += e.tokens?.[k] ?? 0
     r.costo += e.costo ?? 0
-    const porRol = e.roles ?? (e.rol ? { [e.rol]: { agentes: 1, pedidos: e.pedidos, tokens: e.tokens, costo: e.costo } } : {})
-    for (const [rol, x] of Object.entries(porRol)) {
-      const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 })
-      acc.agentes += x.agentes ?? 0
-      acc.pedidos += x.pedidos ?? 0
-      for (const k of Object.keys(acc.tokens)) acc.tokens[k] += x.tokens?.[k] ?? 0
-      acc.costo += x.costo ?? 0
+    if (e.rol) {
+      const acc = (roles[e.rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 })
+      acc.agentes += 1
+      acc.pedidos += e.pedidos ?? 0
+      for (const k of Object.keys(acc.tokens)) acc.tokens[k] += e.tokens?.[k] ?? 0
+      acc.costo += e.costo ?? 0
     }
-    veredictos.push(...(e.veredictos ?? []))
-    if (e.subagentes === 's/d') r.subagentes = 's/d'
-    if (e.fallas) r.fallas = e.fallas
   }
   const redondeo = (costo) => Math.round(costo * 1e6) / 1e6
   r.costo = redondeo(r.costo)
   for (const acc of Object.values(roles)) acc.costo = redondeo(acc.costo)
   if (Object.keys(roles).length) r.roles = roles
-  if (veredictos.length) r.veredictos = veredictos
   return { datos: r, archivos }
 }
 
@@ -642,7 +635,7 @@ function fin(argv) {
     const sesion = path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)
     const { roles, veredictos, escalados, pedido, modo, flujo, espera, colgado } = consumoDe(sesion, ini.t, lectura.t)
     // En /impl-o:o los trabajadores Opus salen solo de la escalada: cuenta los frentes distintos que escalaron.
-    if (opencode) roles.opencode = { ...opencode, fallas: undefined, escalados }
+    if (opencode) roles.opencode = { ...opencode, escalados }
     const fila = {
       v: 1,
       t: lectura.t,
@@ -659,16 +652,15 @@ function fin(argv) {
       esfuerzo: process.env.CLAUDE_EFFORT || 's/d',
       resultado,
       // Con `-p` (`/impl-n:n`, `/impl-o:o` y `/auditar-n:n`), por stdin: como argumento, Git Bash reescribe
-      // como ruta lo que empieza con `/` o trae `=/`. En /impl-d:d, del cierre de `impl`.
-      fallas: fallasEnLinea(argv.includes('--fallas') ? fs.readFileSync(0, 'utf8') : opencode?.fallas),
+      // como ruta lo que empieza con `/` o trae `=/`.
+      fallas: argv.includes('--fallas') ? fallasEnLinea(fs.readFileSync(0, 'utf8')) : undefined,
       limites,
       ...(partes ? { parte: partes } : {}),
       cuenta,
       // Segundos del snapshot en cada lectura, para ver de dónde salen los `s/d` (falta sin snapshot o roto).
       edad: { inicio: ini.lectura?.edad, fin: lectura.edad },
       roles,
-      // En /impl-d:d el revisor corre en opencode: sus veredictos salen del export de la sesión `impl`.
-      veredictos: veredictos.length ? veredictos : opencode?.veredictos ?? [],
+      veredictos,
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
     fs.appendFileSync(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
