@@ -638,6 +638,101 @@ describe('panel', () => {
     await ui.unmount()
   })
 
+  test('/clear recarga los plugins una sola vez, fuera del hook', async ($, on) => {
+    const reloj = mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const recargas: string[] = []
+    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+    on('command.run', { command: 'reload-plugins' }, (_$, e) => {
+      recargas.push(e.command)
+
+      return { text: '' }
+    })
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    expect(recargas).toEqual([])
+    await reloj.advance(1_000)
+    await esperar()
+    expect(recargas).toEqual(['reload-plugins'])
+    await reloj.advance(5_000)
+    await esperar()
+    expect(recargas).toEqual(['reload-plugins'])
+  })
+
+  test('otra razón de cierre no recarga los plugins', async ($, on) => {
+    const reloj = mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const recargas: string[] = []
+    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+    on('command.run', { command: 'reload-plugins' }, (_$, e) => {
+      recargas.push(e.command)
+
+      return { text: '' }
+    })
+    for (const reason of ['other', 'resume', 'logout', 'prompt_input_exit'] as const) {
+      await $.session.end({ reason, sessionId: 's1', resume: { id: 's1' } })
+      await reloj.advance(5_000)
+      await esperar()
+    }
+    expect(recargas).toEqual([])
+  })
+
+  test('una recarga rechazada no frena el /clear ni la relectura', async ($, on) => {
+    const reloj = mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const recargas: string[] = []
+    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+    on('command.run', { command: 'reload-plugins' }, async (_$, e) => {
+      recargas.push(e.command)
+      throw new Error('rechazado')
+    })
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const fin = await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    expect(fin).toEqual({ sessionId: 's1' })
+    const trasCierre = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(trasCierre).not.toContain(' 48%')
+    expect(trasCierre).not.toContain('Memoria')
+    await reloj.advance(1_000)
+    await esperar()
+    expect(recargas).toEqual(['reload-plugins'])
+    const trasReloj = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(trasReloj).toContain(' 48%')
+    expect(trasReloj).toContain(' 96,2k/200k')
+    expect(trasReloj).toContain('5h    ')
+    await ui.unmount()
+  })
+
+  test('una recarga que no termina no retrasa la relectura', async ($, on) => {
+    const reloj = mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const recargas: string[] = []
+    let soltar = () => {}
+    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+    on('command.run', { command: 'reload-plugins' }, (_$, e) => {
+      recargas.push(e.command)
+
+      return new Promise<{ text: string }>(r => {
+        soltar = () => r({ text: '' })
+      })
+    })
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    await reloj.advance(1_000)
+    await esperar()
+    const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(recargas).toEqual(['reload-plugins'])
+    expect(textos).toContain(' 48%')
+    expect(textos).toContain(' 96,2k/200k')
+    expect(textos).toContain('5h    ')
+    soltar()
+    await ui.unmount()
+  })
+
   test('«Precisar» cuenta con la API una vez y lo marca exacto', async ($, on) => {
     const pedidos: string[] = []
     mock.clock(on, { now: AHORA })

@@ -10,13 +10,13 @@ Mod (plugin) de Claude Code que vive en `qcc-panel/`. Es `panel`, un panel later
 
 Los comandos de verificación del mod están en [AGENTS.md](AGENTS.md#verificar).
 
-Los tests del panel simulan el motor (`mock.clock`, `mock.store`, `on('process.run', …)`, `on('session.root', …)`), así que **no prueban** el aspecto real en pantalla ni que un proceso real abra una ventana (sí comprueban el texto, los colores y el ancho que el panel entrega al motor): eso se comprueba a mano con `/reload-plugins`. Para los avisos de contexto y el snapshot de límites simulan también `on('ui.toast')`, `on('env.get')` y `on('fs.write')`; no prueban que el motor muestre el toast ni escriba el archivo real.
+Los tests del panel simulan el motor (`mock.clock`, `mock.store`, `on('process.run', …)`, `on('session.root', …)`), así que **no prueban** el aspecto real en pantalla ni que un proceso real abra una ventana (sí comprueban el texto, los colores y el ancho que el panel entrega al motor): eso se comprueba a mano con `/reload-plugins`. Para los avisos de contexto y el snapshot de límites simulan también `on('ui.toast')`, `on('env.get')` y `on('fs.write')`; no prueban que el motor muestre el toast ni escriba el archivo real. Para la recarga tras `/clear` simulan `on('command.run')`: no prueban que el motor recargue los plugins de verdad.
 
 Para la pestaña «Agentes» y el « xN», los tests disparan `tool.call`, `agent.spawn` (con `$.agent.spawn`), `turn.step` y `turn.complete` con datos armados a mano, pero no prueban una corrida real con subagentes.
 
 ## Instalación
 
-El mod se instala como `panel@qcc` (marketplace `qcc`, en la raíz del repo; su carpeta es `qcc-panel/`). Después de editar archivos, `/reload-plugins` lo vuelve a leer desde la carpeta `qcc-panel`.
+El mod se instala como `panel@qcc` (marketplace `qcc`, en la raíz del repo; su carpeta es `qcc-panel/`). Después de editar archivos, `/reload-plugins` lo vuelve a leer desde la carpeta `qcc-panel`. Un `/clear` (o `/new`, su alias) también lo hace, sin escribir el comando (ver [Comandos](#comandos)).
 
 Para registrarlo de nuevo (por ejemplo, si la carpeta del repo cambió de ruta):
 
@@ -26,7 +26,7 @@ claude plugin marketplace add <ruta del repo>
 claude plugin install panel@qcc
 ```
 
-Si tenías instalados `impl-n@qcc`, `impl-o@qcc`, `impl-d@qcc`, `auditar-n@qcc` o `commit@qcc`, vuelve a instalarlos también.
+Si tenías instalados `impl-n@qcc`, `impl-o@qcc`, `auditar-n@qcc` o `commit@qcc`, vuelve a instalarlos también.
 
 El id de los atoms sale del nombre del plugin: con otro nombre se pierde el estado guardado del panel (la pestaña recordada, por ejemplo).
 
@@ -66,6 +66,7 @@ La vista `inline` (terminal angosta) es una sola línea: `ctx 42% · 5h 30% (en 
 
 - `/panel`: abre el panel. Pide 48 columnas de ancho (`COLUMNAS_APERTURA`: el marco del dock se lleva algunas y las tarjetas otras 4, `MARCO`); el interior de las tarjetas está pensado para 40 (`COLUMNAS`, el tope de la leyenda). Si arrastras el borde del dock, o ya guardaste un ancho, manda el ancho que elijas.
 - `/panel carpeta`: abre la carpeta del proyecto. Funciona sin foco en el panel y sin ratón.
+- **Recarga tras `/clear`:** 1 s después de un `/clear` o `/new`, el panel corre `/reload-plugins` (`recargarPlugins`, con `$.command.run`), que relee los plugins editados en disco. Se agenda fuera del hook `session.end`, solo con la razón `clear`, y no retrasa la relectura de ventana y límites; si el comando se rechaza, no pasa nada y queda `/reload-plugins` a mano. El motor lo corre cuando la sesión está libre, así que un mensaje enviado justo después de `/clear` puede salir antes de la recarga. Su salida queda en la conversación nueva. Si el propio panel cambió en disco, la recarga lo vuelve a iniciar y se abre aunque estuviera cerrado.
 
 ## Datos
 

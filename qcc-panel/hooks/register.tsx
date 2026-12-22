@@ -626,6 +626,15 @@ async function releerTrasLimpiar($: EngineInterface) {
   await releerConsumo($)
 }
 
+/** Tras `/clear`, relee los plugins editados en disco. Una recarga no dispara `session.end`: no hay bucle. */
+async function recargarPlugins($: EngineInterface) {
+  try {
+    await $.command.run({ command: 'reload-plugins' })
+  } catch {
+    // Sin recarga el panel sigue igual; queda `/reload-plugins` a mano.
+  }
+}
+
 /** Abre el panel sin fondo propio: se ve el de la terminal, sea cual sea. */
 function abrir($: EngineInterface) {
   return $.ui.open({ id: PANEL, title: 'Uso', columns: COLUMNAS_APERTURA, rows: 3, backgroundColor: 'transparent' })
@@ -779,6 +788,7 @@ export const register: Register = on => {
       }
       $.clock.after(1_000, () => {
         void releerTrasLimpiar($)
+        void recargarPlugins($)
       })
     }
 
