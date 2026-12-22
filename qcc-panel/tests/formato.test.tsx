@@ -1,15 +1,37 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { barraApilada, columnas, disposicionColumnas, periodoValido, pestanaValida } from '../hooks/formato'
+import { barraApilada, columnas, disposicionColumnas, etiquetasAlineadas, periodoValido, pestanaValida } from '../hooks/formato'
 
 describe('formato puro de consumo', () => {
-  test('pestanaValida: inicio, consumo y agentes; semana guardado da consumo; basura da inicio', () => {
+  test('pestanaValida: inicio, consumo, agentes y flujos; semana guardado da consumo; basura da inicio', () => {
     expect(pestanaValida('inicio')).toBe('inicio')
     expect(pestanaValida('consumo')).toBe('consumo')
     expect(pestanaValida('agentes')).toBe('agentes')
+    expect(pestanaValida('flujos')).toBe('flujos')
     expect(pestanaValida('semana')).toBe('consumo')
     for (const x of ['otra', '', 7, true, null, undefined, {}, ['consumo']]) expect(pestanaValida(x)).toBe('inicio')
     expect(pestanaValida('agentes', { agentes: false })).toBe('inicio')
+  })
+
+  test('etiquetasAlineadas: una familia larga se corta sin tapar versión ni esfuerzo', () => {
+    const etiquetas = etiquetasAlineadas([
+      { modelo: 'Opus 5.5', esfuerzo: 'xhigh' },
+      { modelo: 'DeepSeek 4.1', esfuerzo: 'max' },
+      { modelo: 'muse-spark-1.3-contributor', esfuerzo: 'xhigh' },
+    ], 28)
+    expect(etiquetas).toHaveLength(3)
+    for (const e of etiquetas) expect(e.length).toBeLessThanOrEqual(28)
+    expect(new Set(etiquetas.map(e => e.length)).size).toBe(1)
+    expect(etiquetas[0]?.trimEnd().endsWith('5.5 xhigh')).toBe(true)
+    expect(etiquetas[1]?.trimEnd().endsWith('4.1 max')).toBe(true)
+    expect(etiquetas[2]).toContain('…')
+    expect(etiquetas[2]?.trimEnd().endsWith('xhigh')).toBe(true)
+
+    const angostas = etiquetasAlineadas([
+      { modelo: 'Sonnet 5.5', esfuerzo: 'high' },
+      { modelo: 'Haiku 5.5', esfuerzo: 'max' },
+    ], 14)
+    expect(angostas).toEqual(['Sonnet 5.5 hi…', 'Haiku  5.5 max'])
   })
 
   test('periodoValido: los cinco valores y el resto cae en semana', () => {

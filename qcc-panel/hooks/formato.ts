@@ -77,8 +77,10 @@ export function desgloseTramos(f: Pick<FilaConsumo, 'total' | 'sub'>, ancho: num
 
 /**
  * Las etiquetas de las filas en columnas separadas por un espacio: familia, versión (si alguna la
- * tiene) y esfuerzo, cada una rellenada al más largo. Todas salen del mismo largo; si pasa de `ancho`
- * (mínimo 1), cada una se recorta por el final con «…» y se rellena hasta `ancho`.
+ * tiene) y esfuerzo, cada una rellenada al más largo. Todas salen del mismo largo; si no caben en
+ * `ancho` (mínimo 1), la columna de familia se recorta con «…» para que versión y esfuerzo no se
+ * pierdan si le quedan 6 caracteres o más; con menos, la línea completa se recorta por el final
+ * con «…».
  */
 export function etiquetasAlineadas(filas: readonly Pick<FilaConsumo, 'modelo' | 'esfuerzo'>[], ancho: number): string[] {
   if (filas.length === 0) return []
@@ -91,13 +93,21 @@ export function etiquetasAlineadas(filas: readonly Pick<FilaConsumo, 'modelo' | 
       : { familia: f.modelo.slice(0, corte), version: f.modelo.slice(corte + 1), esfuerzo: f.esfuerzo }
   })
   const mayor = (campo: 'familia' | 'version' | 'esfuerzo') => Math.max(...partes.map(p => p[campo].length))
-  const anchoFamilia = mayor('familia')
+  let anchoFamilia = mayor('familia')
   const anchoVersion = mayor('version')
   const anchoEsfuerzo = mayor('esfuerzo')
   const limite = Math.max(1, ancho)
+  const espacioVersion = anchoVersion > 0 ? anchoVersion + 1 : 0
+  const disponibleFamilia = limite - espacioVersion - 1 - anchoEsfuerzo
+  if (anchoFamilia + espacioVersion + 1 + anchoEsfuerzo > limite && disponibleFamilia >= 6) {
+    anchoFamilia = disponibleFamilia
+  }
 
   return partes.map(p => {
-    const columnas = [p.familia.padEnd(anchoFamilia)]
+    const familia = p.familia.length > anchoFamilia
+      ? `${p.familia.slice(0, anchoFamilia - 1)}…`
+      : p.familia
+    const columnas = [familia.padEnd(anchoFamilia)]
     if (anchoVersion > 0) columnas.push(p.version.padEnd(anchoVersion))
     columnas.push(p.esfuerzo.padEnd(anchoEsfuerzo))
 
@@ -258,13 +268,14 @@ export function repartir(medidas: readonly number[], ancho: number, separacion =
 }
 
 /**
- * La pestaña guardada si es una de las tres; `'semana'` vale `'consumo'` y con cualquier otro
+ * La pestaña guardada si es una de las cuatro; `'semana'` vale `'consumo'` y con cualquier otro
  * valor da `'inicio'`. Con `vista`, `agentes` en `false` oculta «Agentes» y también da `'inicio'`;
  * sin ella, todas valen.
  */
 export function pestanaValida(x: unknown, vista?: { agentes?: boolean }): Pestana {
   if (x === 'agentes') return vista?.agentes === false ? 'inicio' : 'agentes'
   if (x === 'consumo' || x === 'semana') return 'consumo'
+  if (x === 'flujos') return 'flujos'
 
   return 'inicio'
 }

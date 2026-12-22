@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Consumo, FilaConsumo } from '../types'
-import { cabeceraConsumo, composicion, origenes } from '../hooks/graficos'
+import { cabeceraConsumo, composicion, origenes, resumenPeriodo } from '../hooks/graficos'
 import type { FilaComposicion } from '../hooks/graficos'
 
 const DESDE_HOY = new Date(2026, 5, 11, 0, 0).getTime()
@@ -157,6 +157,207 @@ describe('cabeceraConsumo', () => {
     expect(mes[0]).toBe(`MES 1M · sal 0${' '.repeat(32 - 14 - 13)}▼ 5 % vs ant.`)
     expect(mes[1]).toHaveLength(32)
     expect(mes[1]?.endsWith('…')).toBe(true)
+  })
+
+  test('con origenDesde en TODO la segunda línea es anotado: Claude y opencode por día y mes corto', () => {
+    const c = consumo({
+      registroDesde: new Date(2026, 4, 15).getTime(),
+      origenDesde: { claude: new Date(2026, 11, 2).getTime(), opencode: new Date(2026, 10, 23).getTime() },
+    })
+    expect(cabeceraConsumo(c, 'todo', 50)).toEqual([
+      'HISTÓRICO 1M · sal 0',
+      'anotado: Claude 2 dic · opencode 23 nov',
+    ])
+  })
+
+  test('con origenDesde en años distintos cada fecha lleva el año de dos dígitos', () => {
+    const c = consumo({
+      origenDesde: { claude: new Date(2025, 11, 30).getTime(), opencode: new Date(2026, 0, 2).getTime() },
+    })
+    expect(cabeceraConsumo(c, 'anio', 50)[1]).toBe('anotado: Claude 30 dic 25 · opencode 2 ene 26')
+  })
+
+  test('origenDesde con menos de un día de diferencia o fuera de Año y TODO no cambia la segunda línea', () => {
+    const cercano = consumo({
+      registroDesde: new Date(2026, 4, 15).getTime(),
+      origenDesde: { claude: new Date(2026, 11, 2, 0).getTime(), opencode: new Date(2026, 11, 3, 0).getTime() },
+    })
+    expect(cabeceraConsumo(cercano, 'todo', 50)[1]).toBe('anotado desde 15 may 2026 · total incluye caché')
+
+    const semana = consumo({
+      desde: DESDE_SEMANA,
+      origenDesde: { claude: new Date(2026, 11, 2).getTime(), opencode: new Date(2025, 10, 23).getTime() },
+    })
+    expect(cabeceraConsumo(semana, 'semana', 60)[1]).toBe('desde jue 11, 21:00 · total incluye caché')
+  })
+})
+
+describe('resumenPeriodo', () => {
+  test('HOY: pico por hora local, ritmo por hora y sesiones y respuestas', () => {
+    const ahora = new Date(2026, 5, 11, 14, 0).getTime()
+    const c = consumo({
+      desde: new Date(2026, 5, 11, 12, 0).getTime(),
+      total: 4_000_000,
+      unidad: 'hora',
+      tramos: [
+        { inicio: new Date(2026, 5, 11, 13, 0).getTime(), total: 1_500_000 },
+        { inicio: new Date(2026, 5, 11, 14, 0).getTime(), total: 2_500_000 },
+      ],
+      sesiones: 3,
+      respuestas: 1,
+    })
+    expect(resumenPeriodo(c, 'hoy', ahora, 60)).toEqual([
+      'pico 14h 2,5M · 2M/h',
+      '3 sesiones · 1 respuesta',
+    ])
+  })
+
+  test('SEMANA: pico con día corto, promedio diario desde el inicio y otra cuenta aparte', () => {
+    const ahora = new Date(2026, 5, 11, 12, 0).getTime()
+    const c = consumo({
+      desde: new Date(2026, 5, 8, 0, 0).getTime(),
+      total: 7_000_000,
+      unidad: 'dia',
+      tramos: [
+        { inicio: new Date(2026, 5, 8, 0, 0).getTime(), total: 1_000_000 },
+        { inicio: new Date(2026, 5, 9, 0, 0).getTime(), total: 3_000_000 },
+        { inicio: new Date(2026, 5, 10, 0, 0).getTime(), total: 1_500_000 },
+      ],
+      sesiones: 1,
+      respuestas: 5,
+      otraCuenta: 2_000_000,
+    })
+    expect(resumenPeriodo(c, 'semana', ahora, 60)).toEqual([
+      'pico mar 9 3M · 2M/día',
+      '1 sesión · 5 respuestas',
+      'otra cuenta: 2M (aparte)',
+    ])
+  })
+
+  test('MES: pico, días activos y proyección de cierre, sesiones, respuestas y otra cuenta', () => {
+    const ahora = new Date(2026, 5, 20, 0, 0).getTime()
+    const c = consumo({
+      desde: DESDE_MES,
+      total: 3_800_000,
+      unidad: 'dia',
+      tramos: [
+        { inicio: new Date(2026, 5, 14, 0, 0).getTime(), total: 0 },
+        { inicio: new Date(2026, 5, 15, 0, 0).getTime(), total: 1_000_000 },
+        { inicio: new Date(2026, 5, 16, 0, 0).getTime(), total: 500_000 },
+      ],
+      sesiones: 10,
+      respuestas: 40,
+      otraCuenta: 500_000,
+    })
+    expect(resumenPeriodo(c, 'mes', ahora, 60)).toEqual([
+      'pico lun 15 1M · 200k/día',
+      '2 días activos · proyección 6M',
+      '10 sesiones · 40 respuestas',
+      'otra cuenta: 500k (aparte)',
+    ])
+  })
+
+  test('MES con un solo día activo usa el singular', () => {
+    const ahora = new Date(2026, 5, 20, 0, 0).getTime()
+    const c = consumo({
+      desde: DESDE_MES,
+      total: 1_900_000,
+      unidad: 'dia',
+      tramos: [{ inicio: new Date(2026, 5, 15, 0, 0).getTime(), total: 1_900_000 }],
+    })
+    expect(resumenPeriodo(c, 'mes', ahora, 60)).toEqual([
+      'pico lun 15 1,9M · 100k/día',
+      '1 día activo · proyección 3M',
+    ])
+  })
+
+  test('AÑO: récord del mes con su año y promedio por mes entre el primero y el último tramo con uso', () => {
+    const ahora = new Date(2026, 11, 31, 12, 0).getTime()
+    const c = consumo({
+      desde: DESDE_ANIO,
+      total: 1_000_000_000,
+      unidad: 'mes',
+      tramos: [
+        { inicio: new Date(2026, 9, 1).getTime(), total: 600_000_000 },
+        { inicio: new Date(2026, 10, 1).getTime(), total: 0 },
+        { inicio: new Date(2026, 11, 1).getTime(), total: 400_000_000 },
+      ],
+      sesiones: 2,
+    })
+    expect(resumenPeriodo(c, 'anio', ahora, 60)).toEqual([
+      'récord oct 2026 600M · 333M/mes',
+      '2 sesiones',
+    ])
+  })
+
+  test('TODO con unidad mes: récord por mes y año', () => {
+    const c = consumo({
+      desde: new Date(2025, 0, 1).getTime(),
+      total: 1_000_000_000,
+      unidad: 'mes',
+      tramos: [
+        { inicio: new Date(2025, 10, 1).getTime(), total: 600_000_000 },
+        { inicio: new Date(2025, 11, 1).getTime(), total: 400_000_000 },
+      ],
+    })
+    expect(resumenPeriodo(c, 'todo', new Date(2026, 5, 11).getTime(), 60)).toEqual([
+      'récord nov 2025 600M · 500M/mes',
+    ])
+  })
+
+  test('AÑO con unidad año: récord por año y promedio por año', () => {
+    const c = consumo({
+      desde: new Date(2020, 0, 1).getTime(),
+      total: 1_000_000_000,
+      unidad: 'anio',
+      tramos: [
+        { inicio: new Date(2024, 0, 1).getTime(), total: 0 },
+        { inicio: new Date(2025, 0, 1).getTime(), total: 600_000_000 },
+        { inicio: new Date(2026, 0, 1).getTime(), total: 400_000_000 },
+      ],
+    })
+    expect(resumenPeriodo(c, 'anio', new Date(2026, 6, 1).getTime(), 60)).toEqual([
+      'récord 2025 600M · 500M/año',
+    ])
+  })
+
+  test('sin campos opcionales no hay líneas de sesiones, respuestas ni otra cuenta', () => {
+    const ahora = new Date(2026, 5, 11, 12, 0).getTime()
+    const c = consumo({
+      desde: new Date(2026, 5, 8, 0, 0).getTime(),
+      total: 7_000_000,
+      unidad: 'dia',
+      tramos: [{ inicio: new Date(2026, 5, 9, 0, 0).getTime(), total: 3_000_000 }],
+    })
+    expect(resumenPeriodo(c, 'semana', ahora, 60)).toEqual(['pico mar 9 3M · 2M/día'])
+  })
+
+  test('total 0 devuelve [] salvo la línea de otra cuenta', () => {
+    const ahora = new Date(2026, 5, 11, 12, 0).getTime()
+    const tramos = [{ inicio: new Date(2026, 5, 9, 0, 0).getTime(), total: 3_000_000 }]
+
+    expect(resumenPeriodo(consumo({ total: 0, tramos, sesiones: 5, respuestas: 5 }), 'semana', ahora, 60)).toEqual([])
+    expect(resumenPeriodo(consumo({ total: 0, otraCuenta: 2_000_000 }), 'semana', ahora, 60)).toEqual([
+      'otra cuenta: 2M (aparte)',
+    ])
+  })
+
+  test('cada línea se recorta a interior con …', () => {
+    const ahora = new Date(2026, 5, 11, 14, 0).getTime()
+    const c = consumo({
+      desde: new Date(2026, 5, 11, 12, 0).getTime(),
+      total: 4_000_000,
+      unidad: 'hora',
+      tramos: [{ inicio: new Date(2026, 5, 11, 14, 0).getTime(), total: 2_500_000 }],
+      sesiones: 3,
+      otraCuenta: 2_000_000,
+    })
+    const lineas = resumenPeriodo(c, 'hoy', ahora, 8)
+    expect(lineas).toHaveLength(3)
+    for (const linea of lineas) {
+      expect(linea).toHaveLength(8)
+      expect(linea.endsWith('…')).toBe(true)
+    }
   })
 })
 

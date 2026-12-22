@@ -99,6 +99,14 @@ export type Consumo = {
   periodo?: Periodo
   /** Total del periodo anterior comparable; `null` si ese periodo no está completo en el registro. */
   anterior?: number | null
+  /** Sesiones con respuestas en el periodo; falta si no se cuenta. */
+  sesiones?: number
+  /** Respuestas del modelo en el periodo; falta si no se cuenta. */
+  respuestas?: number
+  /** Tokens de otra cuenta de Claude en el periodo, aparte del total; falta si no hay. */
+  otraCuenta?: number
+  /** Fecha (ms) del dato más viejo de cada origen; falta si no hay opencode. */
+  origenDesde?: { claude: number; opencode: number }
 }
 
 /** La actividad de una fila de «Esta sesión»: peticiones al modelo en curso y si espera una herramienta. */
@@ -114,8 +122,26 @@ export type ActividadFila = {
 /** La actividad por id de fila (`Opus 5.5|high|principal`, igual al de las filas de `Consumo`). */
 export type Actividad = Record<string, ActividadFila>
 
-/** Las pestañas del panel: «Inicio», «Consumo» y «Agentes». «Agentes» solo aparece si hay algún agente anotado. */
-export type Pestana = 'inicio' | 'consumo' | 'agentes'
+/** Las pestañas del panel: «Inicio», «Consumo», «Agentes» y «Flujos». «Agentes» solo aparece si hay algún agente anotado. */
+export type Pestana = 'inicio' | 'consumo' | 'agentes' | 'flujos'
+
+/** Una corrida de un flujo de /impl o /auditar anotada en la pestaña «Flujos». */
+export type CorridaFlujo = {
+  /** Nombre del flujo (`impl-n`, `impl-o`, `impl-d`, `impl`, `auditar`, `commit`). */
+  flujo: string
+  /** Hora (ms) de la corrida. */
+  t: number
+  /** Tokens gastados en la corrida. */
+  tokens: number
+  /** Duración en minutos. */
+  minutos: number
+  /** Si terminó aprobada; `null` si no aplica o no consta. */
+  aprobado: boolean | null
+  /** Commits hechos en la corrida. */
+  commits: number
+  /** Si la corrida terminó en error. */
+  error: boolean
+}
 
 /** Un subagente visto en la sesión, tal como lo muestra la pestaña «Agentes». */
 export type AgenteVisto = {
@@ -198,13 +224,15 @@ export type AgenteOpencode = {
 
 /** Lo que la extensión lee de la base de opencode. */
 export type DatosOpencode = {
-  /** Todo lo que corrió en opencode en los últimos 8 días, por hora. */
+  /** Todo lo que corrió en opencode en los últimos 15 días, por hora. */
   registro: RegistroOpencode
   /**
    * Todo el historial de opencode por día local (clave: inicio del día en ms, como texto) y
    * «modelo|variante» → cuentas; falta si la extensión instalada es vieja.
    */
   porDia?: RegistroOpencode
+  /** Las horas que cubre `registro`; falta si no viene. */
+  horas?: number
   /** Solo lo vinculado a la sesión de Claude abierta (y sus hijas). */
   sesion: RegistroOpencode
   /** Las sesiones de opencode de esa sesión de Claude, la más vieja primero. */
@@ -246,6 +274,8 @@ declare module 'claude-code' {
       agentes?: AgenteVisto[]
       /** Los últimos archivos editados en la sesión (el más viejo primero, con tope de 10); se vacía con `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
       archivos?: ArchivoTocado[]
+      /** Las corridas de flujos de `/impl` y `/auditar`; `null` si aún no se leyeron y `'error'` si la última lectura falló. Si falta (estado de una versión anterior), `null`. */
+      flujos?: CorridaFlujo[] | 'error' | null
     }
   }
 }

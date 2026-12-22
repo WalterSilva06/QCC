@@ -62,10 +62,29 @@ function textoDesde(c: Consumo, periodo: Periodo): string {
   return `anotado desde ${fecha} · total incluye caché`
 }
 
+const DIA_MS = 86_400_000
+
+function fechaDiaMes(ms: number, conAnio: boolean): string {
+  const f = new Date(ms)
+  const base = `${f.getDate()} ${MESES_CORTOS[f.getMonth()] ?? ''}`
+
+  return conAnio ? `${base} ${String(f.getFullYear()).slice(-2)}` : base
+}
+
+function textoOrigenes(c: Consumo, periodo: Periodo): string {
+  const origen = c.origenDesde
+  if (periodo !== 'anio' && periodo !== 'todo') return ''
+  if (origen === undefined || Math.abs(origen.claude - origen.opencode) <= DIA_MS) return ''
+  const conAnio = new Date(origen.claude).getFullYear() !== new Date(origen.opencode).getFullYear()
+
+  return `anotado: Claude ${fechaDiaMes(origen.claude, conAnio)} · opencode ${fechaDiaMes(origen.opencode, conAnio)}`
+}
+
 /**
  * Las dos líneas de la cabecera del periodo: título, total con salida y comparación abreviada con el
- * periodo anterior (`vs ayer` o `vs ant.`) pegada a la derecha si cabe; debajo, desde cuándo se suma.
- * Cada línea mide a lo más `interior`.
+ * periodo anterior (`vs ayer` o `vs ant.`) pegada a la derecha si cabe; debajo, desde cuándo se suma
+ * o, en Año e Histórico con las dos fechas de inicio separadas más de un día, `anotado: Claude … ·
+ * opencode …` con día y mes corto (y año de dos dígitos si difieren). Cada línea mide a lo más `interior`.
  */
 export function cabeceraConsumo(c: Consumo, periodo: Periodo, interior: number): string[] {
   const limite = Math.max(0, interior)
@@ -75,9 +94,66 @@ export function cabeceraConsumo(c: Consumo, periodo: Periodo, interior: number):
   if (derecha !== '' && izquierda.length + 1 + derecha.length <= limite) {
     primera = `${izquierda}${' '.repeat(limite - izquierda.length - derecha.length)}${derecha}`
   }
-  const segunda = recortar(textoDesde(c, periodo), limite)
+  const segundo = textoOrigenes(c, periodo) || textoDesde(c, periodo)
+  const segunda = recortar(segundo, limite)
 
   return [primera, segunda]
+}
+
+/**
+ * Las líneas de resumen del periodo, cada una recortada a `interior` y solo si aplica: pico (o récord)
+ * de un tramo con su ritmo o promedio; en Mes, días activos y proyección de cierre; sesiones y
+ * respuestas; y el consumo de otra cuenta aparte. Sin consumo (`total` 0), solo la línea de otra cuenta.
+ */
+export function resumenPeriodo(c: Consumo, periodo: Periodo, ahora: number, interior: number): string[] {
+  const limite = Math.max(0, interior)
+  const otra = (c.otraCuenta ?? 0) > 0
+  const lineaOtra = `otra cuenta: ${tokens(c.otraCuenta ?? 0)} (aparte)`
+  if (c.total <= 0) return otra ? [recortar(lineaOtra, limite)] : []
+
+  const inicio = Math.max(c.desde, c.registroDesde ?? c.desde)
+  const dias = Math.max(1, (ahora - inicio) / DIA_MS)
+  const lineas: string[] = []
+
+  const conUso = c.tramos.filter(t => t.total > 0)
+  if (conUso.length > 0) {
+    const pico = conUso.reduce((mayor, t) => (t.total > mayor.total ? t : mayor))
+    const f = new Date(pico.inicio)
+    if (periodo === 'hoy') {
+      const ritmo = c.total / Math.max(1, (ahora - c.desde) / 3_600_000)
+      lineas.push(`pico ${f.getHours()}h ${tokens(pico.total)} · ${tokens(ritmo)}/h`)
+    } else if (periodo === 'semana' || periodo === 'mes') {
+      lineas.push(`pico ${etiquetaDia(pico.inicio)} ${tokens(pico.total)} · ${tokens(c.total / dias)}/día`)
+    } else {
+      const primero = c.tramos.findIndex(t => t.total > 0)
+      const ultimo = c.tramos.map(t => t.total > 0).lastIndexOf(true)
+      const promedio = c.total / Math.max(1, ultimo - primero + 1)
+      if (c.unidad === 'anio') {
+        lineas.push(`récord ${f.getFullYear()} ${tokens(pico.total)} · ${tokens(promedio)}/año`)
+      } else {
+        lineas.push(`récord ${MESES_CORTOS[f.getMonth()] ?? ''} ${f.getFullYear()} ${tokens(pico.total)} · ${tokens(promedio)}/mes`)
+      }
+    }
+  }
+
+  if (periodo === 'mes') {
+    const activos = c.tramos.filter(t => t.total > 0).length
+    const f = new Date(ahora)
+    const finMes = new Date(f.getFullYear(), f.getMonth() + 1, 1).getTime()
+    const proyeccion = c.total + (c.total / dias) * Math.max(0, (finMes - ahora) / DIA_MS)
+    lineas.push(`${activos} ${activos === 1 ? 'día activo' : 'días activos'} · proyección ${tokens(proyeccion)}`)
+  }
+
+  const partes: string[] = []
+  const sesiones = c.sesiones ?? 0
+  const respuestas = c.respuestas ?? 0
+  if (sesiones > 0) partes.push(`${sesiones} ${sesiones === 1 ? 'sesión' : 'sesiones'}`)
+  if (respuestas > 0) partes.push(`${respuestas} ${respuestas === 1 ? 'respuesta' : 'respuestas'}`)
+  if (partes.length > 0) lineas.push(partes.join(' · '))
+
+  if (otra) lineas.push(lineaOtra)
+
+  return lineas.map(l => recortar(l, limite))
 }
 
 /** Una fila de la composición: etiqueta, barra apilada por partes y leyenda. */
