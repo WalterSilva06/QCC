@@ -108,9 +108,9 @@ function respuesta(db, sessionId, t, modelo, variante, tokens) {
   mensaje(db, sessionId, t, 'assistant', data)
 }
 
-function correr({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO }) {
+function correr({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO, env = {} }) {
   const [, ...args] = comando(ruta, archivo, claude, horas)
-  const r = spawnSync(process.execPath, args, { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, ...env } })
 
   return { estado: r.status, stdout: r.stdout, datos: r.status === 0 ? JSON.parse(r.stdout) : null }
 }
@@ -250,6 +250,29 @@ test('porDia: lo de más de 8 días entra en porDia y no en registro', () => {
   assert.equal(r.estado, 0)
   assert.deepEqual(r.datos.registro, [])
   assert.deepEqual(r.datos.porDia, [[viejo, MODELO, 'low', 5, 13, 8, 9]])
+})
+
+test('porDia: cada mensaje cae en su día local con el desfase de su fecha, con horario de verano y con zonas de media hora', () => {
+  const casos = [
+    // Santiago: UTC-4 en julio y UTC-3 en enero.
+    { TZ: 'America/Santiago', mensaje: '2026-07-14T22:30:00Z', dia: '2026-07-14T04:00:00Z' },
+    { TZ: 'America/Santiago', mensaje: '2026-07-14T03:30:00Z', dia: '2026-07-13T04:00:00Z' },
+    { TZ: 'America/Santiago', mensaje: '2026-01-11T02:30:00Z', dia: '2026-01-10T03:00:00Z' },
+    { TZ: 'America/Santiago', mensaje: '2026-01-11T03:30:00Z', dia: '2026-01-11T03:00:00Z' },
+    // Kolkata: UTC+5:30, la medianoche local parte una hora UTC en dos días.
+    { TZ: 'Asia/Kolkata', mensaje: '2026-07-14T18:15:00Z', dia: '2026-07-13T18:30:00Z' },
+    { TZ: 'Asia/Kolkata', mensaje: '2026-07-14T18:45:00Z', dia: '2026-07-14T18:30:00Z' },
+  ]
+  for (const TZ of new Set(casos.map(c => c.TZ))) {
+    const dir = carpeta(`por-dia-${TZ.replace('/', '-')}`)
+    const { db, ruta } = crearBase(dir)
+    const propios = casos.filter(c => c.TZ === TZ)
+    for (const c of propios) respuesta(db, 's1', Date.parse(c.mensaje), MODELO, 'low', [1, 1, 1, 1, 1])
+    db.close()
+    const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1', env: { TZ } })
+    assert.equal(r.estado, 0)
+    assert.deepEqual(ordenar(r.datos.porDia), ordenar(propios.map(c => [Date.parse(c.dia), MODELO, 'low', 1, 2, 1, 1])))
+  }
 })
 
 test('modelo sin variant y con default quedan como filas aparte', () => {

@@ -64,7 +64,8 @@ const fs = require('node:fs')
 const [base, vinculos, claude, horas] = process.argv.slice(1)
 const ahora = Date.now()
 const db = new DatabaseSync(base, { readOnly: true })
-const DESFASE = -new Date().getTimezoneOffset() * 60000
+// El desfase horario cambia durante el año: el inicio del día local se calcula por mensaje.
+db.function('dia', { deterministic: true }, ms => new Date(ms).setHours(0, 0, 0, 0))
 const FILAS = [
   "COALESCE(json_extract(data, '$.model.id'), '') AS modelo,",
   "json_extract(data, '$.model.variant') AS variante,",
@@ -76,7 +77,7 @@ const FILAS = [
   "WHERE type = 'assistant' AND json_extract(data, '$.tokens') IS NOT NULL",
 ].join(' ')
 const POR_HORA = 'SELECT (time_created / 3600000) * 3600000 AS hora, '
-const POR_DIA = 'SELECT ((time_created + ' + DESFASE + ') / 86400000) * 86400000 - ' + DESFASE + ' AS hora, '
+const POR_DIA = 'SELECT dia(time_created) AS hora, '
 const AGRUPAR = ' GROUP BY hora, modelo, variante'
 const ARBOL = [
   "WITH RECURSIVE arbol(id) AS (",
@@ -97,7 +98,6 @@ const AGENTES = [
 ].join(' ')
 const fila = r => [r.hora, r.modelo, r.variante, r.entrada, r.salida, r.leida, r.escrita]
 const registro = db.prepare(POR_HORA + FILAS + ' AND time_created >= ?' + AGRUPAR).all(ahora - Number(horas) * 3600000).map(fila)
-// shortcut: desfase fijo de hoy, el día del cambio de hora corre una hora de un día al vecino; agrupar por fecha local en JS si importa
 const porDia = db.prepare(POR_DIA + FILAS + AGRUPAR).all().map(fila)
 const ids = new Set()
 try {
