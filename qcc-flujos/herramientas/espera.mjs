@@ -47,7 +47,11 @@ export function esperaDe(eventos, desde, hasta) {
   return { espera: min(cubierto(preguntas, d, h)), preguntas: preguntas.length, sinRespuesta }
 }
 
-/** Minutos que la sesión esperó a comandos que vencieron su timeout (`did not complete within its Ns timeout`). */
+/**
+ * Minutos que la sesión esperó a comandos que vencieron su timeout: las líneas de un resultado que empiezan con
+ * `Command did not complete within its <n>s timeout`, como las escribe Claude Code. El mismo texto citado dentro de otra
+ * línea (un informe, un archivo leído) no cuenta.
+ */
 export function colgadosDe(eventos, desde, hasta) {
   let s = 0
   for (const e of eventos) {
@@ -55,8 +59,8 @@ export function colgadosDe(eventos, desde, hasta) {
     const c = e.message?.content
     if (!Array.isArray(c)) continue
     for (const b of c) {
-      const txt = b.type === 'tool_result' ? (typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '')) : ''
-      const m = txt.match(/did not complete within its (\d+)s timeout/)
+      const txt = b.type !== 'tool_result' ? '' : typeof b.content === 'string' ? b.content : (b.content ?? []).map((x) => x.text ?? '').join('\n')
+      const m = txt.match(/^Command did not complete within its (\d+)s timeout/m)
       if (m) s += Number(m[1])
     }
   }

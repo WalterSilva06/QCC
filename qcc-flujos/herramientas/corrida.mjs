@@ -17,8 +17,8 @@
 //                                                                   comandos colgados) y, tras anotar la fila, borra la
 //                                                                   lectura inicial y el estado de opencode
 //   node <plugin>/herramientas/corrida.mjs --informe                imprime `INFORME: <ruta>` con el informe de /auditar, en
-//                                                                   `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md` junto a los
-//                                                                   registros, fuera del repo, y no crea nada
+//                                                                   `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`
+//                                                                   junto a los registros, fuera del repo, y no crea nada
 //
 // Límites: una lectura sin snapshot o rota es «sin dato» (`s/d`, nunca ceros); una de más de 10 minutos sale `s/d` al
 // empezar, pero guarda su % y el gasto sale aproximado (`≈+`). Un reinicio de la ventana dentro de la corrida da la cota
@@ -298,6 +298,7 @@ export function mapaDe(cwd, base) {
 /**
  * Las líneas de VERIFICAR, de `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`); sin ellos, los
  * pasos deducidos de `package.json` con `deducir` si los hay, y si no, el mensaje que remite a CLAUDE.md o AGENTS.md.
+ * Un archivo que no es JSON o con un paso sin `cmd` o con `rutas` que no es una lista sale como `roto (<motivo>)`.
  */
 export function verificacionDe(raiz) {
   for (const nombre of ['qcc-implementador.json', 'implementador.json']) {
@@ -310,6 +311,7 @@ export function verificacionDe(raiz) {
       return [`VERIFICAR: .claude/${nombre} roto (${e.message}): los del CLAUDE.md o AGENTS.md`]
     }
     if (!Array.isArray(pasos) || !pasos.length) return [`VERIFICAR: .claude/${nombre} sin pasos en «verificar»`]
+    if (!pasos.every((p) => typeof p?.cmd === 'string' && p.cmd.trim() && (p.rutas == null || Array.isArray(p.rutas)))) return [`VERIFICAR: .claude/${nombre} roto (cada paso lleva «cmd», y «rutas» es una lista): los del CLAUDE.md o AGENTS.md`]
     return [`VERIFICAR (.claude/${nombre}):`, ...pasos.map((p) => `- ${p.nombre ?? 'paso'}: \`${p.cmd}\`${p.rutas?.length ? ` · solo si toca ${p.rutas.join(', ')}` : ''}${p.paralelo ? ' · paralelo' : ''}`)]
   }
   try {
@@ -533,7 +535,7 @@ function inicio() {
   console.log([
     lineaLimites(lectura),
     `BASE: ${base ?? 's/d (no es un repo git)'}`,
-    ...mapaDe(cwd, base),
+    ...mapaDe(raiz, base),
     ...verificacionDe(raiz),
     reglasDe(raiz),
     `MEMORIA: ${memoria ?? 'ninguna'}`,
@@ -690,14 +692,15 @@ function nombreProyecto() {
 }
 
 /**
- * La ruta del informe de /auditar, `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>.md` junto a los registros y fuera del repo,
- * con la fecha y la hora locales. No crea nada.
+ * La ruta del informe de /auditar, `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md` junto a los registros y fuera del
+ * repo, con la fecha y la hora locales y los 8 primeros caracteres del id de la sesión, para que dos auditorías del mismo
+ * minuto no se pisen. No crea nada.
  */
 function informe() {
   const ahora = new Date()
   const dos = (n) => String(n).padStart(2, '0')
   const fecha = `${ahora.getFullYear()}-${dos(ahora.getMonth() + 1)}-${dos(ahora.getDate())}_${dos(ahora.getHours())}${dos(ahora.getMinutes())}`
-  console.log(`INFORME: ${path.resolve(path.dirname(rutaRegistros()), 'auditorias', nombreProyecto(), `${fecha}.md`)}`)
+  console.log(`INFORME: ${path.resolve(path.dirname(rutaRegistros()), 'auditorias', nombreProyecto(), `${fecha}_${sesionId().slice(0, 8)}.md`)}`)
 }
 
 function main(argv) {

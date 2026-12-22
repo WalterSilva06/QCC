@@ -50,3 +50,16 @@ test('colgadosDe suma los timeouts vencidos dentro de la corrida y devuelve 0 si
   assert.equal(colgadosDe([r(T(5), 600), r(T(10), 300), r('2026-12-16T03:00:00Z', 60)], T(0), T(30)), 15)
   assert.equal(colgadosDe([respuesta('a', T(5))], T(0), T(30)), 0)
 })
+
+test('colgadosDe cuenta el aviso al principio de una línea y no el texto citado', () => {
+  const aviso = 'Command did not complete within its 60s timeout and was moved to the background'
+  const con = (content) => colgadosDe([respuesta('a', T(5), { content })], T(0), T(30))
+  assert.equal(con(`salida parcial\n${aviso}`), 1)
+  assert.equal(con([{ type: 'text', text: 'salida parcial' }, { type: 'text', text: aviso }]), 1)
+  for (const citado of [`- el informe dice: ${aviso}`, `12\t${aviso}`, `a.mjs:3:  '${aviso}'`, 'did not complete within its 60s timeout']) {
+    assert.equal(con(citado), 0, citado)
+    assert.equal(con([{ type: 'text', text: citado }]), 0, citado)
+  }
+  assert.equal(con([{ type: 'image', source: {} }]), 0)
+  assert.equal(con(undefined), 0)
+})

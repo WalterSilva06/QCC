@@ -2,7 +2,10 @@
 export const PASOS = ['typecheck', 'lint', 'test', 'build']
 
 /** Textos que vuelven peligroso un script: servidores, watch, deploys, escrituras fuera del repo o de la base, o el test vacío de npm. */
-const PELIGROSO = /(--watch\b|\s-w\b|\bwatch\b|\bserve\b|\bdeploy\b|\bvercel\b|\bnetlify\b|\bwrangler\b|gh-pages|firebase|\bpublish\b|\brelease\b|--fix\b|\bmigrate\b|db push|--env-file|\.env\b|\b(?:next\s+(?:dev|start)|vite\s+(?:dev|preview)|astro\s+(?:dev|preview)|nuxt\s+dev)\b|no test specified)/
+const PELIGROSO = /(--watch\b|--watchAll\b(?!=false)|\s-w\b|\bwatch\b|\bserve\b|\bdeploy\b|\bvercel\b|\bnetlify\b|\bwrangler\b|gh-pages|firebase|\bpublish\b|\brelease\b|--fix\b|\bmigrate\b|db push|--env-file|\.env\b|\b(?:next\s+(?:dev|start)|vite\s+(?:dev|preview)|astro\s+(?:dev|preview)|nuxt\s+dev)\b|no test specified)/
+
+/** Un archivo de test por su nombre, también con comodines: `test/serve.test.mjs` no levanta un servidor. */
+const ARCHIVO_TEST = /[\w./*-]+\.(?:test|spec)\.[cm]?[jt]sx?\b/g
 
 /** Scripts que nunca se llaman: servidores de desarrollo y previsualización. */
 const PROHIBIDO_LLAMAR = /\b(?:pnpm|npm|yarn)(?:\s+run)?\s+(dev|start|preview)\b/
@@ -21,7 +24,7 @@ function peligro(nombre, scripts, vistos = new Set()) {
   if (vistos.has(nombre)) return null
   vistos.add(nombre)
   const cmd = scripts[nombre]
-  const m = cmd.match(PELIGROSO)
+  const m = cmd.replace(ARCHIVO_TEST, '').match(PELIGROSO)
   if (m) return `${nombre}: «${m[1].trim()}»`
   const llamado = cmd.match(PROHIBIDO_LLAMAR)
   if (llamado) return `${nombre}: «${llamado[1]}»`

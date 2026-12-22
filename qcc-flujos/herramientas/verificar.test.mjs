@@ -56,10 +56,26 @@ test('deducir omite servidores, deploys, publicaciones, migraciones y servidores
     [{ test: 'astro dev' }, 'test: «astro dev»'],
     [{ test: 'astro preview' }, 'test: «astro preview»'],
     [{ test: 'nuxt dev' }, 'test: «nuxt dev»'],
+    [{ build: 'semantic-release' }, 'build: «release»'],
+    [{ test: 'firebase emulators:start' }, 'test: «firebase»'],
+    [{ build: 'wrangler pages functions build' }, 'build: «wrangler»'],
+    [{ build: 'netlify build' }, 'build: «netlify»'],
+    [{ typecheck: 'tsc -w' }, 'typecheck: «-w»'],
+    [{ test: 'jest --watchAll' }, 'test: «--watchAll»'],
+    [{ test: 'jest --watchAll=true' }, 'test: «--watchAll»'],
   ]
   for (const [scripts, motivo] of casos) {
     const r = deducir({ scripts }, LOCK)
     assert.deepEqual([r.pasos, r.omitidos], [[], [motivo]])
+  }
+})
+
+test('deducir no toma por peligroso el nombre de un archivo de test, y sí el comando que lo corre', () => {
+  for (const test of ['node --test test/serve.test.mjs', 'node --test "test/deploy/*.test.mjs"', 'vitest run src/watch.spec.tsx', 'node --test release.test.js migrate.spec.ts']) {
+    assert.deepEqual([cmds(deducir({ scripts: { test } }, LOCK)), deducir({ scripts: { test } }, LOCK).omitidos], [['pnpm test'], []], test)
+  }
+  for (const [test, motivo] of [['serve test/a.test.mjs', 'serve'], ['tsx watch a.test.ts', 'watch'], ['serve *.spec.ts', 'serve'], ['node --test --watch serve.test.mjs', '--watch'], ['node --env-file=.env.test.js a.mjs', '--env-file']]) {
+    assert.deepEqual(deducir({ scripts: { test } }, LOCK).omitidos, [`test: «${motivo}»`], test)
   }
 })
 

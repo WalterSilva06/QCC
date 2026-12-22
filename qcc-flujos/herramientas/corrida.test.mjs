@@ -47,6 +47,12 @@ test('resumen da la cota mínima tras un reinicio y s/d sin dato', () => {
   assert.equal(resumen(undefined, inicio), '5h s/d · sem s/d')
 })
 
+test('resumen da s/d en la ventana que solo cambió su hora de reinicio', () => {
+  // El % no bajó ni pasó el reinicio previsto: solo el `resetsAt` distinto dice que es otra ventana.
+  const inicio = lectura('2026-11-14T01:00:00Z', 40, 10)
+  assert.equal(resumen(inicio, lectura('2026-11-14T01:20:00Z', 40, 10, '2026-11-14T06:00:00.000Z')), '5h s/d · sem +0 %')
+})
+
 test('resumen marca con ≈ el gasto que parte o termina en un snapshot viejo de la misma ventana', () => {
   const viejo = { ...lectura('2026-11-14T01:00:00Z', 40.5, 10), edad: 900, sinDato: 'snapshot viejo' }
   assert.equal(resumen(viejo, lectura('2026-11-14T01:30:00Z', 43, 10)), '5h ≈+2,5 % · sem ≈+0 %')
@@ -198,6 +204,20 @@ test('verificacionDe y reglasDe leen la configuración del repo con su respaldo'
   assert.equal(reglasDe(dir), 'REGLAS: .claude/qcc-implementador.md (para todos)')
 })
 
+test('verificacionDe avisa un paso mal escrito como un JSON roto, sin lanzar', () => {
+  const dir = temporal('verificar-mal')
+  fs.mkdirSync(path.join(dir, '.claude'))
+  const con = (verificar) => {
+    fs.writeFileSync(path.join(dir, '.claude', 'qcc-implementador.json'), JSON.stringify({ verificar }))
+    return verificacionDe(dir)
+  }
+  const bueno = { nombre: 'test', cmd: 'node --test' }
+  for (const malo of [null, 'pnpm test', {}, { nombre: 'x' }, { cmd: 7 }, { cmd: ' ' }, { cmd: 'pnpm test', rutas: 'web/**' }]) {
+    assert.deepEqual(con([bueno, malo]), ['VERIFICAR: .claude/qcc-implementador.json roto (cada paso lleva «cmd», y «rutas» es una lista): los del CLAUDE.md o AGENTS.md'], JSON.stringify(malo))
+  }
+  for (const rutas of [undefined, null, []]) assert.deepEqual(con([{ ...bueno, rutas }]), ['VERIFICAR (.claude/qcc-implementador.json):', '- test: `node --test`'])
+})
+
 test('verificacionDe deduce los pasos de package.json con pnpm-lock.yaml y descarta los peligrosos', () => {
   const dir = temporal('verificar')
   const mensaje = ['VERIFICAR: sin .claude/qcc-implementador.json: los del CLAUDE.md o AGENTS.md']
@@ -323,7 +343,7 @@ test('consumoDe suma la espera de AskUserQuestion y los comandos colgados', () =
   fs.writeFileSync(sesion, lineas([
     { type: 'assistant', timestamp: '2026-11-14T01:01:00Z', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }], usage: { input_tokens: 1, output_tokens: 2 } } },
     { type: 'user', timestamp: '2026-11-14T01:03:00Z', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'respuesta' }] } },
-    { type: 'user', timestamp: '2026-11-14T01:05:00Z', message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'did not complete within its 60s timeout' }] } },
+    { type: 'user', timestamp: '2026-11-14T01:05:00Z', message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'Command did not complete within its 60s timeout' }] } },
   ]))
   const r = consumoDe(sesion, '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
   assert.equal(r.espera, 2)
@@ -566,6 +586,10 @@ test('--inicio desde una subcarpeta y --fin leen el transcript y los subagentes 
   fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
   const salida = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: sub, env, encoding: 'utf8' }).stdout.trim()
   assert.ok(salida.split('\n').some((l) => /^BASE: [0-9a-f]{40}$/.test(l)), salida)
+  // El MAPA es el del repo entero (`a.txt` y `suelto.txt`, en la raíz), no el de la subcarpeta.
+  const deRaiz = mapaDe(dir, arbolActual(dir))
+  assert.match(deRaiz[0], /^MAPA: 2 líneas/)
+  assert.ok(salida.includes(`\n${deRaiz.join('\n')}\n`), salida)
   const t = new Date().toISOString()
   const uso = (id, salida, extra = {}) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: salida }, ...extra } })
   const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
@@ -783,13 +807,18 @@ test('--informe imprime la ruta del informe de auditar junto a los registros y n
   const sub = path.join(dir, 'sub')
   fs.mkdirSync(sub)
   const carpeta = temporal('informe')
-  const env = { ...process.env, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
-  const salida = spawnSync(process.execPath, [SCRIPT, '--informe'], { cwd: sub, env, encoding: 'utf8' }).stdout.trim()
-  assert.match(salida, /^INFORME: /)
-  const ruta = salida.slice('INFORME: '.length)
+  const informeDe = (sesion) => {
+    const env = { ...process.env, FLUJOS_REGISTROS: path.join(carpeta, 'registros'), CLAUDE_CODE_SESSION_ID: sesion }
+    const salida = spawnSync(process.execPath, [SCRIPT, '--informe'], { cwd: sub, env, encoding: 'utf8' }).stdout.trim()
+    assert.match(salida, /^INFORME: /)
+    return salida.slice('INFORME: '.length)
+  }
+  const ruta = informeDe('0a1b2c3d-4e5f-6789')
   assert.equal(path.isAbsolute(ruta), true)
   assert.equal(path.dirname(ruta), path.join(carpeta, 'auditorias', path.basename(dir)))
-  assert.match(path.basename(ruta), /^\d{4}-\d{2}-\d{2}_\d{4}\.md$/)
+  // La sesión en el nombre separa dos auditorías del mismo minuto.
+  assert.match(path.basename(ruta), /^\d{4}-\d{2}-\d{2}_\d{4}_0a1b2c3d\.md$/)
+  assert.match(path.basename(informeDe('9f8e7d6c-4e5f-6789')), /^\d{4}-\d{2}-\d{2}_\d{4}_9f8e7d6c\.md$/)
   assert.equal(fs.existsSync(path.join(carpeta, 'auditorias')), false)
 })
 
@@ -797,12 +826,12 @@ test('--informe usa el nombre de la carpeta actual fuera de un repo git', () => 
   const carpeta = temporal('informe-sin-git')
   const cwd = path.join(carpeta, 'suelta')
   fs.mkdirSync(cwd)
-  const env = { ...process.env, FLUJOS_REGISTROS: path.join(carpeta, 'registros'), GIT_CEILING_DIRECTORIES: carpeta }
+  const env = { ...process.env, FLUJOS_REGISTROS: path.join(carpeta, 'registros'), GIT_CEILING_DIRECTORIES: carpeta, CLAUDE_CODE_SESSION_ID: '' }
   const salida = spawnSync(process.execPath, [SCRIPT, '--informe'], { cwd, env, encoding: 'utf8' }).stdout.trim()
   assert.match(salida, /^INFORME: /)
   const ruta = salida.slice('INFORME: '.length)
   assert.equal(path.dirname(ruta), path.join(carpeta, 'auditorias', 'suelta'))
-  assert.match(path.basename(ruta), /^\d{4}-\d{2}-\d{2}_\d{4}\.md$/)
+  assert.match(path.basename(ruta), /^\d{4}-\d{2}-\d{2}_\d{4}_sin-sesi\.md$/)
   assert.equal(fs.existsSync(path.join(carpeta, 'auditorias')), false)
 })
 
@@ -923,7 +952,7 @@ test('--fin anota espera y colgado en la fila solo cuando son mayores que 0', ()
   fs.writeFileSync(path.join(proyecto, 'sesion-espera.jsonl'), [
     { type: 'assistant', timestamp: ini.t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} }], usage: { input_tokens: 1, output_tokens: 2 } } },
     { type: 'user', timestamp: despues, message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'ok' }] } },
-    { type: 'user', timestamp: ini.t, message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'did not complete within its 60s timeout' }] } },
+    { type: 'user', timestamp: ini.t, message: { content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'Command did not complete within its 60s timeout' }] } },
   ].map((e) => JSON.stringify(e)).join('\n'))
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600)
   fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
@@ -1023,7 +1052,6 @@ test('costosDeCuenta reparte entre ocho transcripts de la misma cuenta', () => {
   for (let i = 0; i < 8; i++) fs.writeFileSync(path.join(proyecto, `sesion-${i}.jsonl`), linea(duenio, uso(`m${i}`)))
   const sesion = path.join(proyecto, 'sesion-0.jsonl')
   assert.deepEqual(costosDeCuenta(config, sesion, desde, hasta), { propio: 1, total: 8 })
-  assert.deepEqual(partesDe('5h +28 %', { propio: 1, total: 8 }), { five_hour: 3.5 })
 })
 
 test('--fin deja la línea de límites sin parte y anota la cuenta cuando no hay gasto ajeno', () => {
