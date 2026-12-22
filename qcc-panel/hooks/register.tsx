@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Color, EngineInterface, Register, SessionContextUsage, SessionRateLimit, TurnStepResult } from 'claude-code'
 
-import type { Actividad, Consumo, DatosOpencode, Esfuerzo, FilaConsumo, Medida, Periodo, Pestana, RegistroOpencode } from '../types'
+import type { Actividad, Consumo, CorridaFlujo, DatosOpencode, Esfuerzo, FilaConsumo, Medida, Periodo, Pestana, RegistroOpencode } from '../types'
 import {
   agentesEnCurso,
   anotarAgente,
@@ -69,6 +69,7 @@ import {
   estadoActividad,
   estadoDeFila,
   familia,
+  horasAnteriores,
   idFila,
   idsDeActividad,
   inicioDeDia,
@@ -86,7 +87,19 @@ import {
 } from './consumo'
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
 import { evolucion } from './evolucion'
-import { cabeceraConsumo, composicion, origenes } from './graficos'
+import { cabeceraConsumo, composicion, origenes, resumenPeriodo } from './graficos'
+import { comando as comandoFlujos, leerCorridas, lineasFlujo, resumenFlujos, rutaRegistros } from './flujos'
+import {
+  PREFIJO_META,
+  anotarLimites,
+  anotarRespuesta,
+  comoMeta,
+  cuentaDe,
+  proyectoDe,
+  respuestasDesde,
+} from './historial'
+import type { Meta } from './historial'
+import { comando as comandoRecuperar, leerRecuperado } from './recuperar'
 
 const PANEL = 'qcc-panel'
 const COLUMNAS = 40
@@ -113,6 +126,7 @@ const consumo = atom({ plugin: 'panel', key: 'consumo' } as const, null)
 const sesion = atom({ plugin: 'panel', key: 'sesion' } as const, null)
 const pestana = atom({ plugin: 'panel', key: 'pestana' } as const, 'inicio')
 const periodo = atom({ plugin: 'panel', key: 'periodo' } as const, 'semana')
+const flujos = atom({ plugin: 'panel', key: 'flujos' } as const, null)
 const actividad = atom({ plugin: 'panel', key: 'actividad' } as const, {})
 const home = atom({ plugin: 'panel', key: 'home' } as const, null)
 const cache = atom({ plugin: 'panel', key: 'cache' } as const, null)
@@ -146,12 +160,14 @@ const COLUMNAS_CIFRAS = 14
 
 /** Líneas de arriba de la tarjeta de Consumo: cabecera del panel, pestañas y LÍMITES con su borde. */
 const LINEAS_ARRIBA = 10
-/** Líneas fijas de la tarjeta de Consumo: botones 1, cabecera 2, evolución 5, leyenda 1, composición 2, separaciones y borde 6. */
+/**
+ * Líneas fijas de la tarjeta de Consumo: botones 1, cabecera 2, evolución 5, leyenda 1,
+ * composición 2, separaciones y borde 6; el resumen y las filas de más de las pestañas se
+ * descuentan aparte.
+ */
 const LINEAS_FIJAS = 17
 /** Columnas que reserva la evolución para ` máx ` más el número más largo de `tokens`. */
 const ANCHO_MAXIMO = 12
-/** Mismas horas que `HORAS_REGISTRO` de la extensión panel-opencode. */
-const HORAS_REGISTRO_OPENCODE = 192
 
 // Las escrituras al store van en fila: el hilo principal y los subagentes responden a la vez.
 let cola: Promise<unknown> = Promise.resolve()
@@ -187,6 +203,24 @@ function esConsumoVigente(c: Consumo | null | undefined): c is Consumo {
   return forma.filas.every(fila => typeof fila === 'object' && fila !== null && Array.isArray((fila as { cuentas?: unknown }).cuentas))
 }
 
+/** La cuenta de este proceso (`CLAUDE_CONFIG_DIR`); `.claude` si falla. */
+async function cuentaActual($: EngineInterface): Promise<string> {
+  try {
+    return cuentaDe(await $.env.get('CLAUDE_CONFIG_DIR'))
+  } catch {
+    return '.claude'
+  }
+}
+
+/** El último segmento de la raíz de la sesión; `''` si falla. */
+async function proyectoActual($: EngineInterface): Promise<string> {
+  try {
+    return proyectoDe(await $.session.root())
+  } catch {
+    return ''
+  }
+}
+
 /**
  * Una clave por sesión: dos terminales abiertas no se pisan la misma clave.
  * Se cuenta todo lo que la API informó, hilo principal y subagentes.
@@ -199,18 +233,49 @@ async function anotarUso(
   uso: Uso,
 ) {
   await enFila(async () => {
-    const k = `${PREFIJO}${await $.session.id()}`
+    const id = await $.session.id()
+    const k = `${PREFIJO}${id}`
     const t = await $.clock.now()
     const antes = comoRegistro(await $.store.get(k))
     await $.store.set(k, anotar(antes, t, clave(modelo, nivel, subagente), uso))
+    try {
+      const kMeta = `${PREFIJO_META}${id}`
+      const meta = anotarRespuesta(comoMeta(await $.store.get(kMeta)), t, await cuentaActual($), await proyectoActual($))
+      await $.store.set(kMeta, meta)
+    } catch {
+      // Sin metadatos el consumo sigue igual.
+    }
   })
   await releerConsumo($)
+}
+
+/** Anota los límites medidos en los metadatos de la sesión cuando cambian. Nunca rechaza. */
+async function anotarMetadatosLimites($: EngineInterface, limites: readonly SessionRateLimit[]) {
+  try {
+    await enFila(async () => {
+      const id = await $.session.id()
+      const kMeta = `${PREFIJO_META}${id}`
+      const t = await $.clock.now()
+      const m = anotarLimites(
+        comoMeta(await $.store.get(kMeta)),
+        t,
+        await cuentaActual($),
+        await proyectoActual($),
+        limites,
+      )
+      if (m !== null) await $.store.set(kMeta, m)
+    })
+  } catch {
+    // Sin metadatos los límites siguen midiendo.
+  }
 }
 
 /**
  * Suma todas las sesiones del store (lee también lo que otras terminales escribieron)
  * y, aparte, solo la clave de esta sesión, entera. Con mes, año o todo lee además el
- * archivo mensual del rango; hoy y semana no lo tocan.
+ * archivo mensual del rango; hoy y semana no lo tocan. En Semana aparta las sesiones
+ * cuyo `meta:` dice otra cuenta (su total va a `otraCuenta`), suma las respuestas de
+ * las incluidas y nunca excluye la propia.
  */
 async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
   try {
@@ -242,26 +307,107 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
         }
       }
     }
-    const registros: Registro[] = []
+    const porId = new Map<string, Registro>()
     for (const id of new Set([...usos.keys(), ...archivos.keys()])) {
       const combinado = conArchivo(usos.get(id) ?? {}, archivos.get(id) ?? {})
-      registros.push(combinado)
+      porId.set(id, combinado)
       if (id === idPropia) deEsta = combinado
     }
-    let primero: number | null = null
-    for (const r of registros) {
-      for (const k of Object.keys(r)) {
-        const n = Number(k)
-        if (Number.isFinite(n) && (primero === null || n < primero)) primero = n
+    const primeroDe = (ids: Iterable<string>): number | null => {
+      let primero: number | null = null
+      for (const id of ids) {
+        for (const k of Object.keys(porId.get(id) ?? {})) {
+          const n = Number(k)
+          if (Number.isFinite(n) && (primero === null || n < primero)) primero = n
+        }
+      }
+
+      return primero
+    }
+    let primero = primeroDe(porId.keys())
+    let rango = rangoPeriodo(p, limites, t, primero)
+    const cuentaPropia = await cuentaActual($)
+    const desdeMeta = Math.min(rango.desde, rango.anterior?.desde ?? rango.desde)
+    const metas = new Map<string, Meta>()
+    for (const [id, r] of porId) {
+      const tieneDesde = Object.keys(r).some(k => {
+        const h = Number(k)
+        return Number.isFinite(h) && h + 3_600_000 > desdeMeta
+      })
+      if (!tieneDesde) continue
+      try {
+        const meta = comoMeta(await $.store.get(`${PREFIJO_META}${id}`))
+        if (meta !== null) metas.set(id, meta)
+      } catch {
+        // Sin sus metadatos la sesión cuenta con las demás.
       }
     }
-    const rango = rangoPeriodo(p, limites, t, primero)
+    let incluidos = porId
+    let otraCuenta = 0
+    if (p === 'semana') {
+      incluidos = new Map()
+      for (const [id, r] of porId) {
+        const meta = metas.get(id)
+        const ajena = id !== idPropia && meta !== undefined && meta.cuenta !== '' && meta.cuenta !== cuentaPropia
+        if (!ajena) {
+          incluidos.set(id, r)
+        } else {
+          for (const [hora, porClave] of Object.entries(r)) {
+            const h = Number(hora)
+            if (!(h + 3_600_000 > rango.desde)) continue
+            for (const c of Object.values(porClave)) otraCuenta += c[0] + c[1] + c[2] + c[3]
+          }
+        }
+      }
+    }
+    primero = primeroDe(incluidos.keys())
+    rango = rangoPeriodo(p, limites, t, primero)
+    const registros = [...incluidos.values()]
     const resumen = resumir(registros, rango.desde, t, { unidad: rango.unidad, desde: rango.tramoDesde, hasta: rango.tramoHasta })
+    const sesiones = registros.filter(r =>
+      Object.keys(r).some(k => {
+        const h = Number(k)
+        return Number.isFinite(h) && h + 3_600_000 > rango.desde
+      }),
+    ).length
+    const metasIncluidas: Meta[] = []
+    for (const id of incluidos.keys()) {
+      const meta = metas.get(id)
+      if (meta !== undefined) metasIncluidas.push(meta)
+    }
+    const respuestas = respuestasDesde(metasIncluidas, rango.desde)
     const anterior = compararAnterior(registros, rango, primero)
-    await update($, consumo, () => (anterior === null ? { ...resumen, periodo: p } : { ...resumen, periodo: p, anterior }))
+    const base = {
+      ...resumen,
+      periodo: p,
+      ...(sesiones > 0 ? { sesiones } : {}),
+      ...(respuestas > 0 ? { respuestas } : {}),
+      ...(otraCuenta > 0 ? { otraCuenta } : {}),
+    }
+    await update($, consumo, () => (anterior === null ? base : { ...base, anterior }))
     await update($, sesion, () => resumir([deEsta], 0))
   } catch {
     // Sin store la sección queda como estaba.
+  }
+}
+
+/** Lee los registros de los flujos y anota sus corridas en `flujos`; ante fallo deja `'error'`. Nunca rechaza. */
+async function releerFlujos($: EngineInterface) {
+  let corridas: CorridaFlujo[] | 'error' = 'error'
+  try {
+    const config = ((await $.env.get('FLUJOS_REGISTROS')) ?? '').trim()
+    const carpeta = rutaRegistros((await carpetaPersonal($)).trim(), config)
+    if (carpeta !== null) {
+      const r = await $.process.run(comandoFlujos(carpeta), { timeoutMs: 20_000 })
+      if (r.exitCode === 0) corridas = leerCorridas(r.stdout ?? '') ?? 'error'
+    }
+  } catch {
+    // Sin lectura, la tarjeta dice que no se pudieron leer los registros.
+  }
+  try {
+    await update($, flujos, () => corridas)
+  } catch {
+    // Sin estado, la tarjeta sigue con lo anterior.
   }
 }
 
@@ -508,6 +654,7 @@ async function elegirPestana($: EngineInterface, p: Pestana) {
   } catch {
     // Sin reloj no hay desplazamiento.
   }
+  if (p === 'flujos') void releerFlujos($)
 }
 
 /**
@@ -591,6 +738,151 @@ async function abrirCarpeta($: EngineInterface): Promise<string> {
   }
 }
 
+/** Une segmentos con el separador de `base` (barra invertida si ya la usa). */
+function unirRuta(base: string, ...partes: string[]): string {
+  const limpio = base.replace(/[\\/]+$/, '')
+  const sep = limpio.includes('\\') ? '\\' : '/'
+
+  return [limpio, ...partes].join(sep)
+}
+
+const PREFIJO_RECUPERANDO = 'recuperando:'
+
+/** Sesiones ya anotadas en el store; una con marca `recuperando:<id>` no cuenta salvo la sesión actual. */
+async function sesionesConocidas($: EngineInterface, idPropia: string, claves?: readonly string[]): Promise<Set<string>> {
+  const todas = claves ?? await $.store.keys()
+  const conMarca = new Set<string>()
+  for (const k of todas) {
+    if (k.startsWith(PREFIJO_RECUPERANDO)) conMarca.add(k.slice(PREFIJO_RECUPERANDO.length))
+  }
+  const conocidas = new Set<string>()
+  const sumar = (id: string) => {
+    if (id === idPropia || !conMarca.has(id)) conocidas.add(id)
+  }
+  for (const k of todas) {
+    if (k.startsWith(PREFIJO)) {
+      sumar(k.slice(PREFIJO.length))
+    } else if (k.startsWith(PREFIJO_ARCHIVO)) {
+      for (const id of Object.keys(comoArchivo(await $.store.get(k)))) sumar(id)
+    }
+  }
+
+  return conocidas
+}
+
+/**
+ * Recupera el consumo de los transcripts de Claude Code que aún no están en el store,
+ * archivando por día lo anterior a la retención y anotando el resto en `uso:<sesión>`.
+ * Una sesión con marca `recuperando:<id>` se rehace: sus `archivo:` se fusionan por día
+ * sin duplicar y a `uso:<id>` se le suman solo las horas anteriores a la más vieja que ya
+ * tiene; al terminar bien se borra la marca. El total informado cuenta solo lo escrito.
+ * Nunca rechaza: un fallo devuelve el texto de error.
+ */
+async function recuperarConsumo($: EngineInterface): Promise<string> {
+  try {
+    const configEnv = ((await $.env.get('CLAUDE_CONFIG_DIR')) ?? '').trim()
+    const home = (await carpetaPersonal($)).trim()
+    const config = configEnv !== '' ? configEnv : home === '' ? '' : unirRuta(home, '.claude')
+    if (config === '') return 'No se pudo recuperar el consumo de los transcripts.'
+
+    const carpetas = [unirRuta(config, 'projects')]
+    if (home !== '') {
+      const deCasa = unirRuta(unirRuta(home, '.claude'), 'projects')
+      if (!carpetas.includes(deCasa)) carpetas.push(deCasa)
+    }
+    const idPropia = await $.session.id()
+    const claves = await $.store.keys()
+    const yaAnotadas = await sesionesConocidas($, idPropia, claves)
+    yaAnotadas.add(idPropia)
+    const ruta = unirRuta(config, 'qcc-recuperar.json')
+    await $.fs.write(ruta, JSON.stringify([...yaAnotadas]))
+    const r = await $.process.run(comandoRecuperar(carpetas, ruta), { timeoutMs: 120_000 })
+    const recuperado = r.exitCode === 0 ? leerRecuperado(r.stdout ?? '') : null
+    if (recuperado === null) return 'No se pudo recuperar el consumo de los transcripts.'
+
+    let recuperadas = 0
+    let total = 0
+    const corte = inicioDeDia((await $.clock.now()) - RETENCION_MS)
+    for (const [id, registro] of Object.entries(recuperado)) {
+      if (yaAnotadas.has(id)) continue
+      let escrito: Registro[] = []
+      const estado = await enFila(async (): Promise<'hecha' | 'saltada' | 'error'> => {
+        const escritas: { clave: string; previo: unknown }[] = []
+        const marca = `${PREFIJO_RECUPERANDO}${id}`
+        try {
+          const previa = await $.store.get(marca)
+          const crudoUso = await $.store.get(`${PREFIJO}${id}`)
+          if (crudoUso !== undefined && crudoUso !== null && (previa === undefined || previa === null)) {
+            return 'saltada'
+          }
+          // Los días que siguen en `uso:` no van al archivo: `archivarStore` los escribe enteros y pisaría lo recuperado.
+          const diasEnUso = new Set(Object.keys(comoRegistro(crudoUso)).map(hora => inicioDeDia(Number(hora))))
+          const enUso: Registro = {}
+          const fueraDeUso: Registro = {}
+          for (const [hora, porClave] of Object.entries(registro)) {
+            const destino = diasEnUso.has(inicioDeDia(Number(hora))) ? enUso : fueraDeUso
+            destino[hora] = porClave
+          }
+          const { quedan, dias } = archivar(fueraDeUso, corte)
+          const porMes = new Map<string, Registro>()
+          for (const [dia, porClave] of Object.entries(dias)) {
+            const mes = mesDe(Number(dia))
+            porMes.set(mes, { ...(porMes.get(mes) ?? {}), [dia]: porClave })
+          }
+          await $.store.set(marca, true)
+          for (const [mes, diasDelMes] of porMes) {
+            const kArchivo = `${PREFIJO_ARCHIVO}${mes}:${id}`
+            const previo = await $.store.get(kArchivo)
+            const archivo = comoArchivo(previo)
+            archivo[id] = { ...(archivo[id] ?? {}), ...diasDelMes }
+            await $.store.set(kArchivo, archivo)
+            escritas.push({ clave: kArchivo, previo })
+          }
+          // Se relee justo antes de escribir: otra terminal puede haber anotado mientras se archivaba.
+          const uso = comoRegistro(await $.store.get(`${PREFIJO}${id}`))
+          const nuevas = horasAnteriores({ ...enUso, ...quedan }, uso)
+          if (Object.keys(nuevas).length > 0) await $.store.set(`${PREFIJO}${id}`, { ...nuevas, ...uso })
+          try {
+            await $.store.delete(marca)
+          } catch {
+            // La marca sobrante solo obliga a rehacer la sesión sin duplicar.
+          }
+
+          escrito = [dias, nuevas]
+
+          return escrito.every(r => Object.keys(r).length === 0) ? 'saltada' : 'hecha'
+        } catch {
+          for (const { clave, previo } of escritas.reverse()) {
+            try {
+              if (previo === undefined || previo === null) await $.store.delete(clave)
+              else await $.store.set(clave, previo)
+            } catch {
+              // La marca queda para reintentar la sesión aunque alguna clave siga escrita.
+            }
+          }
+
+          return 'error'
+        }
+      })
+      if (estado === 'error') return 'No se pudo recuperar el consumo de los transcripts.'
+      if (estado === 'saltada') continue
+      recuperadas += 1
+      for (const porClave of escrito.flatMap(r => Object.values(r))) {
+        for (const c of Object.values(porClave)) total += c[0] + c[1] + c[2] + c[3]
+      }
+    }
+    await releerConsumo($)
+
+    if (recuperadas === 0) return 'No hay consumo por recuperar.'
+
+    return recuperadas === 1
+      ? `Recuperada 1 sesión · ${tokens(total)} tokens.`
+      : `Recuperadas ${recuperadas} sesiones · ${tokens(total)} tokens.`
+  } catch {
+    return 'No se pudo recuperar el consumo de los transcripts.'
+  }
+}
+
 function aMedida(context: SessionContextUsage, limites: readonly SessionRateLimit[]): Medida {
   return {
     tokens: context.tokens,
@@ -646,7 +938,7 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'panel',
-        description: 'Abre el panel de contexto, límites de uso y esfuerzo',
+        description: 'Abre el panel de contexto, límites de uso y esfuerzo; con recuperar recupera el consumo de los transcripts',
       })
     } catch {
       // Sin el comando el panel se abre igual.
@@ -676,12 +968,14 @@ export const register: Register = on => {
     } catch {
       // Sin limpiar, la caducidad de la espera lo corrige.
     }
+    let guardada: Pestana = 'inicio'
     try {
-      const guardada = pestanaValida(await $.store.get(PREF_PESTANA))
+      guardada = pestanaValida(await $.store.get(PREF_PESTANA))
       await update($, pestana, () => guardada)
     } catch {
       // Sin store arranca en «Inicio».
     }
+    if (guardada === 'flujos') void releerFlujos($)
     try {
       const guardado = periodoValido(await $.store.get(PREF_PERIODO))
       await update($, periodo, () => guardado)
@@ -700,6 +994,9 @@ export const register: Register = on => {
     $.clock.every(TICK_MS, () => {
       void $.clock.now().then(t => update($, ahora, () => t)).catch(() => undefined)
       void releerConsumo($)
+      void (async () => {
+        if ((await read($, pestana)) === 'flujos') await releerFlujos($)
+      })().catch(() => undefined)
     })
 
     // El pulso solo avanza (y redibuja) mientras alguna fila o agente de opencode está en curso; en reposo no redibuja.
@@ -733,7 +1030,9 @@ export const register: Register = on => {
 
   on('command.run', { command: 'panel' }, async ($, e) => {
     // `/panel carpeta` abre la carpeta sin depender del foco del panel ni del ratón.
-    if (e.args.trim() === 'carpeta') return { text: await abrirCarpeta($) }
+    const args = e.args.trim()
+    if (args === 'carpeta') return { text: await abrirCarpeta($) }
+    if (args === 'recuperar') return { text: await recuperarConsumo($) }
 
     const { isPlaced } = await abrir($)
 
@@ -744,6 +1043,7 @@ export const register: Register = on => {
     await update($, medida, () => aMedida(e.context, e.rateLimits))
     // En segundo plano: la medición no espera al archivo.
     void escribirLimites($, e.rateLimits)
+    await anotarMetadatosLimites($, e.rateLimits)
     // Un toast al cruzar 80 % y otro al cruzar 95 %; bajo 80 % se rearma. Un error aquí no frena la medición.
     try {
       const decision: { aviso: string | null } = { aviso: null }
@@ -928,6 +1228,7 @@ export const register: Register = on => {
     const ses = esConsumoVigente(sesLeido) ? sesLeido : null
     // Atoms nuevos: tras un `/reload-plugins` el estado anterior puede no traerlos.
     const pestGuardada = (await read($, pestana)) ?? 'inicio'
+    const corridasFlujos = (await read($, flujos)) ?? null
     const cac = (await read($, cache)) ?? null
     const ags = (await read($, agentes)) ?? []
     const arcs = (await read($, archivos)) ?? []
@@ -1124,19 +1425,21 @@ export const register: Register = on => {
 
     /**
      * Los botones de las pestañas, arriba de todo en todas las vistas, repartidos en filas según el ancho (cada uno mide `[ label ]`;
-     * las etiquetas son cortas para que los tres quepan en una fila de 32 columnas).
+     * las etiquetas son cortas para que las pestañas fijas quepan en una fila de 32 columnas).
      */
     const botones = [
       { clave: 'pestana-inicio', pestana: 'inicio', hotkey: 'i', label: 'Inicio', alPulsar: () => elegirPestana($, 'inicio') },
       { clave: 'pestana-consumo', pestana: 'consumo', hotkey: 'c', label: 'Consumo', alPulsar: () => elegirPestana($, 'consumo') },
+      { clave: 'pestana-flujos', pestana: 'flujos', hotkey: 'f', label: 'Flujos', alPulsar: () => elegirPestana($, 'flujos') },
       ...(hayAgentes ? [{ clave: 'pestana-agentes', pestana: 'agentes', hotkey: 'a', label: 'Agentes', alPulsar: () => elegirPestana($, 'agentes') }] : []),
     ]
+    const filasPestanas = repartir(
+      botones.map(b => `[ ${b.label} ]`.length),
+      e.props.bodyColumns,
+    )
     const filaPestanas = (
       <Box key="pestanas" flexDirection="column">
-        {repartir(
-          botones.map(b => `[ ${b.label} ]`.length),
-          e.props.bodyColumns,
-        ).map(fila => (
+        {filasPestanas.map(fila => (
           <Box key={`pestanas-${fila[0]}`}>
             {fila.flatMap(i => {
               const b = botones[i]
@@ -1173,6 +1476,36 @@ export const register: Register = on => {
           </Text>
         </Box>
         {derecha !== '' && <Text dimColor>{derecha}</Text>}
+      </Box>
+    )
+
+    const periodos: { clave: string; periodo: Periodo; hotkey: string; label: string }[] = [
+      { clave: 'periodo-hoy', periodo: 'hoy', hotkey: 'h', label: 'Hoy' },
+      { clave: 'periodo-semana', periodo: 'semana', hotkey: 's', label: 'Semana' },
+      { clave: 'periodo-mes', periodo: 'mes', hotkey: 'm', label: 'Mes' },
+      { clave: 'periodo-anio', periodo: 'anio', hotkey: 'y', label: 'Año' },
+      { clave: 'periodo-todo', periodo: 'todo', hotkey: 't', label: 'Todo' },
+    ]
+    /** Los botones de periodo, los mismos en «Consumo» y «Flujos»; el abierto va en el color de acento. */
+    const filaPeriodos = (anchoInterior: number) => (
+      <Box key="periodos" flexDirection="column">
+        {repartir(periodos.map(p => `[ ${p.label} ]`.length), Math.min(anchoInterior, COLUMNAS)).map(fila => (
+          <Box key={`periodos-${fila[0]}`}>
+            {fila.flatMap(i => {
+              const p = periodos[i]
+
+              return p === undefined
+                ? []
+                : [
+                    p.periodo === per ? (
+                      <Button key={p.clave} hotkey={p.hotkey} label={p.label} variant="primary" onPress={() => elegirPeriodo($, p.periodo)} />
+                    ) : (
+                      <Button key={p.clave} hotkey={p.hotkey} label={p.label} dimColor onPress={() => elegirPeriodo($, p.periodo)} />
+                    ),
+                  ]
+            })}
+          </Box>
+        ))}
       </Box>
     )
 
@@ -1288,39 +1621,72 @@ export const register: Register = on => {
 
     /**
      * Leyenda de los tramos de las barras de las dos tablas; se dibuja en «Inicio» y en «Consumo».
-     * Va en filas (`repartir`) y ninguna pasa de 32 columnas.
+     * Las entradas van en filas (`repartir`) de hasta `COLUMNAS`. Con `conTitulos`, los títulos `total`,
+     * `sal` (con `conSal`) y `%` van a la derecha de la primera fila, hasta el interior de la tarjeta;
+     * si ahí no caben van en una fila propia, y si tampoco caben en ella se omiten.
      */
     const entradasLeyenda = [
       { color: 'claude', nombre: 'directo' },
       { color: COLOR_SUB, nombre: 'subagentes' },
     ]
-    const leyenda = (separada: boolean) => (
-      <Box key="leyenda" flexDirection="column" marginTop={separada ? 1 : 0}>
-        {repartir(
-          entradasLeyenda.map(entrada => 2 + entrada.nombre.length),
-          Math.min(interior, COLUMNAS),
-          2,
-        ).map(fila => (
-          <Box key={`leyenda-${fila[0]}`}>
-            {fila.flatMap((indice, i) => {
-              const entrada = entradasLeyenda[indice]
+    const anchoTitulosModelos = (conSal: boolean) => 10 + (conSal ? 6 : 0)
+    const leyenda = (separada: boolean, conTitulos = false, conSal = false) => {
+      const filasLeyenda = repartir(
+        entradasLeyenda.map(entrada => 2 + entrada.nombre.length),
+        Math.min(interior, COLUMNAS),
+        2,
+      )
+      const anchoFila = (fila: readonly number[]) =>
+        fila.reduce((s, i) => {
+          const entrada = entradasLeyenda[i]
 
-              return entrada === undefined
-                ? []
-                : [
-                    ...(i === 0 ? [] : [<Text key={`separador-${entrada.nombre}`}>{'  '}</Text>]),
-                    <Text key={`color-${entrada.nombre}`} color={entrada.color}>
-                      ■
-                    </Text>,
-                    <Text key={`nombre-${entrada.nombre}`} dimColor wrap="truncate-end">
-                      {' ' + entrada.nombre}
-                    </Text>,
-                  ]
-            })}
-          </Box>
-        ))}
-      </Box>
-    )
+          return s + (entrada === undefined ? 0 : 2 + entrada.nombre.length)
+        }, 0) + Math.max(0, fila.length - 1) * 2
+      // Un Box y no un fragmento: el panel apila en columna los hijos de un fragmento.
+      const titulos = (
+        <Box key="titulos" flexShrink={0}>
+          <Text key="titulo-total" dimColor>{'total'.padStart(6)}</Text>
+          {conSal && <Text key="titulo-sal" dimColor>{'sal'.padStart(6)}</Text>}
+          <Text key="titulo-pct" dimColor>{'%'.padStart(4)}</Text>
+        </Box>
+      )
+      const conTitulosEnFila =
+        conTitulos &&
+        (filasLeyenda[0] === undefined || anchoFila(filasLeyenda[0]) + anchoTitulosModelos(conSal) <= interior)
+      const conTitulosSueltos = conTitulos && !conTitulosEnFila && anchoTitulosModelos(conSal) <= interior
+
+      return (
+        <Box key="leyenda" flexDirection="column" marginTop={separada ? 1 : 0}>
+          {filasLeyenda.map((fila, indice) => (
+            <Box key={`leyenda-${fila[0]}`}>
+              {fila.flatMap((indiceEntrada, i) => {
+                const entrada = entradasLeyenda[indiceEntrada]
+
+                return entrada === undefined
+                  ? []
+                  : [
+                      ...(i === 0 ? [] : [<Text key={`separador-${entrada.nombre}`}>{'  '}</Text>]),
+                      <Text key={`color-${entrada.nombre}`} color={entrada.color}>
+                        ■
+                      </Text>,
+                      <Text key={`nombre-${entrada.nombre}`} dimColor wrap="truncate-end">
+                        {' ' + entrada.nombre}
+                      </Text>,
+                    ]
+              })}
+              {conTitulosEnFila && indice === 0 && <Box key="hueco" flexGrow={1} />}
+              {conTitulosEnFila && indice === 0 && titulos}
+            </Box>
+          ))}
+          {conTitulosSueltos && (
+            <Box key="leyenda-titulos">
+              <Box flexGrow={1} />
+              {titulos}
+            </Box>
+          )}
+        </Box>
+      )
+    }
 
     // Cada pestaña dibuja la fila de pestañas y solo su contenido; `pestana-inicio` vuelve a «Inicio».
     if (pest === 'agentes') {
@@ -1334,11 +1700,61 @@ export const register: Register = on => {
       )
     }
 
+    if (pest === 'flujos') {
+      const desde = per === 'todo' ? 0 : rangoPeriodo(per, limites, t, null).desde
+      const lista = Array.isArray(corridasFlujos) ? resumenFlujos(corridasFlujos, desde) : []
+
+      return (
+        <Box flexDirection="column">
+          {cabeceraPanel}
+          {filaPestanas}
+          {bloqueLimites}
+          {tarjeta(
+            'tarjeta-flujos',
+            'claude',
+            <Box key="flujos" flexDirection="column">
+              {filaPeriodos(interior)}
+              {corridasFlujos === null ? (
+                <Box key="flujos-vacio" marginTop={1}>
+                  <Text dimColor>leyendo registros…</Text>
+                </Box>
+              ) : corridasFlujos === 'error' ? (
+                <Box key="flujos-vacio" marginTop={1}>
+                  <Text dimColor>no se pudieron leer los registros</Text>
+                </Box>
+              ) : lista.length === 0 ? (
+                <Box key="flujos-vacio" marginTop={1}>
+                  <Text dimColor>sin corridas en este periodo</Text>
+                </Box>
+              ) : (
+                <Box key="flujos-lista" flexDirection="column" marginTop={1}>
+                  {lista.map((f, i) => {
+                    const [primera, segunda] = lineasFlujo(f, ancho)
+
+                    return (
+                      <Box key={`flujo-${f.flujo}`} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
+                        <Text key={`flujo-${f.flujo}-1`} bold wrap="truncate-end">
+                          {primera}
+                        </Text>
+                        <Text key={`flujo-${f.flujo}-2`} dimColor wrap="truncate-end">
+                          {segunda}
+                        </Text>
+                      </Box>
+                    )
+                  })}
+                </Box>
+              )}
+            </Box>,
+          )}
+        </Box>
+      )
+    }
+
     if (pest === 'consumo') {
       const semUnida = sem === null ? null : unirOrigenes(sem)
-      const clavesPorDia = per === 'todo' && datos?.porDia !== undefined ? Object.keys(datos.porDia).map(Number) : []
+      const clavesPorDia = datos?.porDia !== undefined ? Object.keys(datos.porDia).map(Number) : []
       let primero = sem?.registroDesde ?? null
-      if (clavesPorDia.length > 0) {
+      if (per === 'todo' && clavesPorDia.length > 0) {
         const masViejo = Math.min(...clavesPorDia)
         primero = primero === null ? masViejo : Math.min(primero, masViejo)
       }
@@ -1359,31 +1775,48 @@ export const register: Register = on => {
             anterior = anteriorClaude
           } else {
             const primeroOp =
-              per === 'hoy' || per === 'semana' ? t - HORAS_REGISTRO_OPENCODE * 3_600_000 : Number.NEGATIVE_INFINITY
+              per === 'hoy' || per === 'semana' ? t - (datos?.horas ?? 192) * 3_600_000 : Number.NEGATIVE_INFINITY
             const anteriorOp = compararAnterior([comoRegistro(registroOp)], rango, primeroOp)
             if (anteriorOp !== null) anterior = anteriorClaude + anteriorOp
           }
         }
+        const origenDesde =
+          (per === 'anio' || per === 'todo') && semUnida.registroDesde !== null && clavesPorDia.length > 0
+            ? { claude: semUnida.registroDesde, opencode: Math.min(...clavesPorDia) }
+            : undefined
         vista = {
           ...baseVista,
           periodo: per,
           ...(anterior !== undefined ? { anterior } : {}),
+          ...(semUnida.sesiones !== undefined ? { sesiones: semUnida.sesiones } : {}),
+          ...(semUnida.respuestas !== undefined ? { respuestas: semUnida.respuestas } : {}),
+          ...(semUnida.otraCuenta !== undefined ? { otraCuenta: semUnida.otraCuenta } : {}),
+          ...(origenDesde !== undefined ? { origenDesde } : {}),
         }
       }
       const claudeSolo = semUnida
       const sinHistorialOpencode =
         (per === 'mes' || per === 'anio' || per === 'todo') && datos !== null && datos.porDia === undefined
-      const filasLibres =
+      const resumenLineas = vista === null ? [] : resumenPeriodo(vista, per, t, ancho)
+      const filasPestanasExtra = Math.max(0, filasPestanas.length - 1)
+      const primeraFilaLeyenda = repartir(
+        entradasLeyenda.map(entrada => 2 + entrada.nombre.length),
+        Math.min(interior, COLUMNAS),
+        2,
+      )[0] ?? []
+      const anchoPrimeraLeyenda =
+        primeraFilaLeyenda.reduce((s, i) => {
+          const entrada = entradasLeyenda[i]
+
+          return s + (entrada === undefined ? 0 : 2 + entrada.nombre.length)
+        }, 0) + Math.max(0, primeraFilaLeyenda.length - 1) * 2
+      const lineasTitulos = interior >= 10 && interior < 40 && anchoPrimeraLeyenda + 10 > interior ? 1 : 0
+      const filasBase =
         typeof e.props.scroll?.bodyRows === 'number' ? e.props.scroll.bodyRows - LINEAS_ARRIBA - LINEAS_FIJAS : 6
+      const filasLibres =
+        filasBase - (resumenLineas.length > 0 ? resumenLineas.length + 1 : 0) - filasPestanasExtra - lineasTitulos
       const N = Math.min(10, Math.max(3, filasLibres))
       const clavesPeriodo = clavesDeOpencode(registroOp)
-      const periodos: { clave: string; periodo: Periodo; hotkey: string; label: string }[] = [
-        { clave: 'periodo-hoy', periodo: 'hoy', hotkey: 'h', label: 'Hoy' },
-        { clave: 'periodo-semana', periodo: 'semana', hotkey: 's', label: 'Semana' },
-        { clave: 'periodo-mes', periodo: 'mes', hotkey: 'm', label: 'Mes' },
-        { clave: 'periodo-anio', periodo: 'anio', hotkey: 'y', label: 'Año' },
-        { clave: 'periodo-todo', periodo: 'todo', hotkey: 't', label: 'Todo' },
-      ]
       const cabecera = vista === null ? null : cabeceraConsumo(vista, per, ancho)
       const conDatos = vista !== null && vista.filas.length > 0
       const ev = conDatos && vista !== null && vista.tramos.length > 0
@@ -1396,10 +1829,14 @@ export const register: Register = on => {
         (per === 'hoy' || per === 'semana') && esDeOpencode(clavesPeriodo, f) ? enCurso(clavesPeriodo, f) : 0,
       )
       const sufijo = Math.max(0, ...enMarcha.map(n => (n > 0 ? 4 + String(n).length : 0)))
-      const topeEtiqueta = Math.max(8, ancho - 12 - sufijo)
+      const etiquetasCompletas = etiquetasAlineadas(filasModelos, 999)
+      const largoEtiqueta = Math.max(0, ...etiquetasCompletas.map(e => e.length))
+      const topeConSal = Math.max(8, interior - 4 - 1 - 6 - 6 - 4 - sufijo)
+      const conSal = interior >= 40 && largoEtiqueta <= topeConSal
+      const topeEtiqueta = Math.max(8, interior - 4 - 1 - 6 - (conSal ? 6 : 0) - 4 - sufijo)
       const etiquetasModelos = etiquetasAlineadas(filasModelos, topeEtiqueta)
       const anchoEtiqueta = Math.max(0, ...etiquetasModelos.map(e => e.length))
-      const anchoBarraModelos = Math.max(4, ancho - 7 - anchoEtiqueta - sufijo - 1)
+      const anchoBarraModelos = Math.max(4, ancho - anchoEtiqueta - sufijo - 1 - 6 - (conSal ? 6 : 0) - 4)
       const claudeParaOrigen: Consumo = claudeSolo ?? {
         desde: vista?.desde ?? rango.desde,
         filas: [],
@@ -1423,25 +1860,7 @@ export const register: Register = on => {
             'tarjeta-consumo',
             'claude',
             <Box key="consumo" flexDirection="column">
-              <Box key="periodos" flexDirection="column">
-                {repartir(periodos.map(p => `[ ${p.label} ]`.length), Math.min(interior, COLUMNAS)).map(fila => (
-                  <Box key={`periodos-${fila[0]}`}>
-                    {fila.flatMap(i => {
-                      const p = periodos[i]
-
-                      return p === undefined
-                        ? []
-                        : [
-                            p.periodo === per ? (
-                              <Button key={p.clave} hotkey={p.hotkey} label={p.label} variant="primary" onPress={() => elegirPeriodo($, p.periodo)} />
-                            ) : (
-                              <Button key={p.clave} hotkey={p.hotkey} label={p.label} dimColor onPress={() => elegirPeriodo($, p.periodo)} />
-                            ),
-                          ]
-                    })}
-                  </Box>
-                ))}
-              </Box>
+              {filaPeriodos(interior)}
               {cabecera !== null && (
                 <Box key="consumo-cabecera" flexDirection="column" marginTop={1}>
                   <Text key="cabecera-0" bold color="claude" wrap="truncate-end">
@@ -1450,6 +1869,15 @@ export const register: Register = on => {
                   <Text key="cabecera-1" dimColor wrap="truncate-end">
                     {cabecera[1] ?? ''}
                   </Text>
+                </Box>
+              )}
+              {resumenLineas.length > 0 && (
+                <Box key="consumo-resumen" flexDirection="column" marginTop={1}>
+                  {resumenLineas.map((linea, i) => (
+                    <Text key={`resumen-${i}`} dimColor wrap="truncate-end">
+                      {linea}
+                    </Text>
+                  ))}
                 </Box>
               )}
               {!conDatos ? (
@@ -1489,11 +1917,13 @@ export const register: Register = on => {
                     </Box>
                   )}
                   <Box key="consumo-modelos" flexDirection="column" marginTop={1}>
-                    {leyenda(false)}
+                    {leyenda(false, true, conSal)}
                     <Box key="tabla-s" flexDirection="column">
                       {filasModelos.map((f, i) => {
                         const parte = maxFila > 0 ? (f.total / maxFila) * 100 : 0
                         const sub = maxFila > 0 ? ((f.sub ?? 0) / maxFila) * 100 : 0
+                        const redondo = vista !== null && vista.total > 0 ? Math.round((f.total / vista.total) * 100) : 0
+                        const porcentaje = redondo === 0 && f.total > 0 ? '<1%' : `${redondo}%`
 
                         return (
                           <Box key={`s-${f.modelo}-${f.esfuerzo}-${f.origen}`}>
@@ -1505,7 +1935,9 @@ export const register: Register = on => {
                               {enMarcha[i] > 0 && <Text dimColor>{` x${enMarcha[i]}`}</Text>}
                             </Box>
                             {barraConTramos(parte, sub, anchoBarraModelos, false)}
-                            <Text>{tokens(f.total).padStart(7)}</Text>
+                            <Text>{tokens(f.total).padStart(6)}</Text>
+                            {conSal && <Text dimColor>{tokens(f.salida).padStart(6)}</Text>}
+                            <Text>{porcentaje.padStart(4)}</Text>
                           </Box>
                         )
                       })}

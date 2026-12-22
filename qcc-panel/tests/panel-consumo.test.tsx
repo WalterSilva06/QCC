@@ -2,8 +2,9 @@ import type { On, SessionMeasureInput } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 
+import { comando } from '../hooks/flujos'
 import { clave, resumir } from '../hooks/consumo'
-import type { DatosOpencode, RegistroOpencode } from '../types'
+import type { CorridaFlujo, DatosOpencode, RegistroOpencode } from '../types'
 
 const HORA_MS = 3_600_000
 const DIA_MS = 24 * HORA_MS
@@ -63,20 +64,31 @@ function motorUsa(on: On) {
 /**
  * El store de prueba con su contenido a la vista: `guardados` es el mapa, `escrituras` cada clave
  * escrita y `lecturas.claves` cuántas veces se pidió la lista de claves (una por relectura del consumo).
- * Con `lecturas.retener` puesto, el próximo pedido de claves espera a esa promesa (una relectura lenta).
+ * `lecturas.get` cuenta las lecturas de una clave. Con `lecturas.retener` puesto, el próximo pedido de claves espera a esa promesa (una relectura lenta).
  */
-function motorStore(on: On, inicial: Record<string, unknown> = {}) {
+function motorStore(
+  on: On,
+  inicial: Record<string, unknown> = {},
+  fallarSet?: (clave: string) => boolean,
+  fallarDelete?: (clave: string) => boolean,
+) {
   const guardados = new Map<string, unknown>(Object.entries(inicial))
   const escrituras: string[] = []
-  const lecturas: { claves: number; retener: Promise<void> | null } = { claves: 0, retener: null }
-  on('store.get', (_$, e) => ({ value: guardados.get(e.key) }))
+  const lecturas: { get: number; claves: number; retener: Promise<void> | null } = { get: 0, claves: 0, retener: null }
+  on('store.get', (_$, e) => {
+    lecturas.get += 1
+
+    return { value: guardados.get(e.key) }
+  })
   on('store.set', (_$, e) => {
+    if (fallarSet?.(e.key)) throw new Error('fallo simulado del store')
     escrituras.push(e.key)
     guardados.set(e.key, e.value)
 
     return { value: undefined }
   })
   on('store.delete', (_$, e) => {
+    if (fallarDelete?.(e.key)) throw new Error('fallo simulado del store')
     guardados.delete(e.key)
 
     return { value: undefined }
@@ -98,13 +110,20 @@ function motorStore(on: On, inicial: Record<string, unknown> = {}) {
  * `sembrado` da a atoms del panel un valor de partida, como los deja un `/reload-plugins` (clave del atom → valor);
  * `estado` sigue lo que el panel escribe después en esas claves. Las demás claves van al motor.
  */
-function preparar(on: On, inicial: Record<string, unknown> = {}, valor?: unknown, sembrado: Record<string, unknown> = {}) {
-  mock.clock(on, { now: AHORA })
+function preparar(
+  on: On,
+  inicial: Record<string, unknown> = {},
+  valor?: unknown,
+  sembrado: Record<string, unknown> = {},
+  fallarSet?: (clave: string) => boolean,
+  fallarDelete?: (clave: string) => boolean,
+) {
+  const reloj = mock.clock(on, { now: AHORA })
   const extension = { valor }
   const estado = new Map(Object.entries(sembrado).map(([k, value]) => [k, { value, version: 1 }]))
   motorMide(on)
   motorUsa(on)
-  const store = motorStore(on, inicial)
+  const store = motorStore(on, inicial, fallarSet, fallarDelete)
   on('session.id', () => ({ value: 's1' }))
   on('state.get', (_$, e, next) => {
     if (e.plugin === 'panel-opencode' && extension.valor !== undefined) {
@@ -125,7 +144,7 @@ function preparar(on: On, inicial: Record<string, unknown> = {}, valor?: unknown
     })
   }
 
-  return { ...store, extension, estado }
+  return { ...store, extension, estado, reloj }
 }
 
 /** Un consumo con la forma vigente: 4,4M de Opus 5.5 high en un tramo que empieza en `inicio`. */
@@ -151,6 +170,35 @@ function motorSesion(on: On) {
 }
 
 const iniciar = ($: Engine) => $.session.start({ cwd: CWD })
+
+/** El modelo bajo los plugins: responde con uso fijo y el modelo dado. */
+function motorResponde(on: On, modelo: string) {
+  on('turn.step', async function* (_$, e) {
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: 'ok',
+      toolUses: [],
+      stopReason: 'end_turn',
+      usage: {
+        input_tokens: 1_000,
+        output_tokens: 2_000,
+        cache_read_input_tokens: 90_000,
+        cache_creation_input_tokens: 7_000,
+        model: modelo,
+      },
+    }
+  })
+}
+
+async function paso($: Engine, modelo: string, effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max', agentId?: string) {
+  const s = $.turn.step({ turnId: 't', index: 0, model: modelo, messageCount: 1, ...(effort ? { effort } : {}), ...(agentId ? { agentId } : {}) })
+  for await (const _ of s) {
+    // sin chunks
+  }
+
+  return s.result
+}
 
 type Nodo = { type: string; key: unknown; text: string; props: Record<string, unknown> }
 
@@ -325,9 +373,10 @@ describe('pestaña Consumo', () => {
     preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } })
     await $.session.measure(MEDIDA)
 
-    // 40 filas de cuerpo: 40 - 10 de arriba - 17 fijas = 13, con tope 10; 30: 3; sin scroll, 6.
-    for (const [bodyRows, n] of [[40, 10], [30, 3], [null, 6]] as const) {
-      for (const columnas of [40, 32]) {
+    // 40 filas de cuerpo: 40 - 10 de arriba - 17 fijas - 3 del resumen = 10, con tope 10; 30 y sin scroll, 3.
+    // A 32 los títulos van en su propia línea (+1) y el tope baja a 9.
+    for (const [bodyRows, n40, n32] of [[40, 10, 9], [30, 3, 3], [null, 3, 3]] as const) {
+      for (const [columnas, n] of [[40, n40], [32, n32]] as const) {
         const ui = await montar($, { columnas, bodyRows })
         const nodos = tarjetaConsumo(await nodosDe(ui))
         await ui.unmount()
@@ -346,6 +395,73 @@ describe('pestaña Consumo', () => {
         for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(columnas)
       }
     }
+  })
+
+  test('a interior 40 la fila lleva total, salida y %; a 32 sin salida y sin pasar del ancho', async ($, on) => {
+    preparar(on, USO)
+    await $.session.measure(MEDIDA)
+
+    const ui40 = await montar($, { columnas: 40 })
+    const nodos40 = await nodosDe(ui40)
+    await ui40.unmount()
+    const fila40 = nodos40.find(n => n.type === 'Box' && String(n.key).startsWith('s-Opus 5.5-high-'))
+    expect(fila40?.text).toMatch(/^Opus 5\.5 high█{10}  300k  100k100%$/)
+    const titulos = nodos40.filter(n => n.type === 'Text' && [' total', '   sal', '   %'].includes(n.text))
+    expect(titulos).toHaveLength(3)
+    expect(titulos.every(n => n.props.dimColor === true)).toBe(true)
+    // En un Box en fila: sueltos en un fragmento, el panel los apila.
+    const filaTitulos = nodos40.find(n => n.type === 'Box' && n.key === 'titulos')
+    expect(filaTitulos?.text).toBe(' total   sal   %')
+    expect(filaTitulos?.props.flexDirection).not.toBe('column')
+
+    const ui32 = await montar($, { columnas: 32 })
+    const nodos32 = await nodosDe(ui32)
+    await ui32.unmount()
+    const fila32 = nodos32.find(n => n.type === 'Box' && String(n.key).startsWith('s-Opus 5.5-high-'))
+    expect(fila32?.text).toMatch(/^Opus 5\.5 high█{8}  300k100%$/)
+    expect(fila32?.text).not.toContain('  100k')
+    expect(nodos32.some(n => n.type === 'Text' && n.text === ' total')).toBe(true)
+    expect(nodos32.some(n => n.type === 'Text' && n.text === '   %')).toBe(true)
+    expect(nodos32.some(n => n.type === 'Text' && n.text === '   sal')).toBe(false)
+
+    const lineas = [
+      ...nodos32.filter(n => n.type === 'Text').map(n => n.text),
+      ...nodos32
+        .filter(n => n.type === 'Box' && /^(s-|composicion-)/.test(String(n.key)))
+        .map(n => n.text),
+    ]
+    for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(32)
+  })
+
+  test('Hoy muestra bajo la cabecera las líneas de resumen del periodo', async ($, on) => {
+    preparar(on, USO)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    await ui.press({ key: 'periodo-hoy' })
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+
+    const cabeceraIdx = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-cabecera')
+    const resumenIdx = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-resumen')
+    expect(resumenIdx).toBeGreaterThan(cabeceraIdx)
+    expect(nodos[resumenIdx]?.props.marginTop).toBe(1)
+    const lineas = nodos.filter(n => n.type === 'Text' && ['pico 14h 300k · 20,7k/h', '1 sesión'].includes(n.text))
+    expect(lineas.map(n => n.text)).toEqual(['pico 14h 300k · 20,7k/h', '1 sesión'])
+    for (const linea of lineas) {
+      expect(linea.props.dimColor).toBe(true)
+      expect(linea.props.wrap).toBe('truncate-end')
+    }
+    expect(nodos.findIndex(n => n.text === lineas[0]?.text)).toBeGreaterThan(resumenIdx)
+  })
+
+  test('sin líneas de resumen no hay caja consumo-resumen', async ($, on) => {
+    preparar(on, {})
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+
+    expect(nodos.some(n => n.type === 'Box' && n.key === 'consumo-resumen')).toBe(false)
   })
 
   test('Hoy con tramos por hora: cada fila de la evolución es un único Text con la línea y su máximo', async ($, on) => {
@@ -459,11 +575,11 @@ describe('pestaña Consumo con opencode', () => {
     const nodos = await nodosDe(ui)
     await ui.unmount()
 
-    expect(barraDe(nodos, 'DeepSeek 4.1')).toBe('█'.repeat(14))
-    expect(barraDe(nodos, 'Opus 5.5')).toBe('█'.repeat(7) + ' '.repeat(7))
+    expect(barraDe(nodos, 'DeepSeek 4.1')).toBe('█'.repeat(5))
+    expect(barraDe(nodos, 'Opus 5.5')).toBe('█'.repeat(3) + ' '.repeat(2))
   })
 
-  test('el ancho de la barra de una fila es ancho - 7 - largoEtiqueta - sufijo - 1', async ($, on) => {
+  test('el ancho de la barra de una fila es ancho - anchoEtiqueta - sufijo - 1 - 6 - salida - 4', async ($, on) => {
     preparar(on, USO, datos({ registro: REGISTRO_DEEPSEEK() }))
     await $.session.measure(MEDIDA)
 
@@ -473,7 +589,9 @@ describe('pestaña Consumo con opencode', () => {
       const nodos = await nodosDe(ui)
       await ui.unmount()
 
-      expect(barraDe(nodos, 'DeepSeek 4.1').length).toBe(columnas - 7 - 'DeepSeek 4.1 xhigh'.length - 0 - 1)
+      const conSal = columnas >= 40
+      const anchoEtiqueta = conSal ? 18 : 17
+      expect(barraDe(nodos, 'DeepSeek 4.1').length).toBe(columnas - anchoEtiqueta - 0 - 1 - 6 - (conSal ? 6 : 0) - 4)
     }
   })
 
@@ -504,9 +622,12 @@ describe('pestaña Consumo con opencode', () => {
       await ui.unmount()
 
       const fila = filaDe(nodos, 'DeepSeek 4.1')
-      expect(fila?.text.startsWith(`DeepSeek 4.1 xhigh ■ x${n}`)).toBe(true)
       const sufijo = 4 + String(n).length
-      expect(barraDe(nodos, 'DeepSeek 4.1').length).toBe(40 - 7 - 'DeepSeek 4.1 xhigh'.length - sufijo - 1)
+      const anchoEtiqueta = 'DeepSeek 4.1 xhigh'.length
+      expect(fila?.text.startsWith(`${'DeepSeek 4.1 xhigh'.padEnd(anchoEtiqueta)} ■ x${n}`)).toBe(true)
+      expect(fila?.text).not.toContain('…')
+      expect(barraDe(nodos, 'DeepSeek 4.1').length).toBe(40 - anchoEtiqueta - sufijo - 1 - 6 - 4)
+      expect(nodos.some(x => x.type === 'Text' && x.text === '   sal')).toBe(false)
 
       const lineas = [
         ...nodos.filter(x => x.type === 'Text').map(x => x.text),
@@ -517,6 +638,30 @@ describe('pestaña Consumo con opencode', () => {
       for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(40)
     })
   }
+
+  test('con un agente de opencode DeepSeek xhigh corriendo a 40 columnas salen títulos total y % y no sal', async ($, on) => {
+    preparar(on, USO, datos({ registro: REGISTRO_DEEPSEEK(), agentes: [agenteEnMarcha(0)] }))
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    await ui.press({ key: 'periodo-hoy' })
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+
+    const textos = nodos.filter(n => n.type === 'Text')
+    expect(textos.some(n => n.text === ' total')).toBe(true)
+    expect(textos.some(n => n.text === '   %')).toBe(true)
+    expect(textos.some(n => n.text === '   sal')).toBe(false)
+    const filaTitulos = nodos.find(n => n.type === 'Box' && n.key === 'leyenda-0')
+    expect(filaTitulos?.text.endsWith(' total   %')).toBe(true)
+
+    const lineas = [
+      ...textos.map(n => n.text),
+      ...nodos
+        .filter(n => n.type === 'Box' && /^(s-|composicion-|leyenda-)/.test(String(n.key)))
+        .map(n => n.text),
+    ]
+    for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(40)
+  })
 })
 
 describe('pestaña Consumo: archivo mensual', () => {
@@ -751,6 +896,36 @@ describe('pestaña Consumo: comparación con el periodo anterior', () => {
     extension.valor = undefined
     expect(await cabeceraDe($, 'periodo-mes')).toMatch(/^MES 118k · sal 0 +▼ 41 % vs ant\.$/)
   })
+
+  test('sin horas, la extensión se toma como 8 días y no compara opencode; con horas, sí', async ($, on) => {
+    const { extension } = preparar(
+      on,
+      {
+        'uso:s1': {
+          [new Date(2026, 5, 4, 10).getTime()]: { [K_HAIKU]: [1_000, 0, 0, 0] },
+          [new Date(2026, 5, 8, 10).getTime()]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [K_HAIKU]: [118_000, 0, 0, 0] },
+        },
+      },
+      {
+        registro: {
+          [new Date(2026, 5, 8, 10).getTime()]: { [DEEPSEEK]: [50_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [DEEPSEEK]: [182_000, 0, 0, 0] },
+        },
+        sesion: {},
+        agentes: [],
+      },
+    )
+    await $.session.measure(MEDIDA)
+
+    const sinHoras = await cabeceraDe($, 'periodo-semana')
+    expect(sinHoras).toMatch(/^SEMANA 300k · sal 0/)
+    expect(sinHoras).not.toContain('vs')
+
+    extension.valor = { ...(extension.valor as DatosOpencode), horas: 360 }
+    await $.session.measure(MEDIDA)
+    expect(await cabeceraDe($, 'periodo-semana')).toMatch(/^SEMANA 300k · sal 0 +▲ 100 % vs ant\.$/)
+  })
 })
 
 describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () => {
@@ -852,6 +1027,640 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
     const ui = await montar($)
     expect(await cabecera(ui)).toMatch(/^HOY 182k · sal 0/)
     expect(filasModelos(await nodosDe(ui)).some(f => f.includes('DeepSeek'))).toBe(true)
+    await ui.unmount()
+  })
+})
+
+describe('metadatos por sesión del consumo', () => {
+  test('una respuesta anota meta:<sesión> con cuenta y proyecto y suma las de la misma hora', async ($, on) => {
+    const { guardados } = preparar(on, {})
+    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude-cuenta1' }))
+    on('session.root', () => ({ value: 'D:\\GitHub-Personal\\QCC' }))
+    motorResponde(on, 'claude-opus-5-5')
+
+    await paso($, 'claude-opus-5-5', 'high')
+    expect(guardados.get('meta:s1')).toEqual({
+      cuenta: '.claude-cuenta1',
+      proyecto: 'QCC',
+      respuestas: { [String(HORA_ACTUAL)]: 1 },
+      limites: [],
+    })
+
+    await paso($, 'claude-opus-5-5', 'high')
+    expect(guardados.get('meta:s1')).toEqual({
+      cuenta: '.claude-cuenta1',
+      proyecto: 'QCC',
+      respuestas: { [String(HORA_ACTUAL)]: 2 },
+      limites: [],
+    })
+  })
+
+  test('session.measure anota en meta los límites cuando cambian y no repite los mismos', async ($, on) => {
+    const { guardados } = preparar(on, {})
+    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude' }))
+    on('session.root', () => ({ value: 'D:\\x\\QCC' }))
+
+    await $.session.measure(MEDIDA)
+    expect(guardados.get('meta:s1')).toEqual({
+      cuenta: '.claude',
+      proyecto: 'QCC',
+      respuestas: {},
+      limites: [[AHORA, 23, 61]],
+    })
+
+    await $.session.measure(MEDIDA)
+    expect(guardados.get('meta:s1')).toEqual({
+      cuenta: '.claude',
+      proyecto: 'QCC',
+      respuestas: {},
+      limites: [[AHORA, 23, 61]],
+    })
+  })
+
+  test('en Semana la sesión de otra cuenta no suma y va a otra cuenta; sin meta, propia y meta inválida sí suman', async ($, on) => {
+    const h = String(HORA_ACTUAL)
+    const { guardados } = preparar(on, {
+      'uso:s1': { [HORA_ACTUAL]: { [K_HAIKU]: [50_000, 0, 0, 0] } },
+      // La sesión propia nunca se excluye aunque su meta diga otra cuenta; los límites coinciden para no reescribirla.
+      'meta:s1': { cuenta: '.claude-cuenta1', proyecto: 'P', respuestas: { [h]: 1 }, limites: [[AHORA, 23, 61]] },
+      'uso:s2': { [HORA_ACTUAL]: { [K_OPUS]: [2_000_000, 0, 0, 0] } },
+      'meta:s2': { cuenta: '.claude-cuenta1', proyecto: 'P', respuestas: { [h]: 5 }, limites: [] },
+      'uso:s3': { [HORA_ACTUAL]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+      'uso:s4': { [HORA_ACTUAL]: { [K_SONNET]: [200_000, 0, 0, 0] } },
+      'meta:s4': { cuenta: '.claude', proyecto: 'P', respuestas: { [h]: 2 }, limites: [] },
+      'uso:s5': { [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } },
+      'meta:s5': 'basura',
+    })
+    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude' }))
+    on('session.root', () => ({ value: 'D:\\x\\QCC' }))
+    await $.session.measure(MEDIDA)
+
+    const ui = await montar($)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 650k · sal 0/)
+    const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(textos).toContain('4 sesiones · 3 respuestas')
+    expect(textos).toContain('otra cuenta: 2M (aparte)')
+    expect(guardados.get('meta:s1')).toEqual({
+      cuenta: '.claude-cuenta1',
+      proyecto: 'P',
+      respuestas: { [h]: 1 },
+      limites: [[AHORA, 23, 61]],
+    })
+    await ui.unmount()
+  })
+})
+
+describe('/panel recuperar', () => {
+  const CONFIG = 'C:\\Users\\x\\.claude-cuenta1'
+  const HOME = 'C:\\Users\\x'
+  const RUTA = 'C:\\Users\\x\\.claude-cuenta1\\qcc-recuperar.json'
+  const VIEJA = new Date(2026, 4, 20, 10).getTime()
+  const DIA_VIEJO = new Date(2026, 4, 20).getTime()
+
+  /** Simula el proceso de recuperación y anota las escrituras de `$.fs.write` y las corridas. */
+  function motorRecuperar(on: On, salida: string, exitCode = 0, alCorrer?: () => void) {
+    const corridas: string[][] = []
+    const escritos: { path: string; text: string }[] = []
+    const estado = { salida, exitCode }
+    on('env.get', () => ({ value: CONFIG }))
+    on('fs.write', (_$, e) => {
+      escritos.push({ path: e.path, text: e.text })
+
+      return { value: undefined }
+    })
+    on('process.run', (_$, e) => {
+      corridas.push([...e.argv])
+      alCorrer?.()
+
+      return {
+        value: {
+          exitCode: estado.exitCode,
+          stdout: estado.salida,
+          stderr: '',
+          isStdoutTruncated: false,
+          isStderrTruncated: false,
+        },
+      }
+    })
+
+    return { corridas, escritos, estado }
+  }
+
+  test('/panel recuperar escribe las conocidas, recupera vieja y reciente, respeta la ya anotada y repetir no duplica', async ($, on) => {
+    const { guardados } = preparar(
+      on,
+      {
+        'uso:conocida': { [HORA_ACTUAL]: { [K_HAIKU]: [1_000, 0, 0, 0] } },
+        'archivo:2026-04:previa': { previa: { [new Date(2026, 3, 10).getTime()]: { [K_HAIKU]: [2_000, 0, 0, 0] } } },
+      },
+      undefined,
+      { home: HOME },
+    )
+    const salida = JSON.stringify({
+      conocida: { [HORA_ACTUAL]: { [K_HAIKU]: [9_000, 0, 0, 0] } },
+      previa: { [HORA_ACTUAL]: { [K_HAIKU]: [9_000, 0, 0, 0] } },
+      nueva: {
+        [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+        [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] },
+      },
+    })
+    const { corridas, escritos } = motorRecuperar(on, salida)
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('Recuperada 1 sesión · 300k tokens.')
+    expect(escritos).toHaveLength(1)
+    expect(escritos[0]?.path).toBe(RUTA)
+    expect((JSON.parse(escritos[0]?.text ?? '') as string[]).sort()).toEqual(['conocida', 'previa', 's1'])
+    expect(JSON.parse(corridas[0]?.[3] ?? '')).toEqual([`${CONFIG}\\projects`, `${HOME}\\.claude\\projects`])
+    expect(corridas[0]?.[4]).toBe(RUTA)
+    expect(guardados.get('uso:nueva')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] } })
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: { [String(DIA_VIEJO)]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+    expect(guardados.get('uso:conocida')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [1_000, 0, 0, 0] } })
+    expect(guardados.get('archivo:2026-04:previa')).toEqual({
+      previa: { [String(new Date(2026, 3, 10).getTime())]: { [K_HAIKU]: [2_000, 0, 0, 0] } },
+    })
+
+    const segunda = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(segunda.text).toBe('No hay consumo por recuperar.')
+    expect(guardados.get('uso:nueva')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] } })
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: { [String(DIA_VIEJO)]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+  })
+
+  test('/panel recuperar devuelve el texto de error si el proceso falla o la salida no sirve; sin nada da vacío', async ($, on) => {
+    const { guardados } = preparar(on, {}, undefined, { home: HOME })
+    const { escritos, estado } = motorRecuperar(on, '', 1)
+
+    const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(guardados.size).toBe(0)
+
+    estado.exitCode = 0
+    estado.salida = 'no es json'
+    const invalida = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(invalida.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+
+    estado.salida = '{}'
+    const vacia = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(vacia.text).toBe('No hay consumo por recuperar.')
+    expect(escritos).toHaveLength(3)
+    expect(escritos.every(e => e.path === RUTA)).toBe(true)
+  })
+
+  test('si falla un archivo borra lo escrito de esa sesión, da error y al repetir recupera todo', async ($, on) => {
+    let falloPendiente = true
+    const { guardados } = preparar(
+      on,
+      {},
+      undefined,
+      { home: HOME },
+      clave => {
+        if (falloPendiente && clave === 'archivo:2026-05:nueva') {
+          falloPendiente = false
+
+          return true
+        }
+
+        return false
+      },
+    )
+    const VIEJA_ABRIL = new Date(2026, 3, 10, 10).getTime()
+    const DIA_ABRIL = new Date(2026, 3, 10).getTime()
+    const salida = JSON.stringify({
+      nueva: {
+        [VIEJA_ABRIL]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+        [VIEJA]: { [K_HAIKU]: [50_000, 0, 0, 0] },
+        [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] },
+      },
+    })
+    motorRecuperar(on, salida)
+
+    const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(guardados.size).toBe(1)
+    expect(guardados.get('recuperando:nueva')).toBe(true)
+
+    const reintento = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(reintento.text).toBe('Recuperada 1 sesión · 350k tokens.')
+    expect(guardados.has('recuperando:nueva')).toBe(false)
+    expect(guardados.get('archivo:2026-04:nueva')).toEqual({
+      nueva: { [String(DIA_ABRIL)]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: { [String(DIA_VIEJO)]: { [K_HAIKU]: [50_000, 0, 0, 0] } },
+    })
+    expect(guardados.get('uso:nueva')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] } })
+  })
+
+  test('si fallan el uso y el borrado del rollback, el reintento recupera lo reciente sin duplicar lo viejo', async ($, on) => {
+    let falloUso = true
+    let falloBorrado = true
+    const { guardados } = preparar(
+      on,
+      {},
+      undefined,
+      { home: HOME },
+      clave => {
+        if (falloUso && clave === 'uso:nueva') {
+          falloUso = false
+
+          return true
+        }
+
+        return false
+      },
+      clave => {
+        if (falloBorrado && clave === 'archivo:2026-05:nueva') {
+          falloBorrado = false
+
+          return true
+        }
+
+        return false
+      },
+    )
+    const salida = JSON.stringify({
+      nueva: {
+        [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+        [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] },
+      },
+    })
+    motorRecuperar(on, salida)
+
+    const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(guardados.get('recuperando:nueva')).toBe(true)
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: { [String(DIA_VIEJO)]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+    expect(guardados.has('uso:nueva')).toBe(false)
+
+    const reintento = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(reintento.text).toBe('Recuperada 1 sesión · 300k tokens.')
+    expect(guardados.has('recuperando:nueva')).toBe(false)
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: { [String(DIA_VIEJO)]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+    expect(guardados.get('uso:nueva')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] } })
+  })
+
+  test('con marca y uso: ya anotado suma solo las horas anteriores, informa lo escrito y repetir no duplica', async ($, on) => {
+    let falloUso = true
+    const { guardados } = preparar(on, {}, undefined, { home: HOME }, clave => {
+      const falla = falloUso && clave === 'uso:nueva'
+      if (falla) falloUso = false
+
+      return falla
+    })
+    const HACE_48H = HORA_ACTUAL - 2 * DIA_MS
+    const vieja = { [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] } }
+    const reciente = { [HACE_48H]: { [K_HAIKU]: [200_000, 0, 0, 0] } }
+    const { estado } = motorRecuperar(on, JSON.stringify({ nueva: { ...vieja, ...reciente } }))
+
+    const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect([...guardados.keys()]).toEqual(['recuperando:nueva'])
+
+    // La sesión se reanuda y anota 5k con su esfuerzo; el transcript trae los mismos 5k sin él.
+    const reanudada = { [HORA_ACTUAL]: { 'claude-haiku-5-5|high': [5_000, 0, 0, 0] } }
+    guardados.set('uso:nueva', reanudada)
+    estado.salida = JSON.stringify({
+      nueva: { ...vieja, ...reciente, [HORA_ACTUAL]: { [K_HAIKU]: [5_000, 0, 0, 0] } },
+    })
+
+    const reintento = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(reintento.text).toBe('Recuperada 1 sesión · 300k tokens.')
+    expect(guardados.has('recuperando:nueva')).toBe(false)
+    expect(guardados.get('uso:nueva')).toEqual({ ...reciente, ...reanudada })
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: { [String(DIA_VIEJO)]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+
+    const repetida = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(repetida.text).toBe('No hay consumo por recuperar.')
+    expect(guardados.get('uso:nueva')).toEqual({ ...reciente, ...reanudada })
+  })
+
+  test('lo que la sesión anota mientras se archiva no se pisa al escribir uso:', async ($, on) => {
+    const anotado = { [HORA_ACTUAL]: { [K_HAIKU]: [5_000, 0, 0, 0] } }
+    const { guardados } = preparar(on, {}, undefined, { home: HOME }, clave => {
+      if (clave === 'archivo:2026-05:nueva') guardados.set('uso:nueva', anotado)
+
+      return false
+    })
+    const reciente = { [HORA_ACTUAL - DIA_MS]: { [K_HAIKU]: [200_000, 0, 0, 0] } }
+    motorRecuperar(
+      on,
+      JSON.stringify({ nueva: { [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] }, ...reciente, ...anotado } }),
+    )
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('Recuperada 1 sesión · 300k tokens.')
+    expect(guardados.get('uso:nueva')).toEqual({ ...reciente, ...anotado })
+  })
+
+  test('una marca sobrante con uso: completo se borra sin escribir ni contar la sesión', async ($, on) => {
+    const uso = { [HORA_ACTUAL]: { [K_HAIKU]: [5_000, 0, 0, 0] } }
+    const { guardados } = preparar(on, { 'uso:nueva': uso, 'recuperando:nueva': true }, undefined, { home: HOME })
+    motorRecuperar(on, JSON.stringify({ nueva: uso }))
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No hay consumo por recuperar.')
+    expect([...guardados.entries()]).toEqual([['uso:nueva', uso]])
+  })
+
+  test('con marca y uso: anterior a la retención, el archivado siguiente no pisa lo recuperado de ese día', async ($, on) => {
+    const anotado = { [VIEJA + 3 * HORA_MS]: { [K_HAIKU]: [5_000, 0, 0, 0] } }
+    const { guardados, reloj } = preparar(
+      on,
+      { 'uso:nueva': anotado, 'recuperando:nueva': true },
+      undefined,
+      { home: HOME },
+    )
+    motorRecuperar(
+      on,
+      JSON.stringify({
+        nueva: {
+          [VIEJA - DIA_MS]: { [K_HAIKU]: [50_000, 0, 0, 0] },
+          [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+          ...anotado,
+        },
+      }),
+    )
+    motorSesion(on)
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('Recuperada 1 sesión · 150k tokens.')
+    expect(guardados.has('recuperando:nueva')).toBe(false)
+
+    await iniciar($)
+    await reloj.settle()
+    expect(guardados.has('uso:nueva')).toBe(false)
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: {
+        [String(new Date(2026, 4, 19).getTime())]: { [K_HAIKU]: [50_000, 0, 0, 0] },
+        [String(DIA_VIEJO)]: { [K_HAIKU]: [105_000, 0, 0, 0] },
+      },
+    })
+  })
+
+  test('con marca, los días viejos que uso: no tiene van al archivo aunque sean posteriores a su hora más vieja', async ($, on) => {
+    const anotado = {
+      [VIEJA + 3 * HORA_MS]: { [K_HAIKU]: [5_000, 0, 0, 0] },
+      [VIEJA + DIA_MS]: { [K_HAIKU]: [3_000, 0, 0, 0] },
+      [HORA_ACTUAL]: { [K_HAIKU]: [7_000, 0, 0, 0] },
+    }
+    const { guardados, reloj } = preparar(
+      on,
+      { 'uso:nueva': anotado, 'recuperando:nueva': true },
+      undefined,
+      { home: HOME },
+    )
+    motorRecuperar(
+      on,
+      JSON.stringify({
+        nueva: {
+          ...anotado,
+          [VIEJA]: { [K_HAIKU]: [20_000, 0, 0, 0] },
+          [VIEJA + 2 * DIA_MS]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+        },
+      }),
+    )
+    motorSesion(on)
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('Recuperada 1 sesión · 120k tokens.')
+
+    await iniciar($)
+    await reloj.settle()
+    expect(guardados.get('uso:nueva')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [7_000, 0, 0, 0] } })
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: {
+        [String(DIA_VIEJO)]: { [K_HAIKU]: [25_000, 0, 0, 0] },
+        [String(new Date(2026, 4, 21).getTime())]: { [K_HAIKU]: [3_000, 0, 0, 0] },
+        [String(new Date(2026, 4, 22).getTime())]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+      },
+    })
+  })
+
+  test('una sesión sin marca con uso: escrito por otra terminal al entrar en enFila se salta sin escribir ni contar', async ($, on) => {
+    const { guardados } = preparar(on, {}, undefined, { home: HOME })
+    const yaEscrito = { [HORA_ACTUAL]: { [K_HAIKU]: [999_000, 0, 0, 0] } }
+    const salida = JSON.stringify({
+      nueva: {
+        [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+        [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] },
+      },
+    })
+    motorRecuperar(on, salida, 0, () => {
+      guardados.set('uso:nueva', yaEscrito)
+    })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No hay consumo por recuperar.')
+    expect([...guardados.keys()]).toEqual(['uso:nueva'])
+    expect(guardados.get('uso:nueva')).toEqual(yaEscrito)
+  })
+
+  for (const n of [20, 200]) {
+    test(`los store.get de recuperar no crecen con el cuadrado de las sesiones (${n})`, async ($, on) => {
+      const { guardados, lecturas } = preparar(on, {}, undefined, { home: HOME })
+      const recuperado: Record<string, unknown> = {}
+      for (let i = 0; i < n; i++) {
+        recuperado[`s${1000 + i}`] = {
+          [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] },
+        }
+      }
+      motorRecuperar(on, JSON.stringify(recuperado))
+
+      const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+      expect(r.text.startsWith(`Recuperadas ${n} sesiones · `)).toBe(true)
+      expect(guardados.size).toBe(2 * n)
+      expect(lecturas.claves).toBeLessThanOrEqual(4)
+      expect(lecturas.get).toBeLessThan(n * 10)
+    })
+  }
+})
+
+describe('pestaña Flujos', () => {
+  const REGISTROS = 'D:\\reg'
+  const CORRIDAS: CorridaFlujo[] = [
+    { flujo: 'impl-n', t: AHORA - 60_000, tokens: 120_000_000, minutos: 44.6, aprobado: true, commits: 0, error: false },
+    { flujo: 'commit', t: AHORA - 30_000, tokens: 0, minutos: 0, aprobado: null, commits: 2, error: false },
+  ]
+
+  /** `process.run` de la lectura de registros: anota las corridas y responde `estado.corridas` (o `estado.stdout`) con `estado.exitCode`; con `estado.lanza`, falla al arrancar. */
+  function motorFlujos(on: On, corridas: CorridaFlujo[] = CORRIDAS) {
+    const procesos: string[][] = []
+    const estado: { corridas: CorridaFlujo[]; exitCode: number; stdout?: string; lanza?: boolean } = { corridas, exitCode: 0 }
+    on('env.get', () => ({ value: REGISTROS }))
+    on('process.run', (_$, e) => {
+      procesos.push([...e.argv])
+      if (estado.lanza === true) throw new Error('fallo simulado del proceso')
+
+      return {
+        value: {
+          exitCode: estado.exitCode,
+          stdout: estado.stdout ?? JSON.stringify(estado.corridas),
+          stderr: '',
+          isStdoutTruncated: false,
+          isStderrTruncated: false,
+        },
+      }
+    })
+
+    return { procesos, estado }
+  }
+
+  /** Espera a que un nodo de texto tenga `texto`; sin él, devuelve los nodos tal cual. */
+  async function conTexto(ui: Mounted, texto: string) {
+    for (let i = 0; i < 100; i++) {
+      const nodos = await nodosDe(ui)
+      if (nodos.some(n => n.type === 'Text' && n.text === texto)) return nodos
+      await new Promise(r => setTimeout(r, 0))
+    }
+
+    return nodosDe(ui)
+  }
+
+  test('al elegir Flujos se lanza el proceso y salen las líneas exactas de dos flujos', async ($, on) => {
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    const { procesos } = motorFlujos(on)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+    expect(procesos).toEqual([])
+
+    const boton = await ui.find({ type: 'Button', key: 'pestana-flujos' })
+    expect(boton?.props.label).toBe('Flujos')
+    expect(boton?.props.hotkey).toBe('f')
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, 'impl-n · 1 corrida · 120M')
+
+    expect(procesos).toEqual([comando(REGISTROS)])
+    expect(await ui.find({ type: 'Box', key: 'tarjeta-flujos' })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'periodo-semana' })).toBeDefined()
+    const inicio = nodos.findIndex(n => n.key === 'flujos-lista')
+    expect(inicio).toBeGreaterThan(-1)
+    const lineas = nodos.slice(inicio).filter(n => n.type === 'Text')
+    expect(lineas.map(n => n.text)).toEqual([
+      'impl-n · 1 corrida · 120M',
+      '45 min · 100 % aprobadas',
+      'commit · 1 corrida',
+      '2 commits · 0 con error',
+    ])
+    expect(lineas[0]?.props.bold).toBe(true)
+    expect(lineas[1]?.props.dimColor).toBe(true)
+    expect(nodos.find(n => n.type === 'Box' && n.key === 'flujo-commit')?.props.marginTop).toBe(1)
+    await ui.unmount()
+  })
+
+  test('el periodo Hoy excluye una corrida vieja y Todo la vuelve a incluir sin releer el proceso', async ($, on) => {
+    const corridas: CorridaFlujo[] = [
+      ...CORRIDAS,
+      { flujo: 'auditar', t: AHORA - DIA_MS, tokens: 300, minutos: 45, aprobado: null, commits: 0, error: false },
+    ]
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    const { procesos } = motorFlujos(on, corridas)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+    await ui.press({ key: 'pestana-flujos' })
+    await conTexto(ui, 'impl-n · 1 corrida · 120M')
+    expect((await nodosDe(ui)).some(n => n.text.startsWith('auditar ·'))).toBe(true)
+
+    await ui.press({ key: 'periodo-hoy' })
+    expect((await nodosDe(ui)).some(n => n.text.startsWith('auditar ·'))).toBe(false)
+    expect((await nodosDe(ui)).some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
+
+    await ui.press({ key: 'periodo-todo' })
+    expect((await conTexto(ui, 'auditar · 1 corrida · 300')).some(n => n.text.startsWith('auditar · 1 corrida · 300'))).toBe(true)
+    expect(procesos).toEqual([comando(REGISTROS)])
+    await ui.unmount()
+  })
+
+  test('sin corridas la tarjeta dice «sin corridas en este periodo»', async ($, on) => {
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    motorFlujos(on, [])
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, 'sin corridas en este periodo')
+    expect(nodos.some(n => n.type === 'Text' && n.text === 'sin corridas en este periodo')).toBe(true)
+    await ui.unmount()
+  })
+
+  const FALLOS: [string, { exitCode?: number; stdout?: string; lanza?: boolean }][] = [
+    ['un proceso con código de error', { exitCode: 1 }],
+    ['una salida que no es JSON', { stdout: 'no es json' }],
+    ['un proceso que no arranca', { lanza: true }],
+  ]
+  for (const [nombre, fallo] of FALLOS) {
+    test(`${nombre} deja «no se pudieron leer los registros» y la lectura siguiente lo quita`, async ($, on) => {
+      const { reloj } = preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+      const { procesos, estado } = motorFlujos(on)
+      Object.assign(estado, fallo)
+      motorSesion(on)
+      await iniciar($)
+      const ui = await montar($, { pulsar: false })
+
+      await ui.press({ key: 'pestana-flujos' })
+      const nodos = await conTexto(ui, 'no se pudieron leer los registros')
+      expect(nodos.some(n => n.type === 'Text' && n.text === 'no se pudieron leer los registros')).toBe(true)
+      expect(nodos.some(n => n.text === 'sin corridas en este periodo')).toBe(false)
+      expect(procesos).toEqual([comando(REGISTROS)])
+
+      Object.assign(estado, { exitCode: 0, stdout: undefined, lanza: false })
+      await reloj.advance(30_000)
+      await reloj.settle()
+      const despues = await conTexto(ui, 'impl-n · 1 corrida · 120M')
+      expect(despues.some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
+      expect(despues.some(n => n.text === 'no se pudieron leer los registros')).toBe(false)
+      await ui.unmount()
+    })
+  }
+
+  test('en Inicio y otras pestañas no se lanza el proceso; en el tick solo con Flujos abierta', async ($, on) => {
+    const { reloj } = preparar(on, { ...USO, 'prefs:pestana': 'inicio' }, undefined, { home: 'C:\\Users\\x' })
+    const { procesos } = motorFlujos(on)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    expect(procesos).toEqual([])
+
+    await ui.press({ key: 'pestana-consumo' })
+    await ui.press({ key: 'pestana-inicio' })
+    await reloj.advance(30_000)
+    await reloj.settle()
+    expect(procesos).toEqual([])
+
+    await ui.press({ key: 'pestana-flujos' })
+    await conTexto(ui, 'impl-n · 1 corrida · 120M')
+    expect(procesos).toEqual([comando(REGISTROS)])
+
+    await reloj.advance(30_000)
+    await reloj.settle()
+    expect(procesos).toEqual([comando(REGISTROS), comando(REGISTROS)])
+
+    await ui.press({ key: 'pestana-inicio' })
+    await reloj.advance(30_000)
+    await reloj.settle()
+    expect(procesos).toEqual([comando(REGISTROS), comando(REGISTROS)])
+    await ui.unmount()
+  })
+
+  test('al abrir sesión con Flujos guardada se leen los registros y se abre esa pestaña', async ($, on) => {
+    preparar(on, { ...USO, 'prefs:pestana': 'flujos' }, undefined, { home: 'C:\\Users\\x' })
+    const { procesos } = motorFlujos(on)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    expect((await ui.find({ type: 'Button', key: 'pestana-flujos' }))?.props.variant).toBe('primary')
+    await conTexto(ui, 'commit · 1 corrida')
+    expect(procesos).toEqual([comando(REGISTROS)])
     await ui.unmount()
   })
 })

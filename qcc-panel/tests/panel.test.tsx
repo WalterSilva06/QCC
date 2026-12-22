@@ -1213,7 +1213,7 @@ describe('consumo', () => {
     const fila = deConsumo.slice(i, deConsumo.indexOf('origen', i))
     expect(fila.some(t => t.includes('· sub'))).toBe(false)
     expect(fila[1]).toMatch(/^█+$/)
-    expect(fila.find(t => t.trim().endsWith('200k'))).toBe('200k'.padStart(7))
+    expect(fila.find(t => t.trim().endsWith('200k'))).toBe('200k'.padStart(6))
     await ui.unmount()
   })
 
@@ -1269,15 +1269,15 @@ describe('consumo', () => {
 
     expect(sub.map(n => n.text)).toEqual(['██'])
     expect(tramos.map(tramoDeBarra)).toEqual([
-      ['claude', '███'],
+      ['claude', '█'],
       ['purple_FOR_SUBAGENTS_ONLY', '██'],
-      [FONDO_VACIO, ' '.repeat(4)],
+      [FONDO_VACIO, '   '],
     ])
-    // Principal + sub + vacío = el ancho de la barra (9).
-    expect(tramos.reduce((suma, n) => suma + (n.text ?? '').length, 0)).toBe(9)
+    // Principal + sub + vacío = el ancho de la barra (6).
+    expect(tramos.reduce((suma, n) => suma + (n.text ?? '').length, 0)).toBe(6)
 
-    // La fila sin subagente conserva su único Text de barra y llena las 9 celdas.
-    expect(tramosDe(filaSonnet).map(tramoDeBarra)).toEqual([['claude', '█████████']])
+    // La fila sin subagente conserva su único Text de barra y llena las 6 celdas.
+    expect(tramosDe(filaSonnet).map(tramoDeBarra)).toEqual([['claude', '██████']])
     await ui.unmount()
   })
 
@@ -1343,14 +1343,14 @@ describe('consumo', () => {
     expect(sem).toBeGreaterThan(-1)
     expect(textos[sem]).toBe('SEMANA 500k · sal 2k')
 
-    // Consumo: barra contra la fila mayor (Sonnet 400k): Sonnet llena 7 celdas y Opus 100k (25 %) lleva 2.
+    // Consumo: barra contra la fila mayor (Sonnet 400k): Sonnet llena 4 celdas y Opus 100k (25 %) lleva 1.
     // Las etiquetas van rellenadas al largo común («low» al ancho de «medium», «Opus» al de «Sonnet»).
     const j = textos.indexOf('Sonnet 5.5 low   ', sem)
     expect(j).toBeGreaterThan(sem)
-    expect(textos.slice(j, j + 3)).toEqual(['Sonnet 5.5 low   ', '███████', '   400k'])
+    expect(textos.slice(j, j + 4)).toEqual(['Sonnet 5.5 low   ', '████', '  400k', ' 80%'])
     const k = textos.indexOf('Opus   5.5 medium', sem)
     expect(k).toBeGreaterThan(j)
-    expect(textos.slice(k, k + 4)).toEqual(['Opus   5.5 medium', '██', '     ', '   100k'])
+    expect(textos.slice(k, k + 5)).toEqual(['Opus   5.5 medium', '█', '   ', '  100k', ' 20%'])
     await ui.unmount()
   })
 
@@ -2835,9 +2835,9 @@ describe('pestañas y agentes en el panel', () => {
       return { claves, botones }
     }
 
-    // [ Inicio ] 10 + [ Consumo ] 11 = 21.
-    expect(await filas(21)).toEqual({ claves: ['pestanas-0'], botones: ['pestana-inicio', 'pestana-consumo'] })
-    expect((await filas(20)).claves).toEqual(['pestanas-0', 'pestanas-1'])
+    // [ Inicio ] 10 + [ Consumo ] 11 = 21; con [ Flujos ] 11 suma 32.
+    expect(await filas(21)).toEqual({ claves: ['pestanas-0', 'pestanas-2'], botones: ['pestana-inicio', 'pestana-consumo', 'pestana-flujos'] })
+    expect((await filas(20)).claves).toEqual(['pestanas-0', 'pestanas-1', 'pestanas-2'])
   })
 
   test('ninguna pestaña tiene el botón «Carpeta» ni su pie', async ($, on) => {
@@ -2872,6 +2872,7 @@ describe('pestañas y agentes en el panel', () => {
     expect(botones.filter(b => (b.key ?? '').startsWith('pestana-')).map(b => [b.props.label, b.props.hotkey])).toEqual([
       ['Inicio', 'i'],
       ['Consumo', 'c'],
+      ['Flujos', 'f'],
     ])
     expect(arbol.filter(n => n.type === 'Box' && (n.key ?? '').startsWith('pestanas-')).map(n => n.key)).toEqual(['pestanas-0'])
 
@@ -2898,6 +2899,7 @@ describe('pestañas y agentes en el panel', () => {
     expect(botones.filter(b => (b.key ?? '').startsWith('pestana-')).map(b => [b.props.variant, b.props.dimColor])).toEqual([
       ['primary', undefined],
       [undefined, true],
+      [undefined, true],
     ])
 
     // La cabecera de la sesión reúne modelo y esfuerzo en una fila.
@@ -2913,7 +2915,7 @@ describe('pestañas y agentes en el panel', () => {
     const pos = (f: (n: (typeof consumo)[number]) => boolean) => consumo.findIndex(f)
     expect(pos(n => n.type === 'Button' && n.key === 'pestana-inicio')).toBeLessThan(pos(n => n.type === 'Text' && /^5h/.test(n.text ?? '')))
 
-    // A 32 columnas los dos caben en una fila (21).
+    // A 32 columnas los tres caben en una fila (32).
     await ui.unmount()
     const estrecho = await $.ui.mount({ ...PANE, surface: 'terminal' })
     expect(
@@ -4667,7 +4669,7 @@ describe('opencode en el panel', () => {
 
   const cabecera = (nodos: Nodo[]) => nodos.find(n => n.key === 'cabecera-panel')?.text
 
-  test('sin extensión, con datos null o de otra forma, las tres pestañas se dibujan iguales', async ($, on) => {
+  test('sin extensión, con datos null o de otra forma, Inicio, Consumo y Agentes se dibujan iguales', async ($, on) => {
     const { extension } = preparar(on, undefined, USO_CLAUDE)
     await $.session.measure(MEDIDA)
     await lanzar($, 'Revisar API')
@@ -4715,12 +4717,12 @@ describe('opencode en el panel', () => {
     const nodos = await dibujar($, 'consumo')
 
     expect(cajasCon(nodos, 's-')).toEqual([
-      'DeepSeek 4.1 medium█████████████ 400k',
-      'Opus 5.5 high ██████████ 300k',
-      'GLM 5.3 — ███████ 200k',
-      'Sonnet 5.5 low ███ 100k',
+      'DeepSeek 4.1 medium████ 400k 100k 40%',
+      'Opus 5.5 high ███ 300k 100k 30%',
+      'GLM 5.3 — ██ 200k 0 20%',
+      'Sonnet 5.5 low █ 100k 0 10%',
     ])
-    expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[13, 0], [10, 3], [7, 6], [3, 10]])
+    expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[4, 0], [3, 1], [2, 2], [1, 3]])
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 1M · sal 200k',
       expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
@@ -4771,10 +4773,10 @@ describe('opencode en el panel', () => {
     const nodos = await dibujar($, 'consumo')
 
     expect(cajasCon(nodos, 's-')).toEqual([
-      'DeepSeek 4.1 medium█████████████ 400k',
-      'GLM 5.3 — ███████ 200k',
+      'DeepSeek 4.1 medium████ 400k 100k 67%',
+      'GLM 5.3 — ██ 200k 0 33%',
     ])
-    expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[13, 0], [7, 6]])
+    expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[4, 0], [2, 2]])
     expect(textosDesde(nodos, 'tabla-s')).not.toContain('sin respuestas anotadas todavía')
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 600k · sal 100k',
