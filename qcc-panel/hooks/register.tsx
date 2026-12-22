@@ -230,16 +230,13 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
     }
     const archivos = new Map<string, Registro>()
     if (p === 'mes' || p === 'anio' || p === 'todo') {
-      let clavesArchivo: string[]
-      if (p === 'todo') {
-        clavesArchivo = claves.filter(k => k.startsWith(PREFIJO_ARCHIVO))
-      } else {
+      let clavesArchivo = claves.filter(k => k.startsWith(PREFIJO_ARCHIVO))
+      if (p !== 'todo') {
         const rangoBase = rangoPeriodo(p, limites, t, null)
-        clavesArchivo = mesesEnRango(Math.min(rangoBase.desde, rangoBase.anterior?.desde ?? rangoBase.desde), t)
-          .map(mes => `${PREFIJO_ARCHIVO}${mes}`)
+        const meses = mesesEnRango(Math.min(rangoBase.desde, rangoBase.anterior?.desde ?? rangoBase.desde), t)
+        clavesArchivo = clavesArchivo.filter(k => meses.includes(k.slice(PREFIJO_ARCHIVO.length).split(':')[0] ?? ''))
       }
       for (const k of clavesArchivo) {
-        if (!claves.includes(k)) continue
         for (const [id, r] of Object.entries(comoArchivo(await $.store.get(k)))) {
           archivos.set(id, { ...(archivos.get(id) ?? {}), ...r })
         }
@@ -281,7 +278,10 @@ async function marcarActividad($: EngineInterface, cambio: (a: Actividad, t: num
   }
 }
 
-/** Lo de hace más de 15 días se archiva por día en `archivo:AAAA-MM`: la semana del límite nunca mira tan atrás. */
+/**
+ * Lo de hace más de 15 días se archiva por día en `archivo:AAAA-MM:<sesión>`: la semana del límite nunca
+ * mira tan atrás. La clave lleva la sesión para que dos terminales no se pisen: `enFila` solo ordena este proceso.
+ */
 async function archivarStore($: EngineInterface) {
   await enFila(async () => {
     const corte = inicioDeDia((await $.clock.now()) - RETENCION_MS)
@@ -297,7 +297,7 @@ async function archivarStore($: EngineInterface) {
         porMes.set(mes, { ...(porMes.get(mes) ?? {}), [dia]: porClave })
       }
       for (const [mes, diasDelMes] of porMes) {
-        const kArchivo = `${PREFIJO_ARCHIVO}${mes}`
+        const kArchivo = `${PREFIJO_ARCHIVO}${mes}:${id}`
         const archivo = comoArchivo(await $.store.get(kArchivo))
         archivo[id] = { ...(archivo[id] ?? {}), ...diasDelMes }
         await $.store.set(kArchivo, archivo)

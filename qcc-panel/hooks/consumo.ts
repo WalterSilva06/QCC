@@ -26,7 +26,7 @@ export type NivelEsfuerzo = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | number
 
 export const PREFIJO = 'uso:'
 
-/** Prefijo de las claves del archivo mensual: `archivo:AAAA-MM`. */
+/** Prefijo de las claves del archivo mensual: `archivo:AAAA-MM:<sesión>`; también se leen las `archivo:AAAA-MM`, con varias sesiones. */
 export const PREFIJO_ARCHIVO = 'archivo:'
 
 /** `AAAA-MM` del mes local de `ms`. */

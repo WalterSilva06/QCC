@@ -189,25 +189,6 @@ export function duracion(ms: number): string {
   return s > 0 ? `${min} min ${s} s` : `${min} min`
 }
 
-const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
-
-/** Hora local del reinicio: «14:30», o con el día delante si no es hoy («vie 10, 09:00»). */
-export function cuando(desde: number, hasta: number): string {
-  const fin = new Date(hasta)
-  const hoy = new Date(desde)
-  const hora = `${dos(fin.getHours())}:${dos(fin.getMinutes())}`
-  const mismoDia =
-    fin.getFullYear() === hoy.getFullYear() &&
-    fin.getMonth() === hoy.getMonth() &&
-    fin.getDate() === hoy.getDate()
-
-  return mismoDia ? hora : `${DIAS[fin.getDay()]} ${fin.getDate()}, ${hora}`
-}
-
-function dos(n: number): string {
-  return n < 10 ? `0${n}` : String(n)
-}
-
 export function nombreCorto(kind: string): string {
   if (kind === 'five_hour') return '5h'
   if (kind === 'seven_day') return 'sem'

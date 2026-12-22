@@ -1435,7 +1435,7 @@ describe('consumo', () => {
     await ui.unmount()
   })
 
-  test('al abrir sesión, archivarStore archiva las horas viejas en archivo:AAAA-MM y no reescribe un uso reciente', async ($, on) => {
+  test('al abrir sesión, archivarStore archiva las horas viejas en archivo:AAAA-MM:<sesión> y no reescribe un uso reciente', async ($, on) => {
     const h = inicioDeHora(AHORA)
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1475,7 +1475,7 @@ describe('consumo', () => {
     const vieja = h - 16 * 86_400_000
     const fecha = new Date(vieja)
     const dia = new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate()).getTime()
-    const kArchivo = `archivo:${String(fecha.getFullYear()).padStart(4, '0')}-${String(fecha.getMonth() + 1).padStart(2, '0')}`
+    const kArchivo = `archivo:${String(fecha.getFullYear()).padStart(4, '0')}-${String(fecha.getMonth() + 1).padStart(2, '0')}:mezcla`
 
     expect(escritas).not.toContain('uso:reciente')
     expect(escritas).toContain('uso:mezcla')

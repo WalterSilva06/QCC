@@ -520,7 +520,7 @@ describe('pestaña Consumo con opencode', () => {
 })
 
 describe('pestaña Consumo: archivo mensual', () => {
-  test('al abrir sesión archiva por día en archivo:AAAA-MM lo de más de 15 días; repetir no cambia el archivo', async ($, on) => {
+  test('al abrir sesión archiva por día en archivo:AAAA-MM:<sesión> lo de más de 15 días; repetir no cambia el archivo', async ($, on) => {
     const vieja = new Date(2026, 4, 28, 14).getTime()
     const masVieja = new Date(2026, 4, 27, 9).getTime()
     const { guardados } = preparar(on, {
@@ -534,23 +534,58 @@ describe('pestaña Consumo: archivo mensual', () => {
 
     const reciente = { [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] } }
     const archivado = { s1: { [new Date(2026, 4, 28).getTime()]: { [K_SONNET]: [100_000, 0, 0, 0] } } }
-    expect(guardados.get('archivo:2026-05')).toEqual(archivado)
+    expect(guardados.get('archivo:2026-05:s1')).toEqual(archivado)
     expect(guardados.get('uso:s1')).toEqual(reciente)
 
     await iniciar($)
-    expect(guardados.get('archivo:2026-05')).toEqual(archivado)
+    expect(guardados.get('archivo:2026-05:s1')).toEqual(archivado)
     expect(guardados.get('uso:s1')).toEqual(reciente)
 
     // Más horas viejas: se suman al archivo sin perder los días ya archivados.
     guardados.set('uso:s1', { ...reciente, [masVieja]: { [K_SONNET]: [50_000, 0, 0, 0] } })
     await iniciar($)
-    expect(guardados.get('archivo:2026-05')).toEqual({
+    expect(guardados.get('archivo:2026-05:s1')).toEqual({
       s1: {
         ...archivado.s1,
         [new Date(2026, 4, 27).getTime()]: { [K_SONNET]: [50_000, 0, 0, 0] },
       },
     })
     expect(guardados.get('uso:s1')).toEqual(reciente)
+  })
+
+  test('cada sesión se archiva en su propia clave, la clave del mes sin sesión no se toca y Mes, Año y Todo las suman', async ($, on) => {
+    const dia1 = new Date(2026, 5, 1).getTime()
+    const sinSesion = {
+      s1: { [new Date(2026, 4, 20).getTime()]: { [K_SONNET]: [10_000, 0, 0, 0] } },
+      s3: { [new Date(2026, 4, 20).getTime()]: { [K_SONNET]: [20_000, 0, 0, 0] } },
+    }
+    const { guardados, escrituras } = preparar(on, {
+      'archivo:2026-05': sinSesion,
+      'archivo:2026-06': { s3: { [dia1]: { [K_SONNET]: [40_000, 0, 0, 0] } } },
+      'uso:s1': {
+        [new Date(2026, 4, 28, 14).getTime()]: { [K_SONNET]: [100_000, 0, 0, 0] },
+        [new Date(2026, 5, 1, 9).getTime()]: { [K_SONNET]: [200_000, 0, 0, 0] },
+      },
+      'uso:s2': { [new Date(2026, 5, 1, 9).getTime()]: { [K_HAIKU]: [400_000, 0, 0, 0] } },
+    })
+    motorSesion(on)
+    await iniciar($)
+
+    expect(guardados.get('archivo:2026-05')).toEqual(sinSesion)
+    expect(escrituras).not.toContain('archivo:2026-05')
+    expect(escrituras).not.toContain('archivo:2026-06')
+    expect(guardados.get('archivo:2026-06:s1')).toEqual({ s1: { [dia1]: { [K_SONNET]: [200_000, 0, 0, 0] } } })
+    expect(guardados.get('archivo:2026-06:s2')).toEqual({ s2: { [dia1]: { [K_HAIKU]: [400_000, 0, 0, 0] } } })
+
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    await ui.press({ key: 'periodo-mes' })
+    expect(await cabecera(ui)).toMatch(/^MES 640k · sal 0/)
+    for (const [key, titulo] of [['periodo-anio', 'AÑO'], ['periodo-todo', 'HISTÓRICO']] as const) {
+      await ui.press({ key })
+      expect(await cabecera(ui)).toMatch(new RegExp(`^${titulo} 770k · sal 0`))
+    }
+    await ui.unmount()
   })
 
   test('Mes, Año y Todo suman uso: y el archivo sin contar dos veces un día que uso: aún tiene', async ($, on) => {
