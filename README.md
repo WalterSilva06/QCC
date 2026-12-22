@@ -69,7 +69,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 
 <img align="right" width="330" src="docs/img/panel.svg" alt="Pestaña Inicio del panel: límites, contexto y sesión">
 
-`/panel` lo abre al costado de la conversación y `/panel carpeta` abre la carpeta del proyecto. Mostrarlo cuesta 0 tokens: solo mira los eventos que ya pasan por Claude Code (**Precisar** sí hace peticiones a la API de conteo). Tras un `/clear` o `/new` corre `/reload-plugins`, que deja unas líneas en la conversación.
+`/panel` lo abre al costado de la conversación, `/panel carpeta` abre la carpeta del proyecto y `/panel recuperar` importa el consumo anterior de los transcripts de Claude Code que el panel no tenía, archivando por día lo anterior a 15 días. Mostrarlo cuesta 0 tokens: solo mira los eventos que ya pasan por Claude Code (**Precisar** sí hace peticiones a la API de conteo). Tras un `/clear` o `/new` corre `/reload-plugins`, que deja unas líneas en la conversación.
 
 **En todas las pestañas**
 
@@ -88,13 +88,14 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 
 ![Pestañas Consumo y Agentes del panel](docs/img/panel-pestanas.svg)
 
-- **Consumo:** botones de periodo `[ Hoy ][ Semana ][ Mes ][ Año ][ Todo ]` y, en una sola vista sin scroll, la cabecera con la comparación contra el periodo anterior, la evolución en columnas, el consumo por modelo y esfuerzo y la composición (origen y tokens). Con `panel-opencode` suma también lo que corre en opencode. Las filas con menos del 0,5 % del total del periodo se juntan, si son 2 o más, en una fila «otros» (esfuerzo «—») al final de la tabla; una fila chica sola queda como está.
+- **Consumo:** botones de periodo `[ Hoy ][ Semana ][ Mes ][ Año ][ Todo ]` y, en una sola vista sin scroll, la cabecera con la comparación contra el periodo anterior, las líneas de resumen (pico y promedio o ritmo; en Mes, días activos y proyección; récord en Año y Todo; sesiones y respuestas), la evolución en columnas, la tabla por modelo y esfuerzo con total, salida y % de cada fila, y la composición (origen y tokens). En Semana, lo de otra cuenta de Claude va aparte, en su propia línea. Con `panel-opencode` suma también lo que corre en opencode. Las filas con menos del 0,5 % del total del periodo se juntan, si son 2 o más, en una fila «otros» (esfuerzo «—») al final de la tabla; una fila chica sola queda como está.
 - **Agentes:** los subagentes de la sesión (`▸` corriendo, `✓` listo, `✗` falló), con su tiempo, sus herramientas y su gasto, y los últimos 10 archivos editados. La pestaña sale cuando hay al menos un subagente, o un agente de opencode con `panel-opencode`.
+- **Flujos:** las corridas de `/impl`, `/auditar` y `/commit` por flujo y periodo: corridas, tokens, minutos y aprobadas; `/commit` muestra sus commits y errores, y `/auditar` sus detenidas.
 
 | Tecla | Qué hace |
 |---|---|
-| `i` · `c` · `a` | Pestañas Inicio, Consumo y Agentes. El panel recuerda la última. |
-| `h` · `s` · `m` · `y` · `t` | Periodo de Consumo: Hoy, Semana, Mes, Año y Todo; solo con Consumo abierta. |
+| `i` · `c` · `f` · `a` | Pestañas Inicio, Consumo, Flujos y Agentes. El panel recuerda la última. |
+| `h` · `s` · `m` · `y` · `t` | Periodo de Consumo y Flujos: Hoy, Semana, Mes, Año y Todo; solo con Consumo o Flujos abierta. |
 | `p` | **Precisar:** cambia la estimación del contexto por un conteo exacto. |
 
 El panel avisa una vez cuando el contexto pasa del 80 % y otra cuando pasa del 95 %. En una terminal angosta queda en una sola línea: `ctx 42% · 5h 30% (en 2 h) · sem 12% · esfuerzo high`. Todo el detalle está en [MODS.md](MODS.md).
@@ -106,7 +107,7 @@ El panel avisa una vez cuando el contexto pasa del 80 % y otra cuando pasa del 9
 - **Esta sesión:** suma lo vinculado a la sesión de Claude abierta con la misma tabla y la línea de subtotales. Lo de opencode cuenta en el tramo de subagentes de la sesión y en el tramo opencode de Consumo.
 - **Estado y ■:** el estado de la cabecera y el pulso cuentan a los agentes de opencode corriendo. En las filas de opencode de Consumo (Hoy y Semana), el ■ verde y ` xN` salen solo mientras corren agentes con ese modelo y esfuerzo y sin ellos la fila no lleva marca.
 - **Agentes:** la pestaña lista también los agentes de opencode, mezclados con los de Claude, el más reciente primero, con su estado, tiempo, tokens y modelo con esfuerzo, sin número de herramientas. El tope de 40 agentes vale para los dos juntos y la línea resumen los cuenta.
-- **Alcance:** en Consumo cuenta todo lo corrido en opencode, también lo lanzado a mano: Hoy y Semana por hora (los últimos 8 días) y Mes, Año y Todo por día (todo el historial de opencode); en la sesión, solo lo vinculado por `qcc-flujos`. La base de opencode es una sola para todas las cuentas de Claude.
+- **Alcance:** en Consumo cuenta todo lo corrido en opencode, también lo lanzado a mano: Hoy y Semana por hora (los últimos 15 días) y Mes, Año y Todo por día (todo el historial de opencode); en la sesión, solo lo vinculado por `qcc-flujos`. La base de opencode es una sola para todas las cuentas de Claude.
 - **Instalación:** `claude plugin install panel-opencode@qcc` la agrega y `claude plugin uninstall panel-opencode@qcc` la quita.
 
 ## /impl
@@ -220,7 +221,7 @@ Detalles en [FLUJOS.md](FLUJOS.md#commit).
 
 ## Límites y registros
 
-En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el de la semanal. El panel guarda ese % y cada corrida de `/impl` y `/auditar` dice cuánto subió.
+En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el de la semanal. El panel guarda ese % y cada corrida de `/impl` y `/auditar` dice cuánto subió. De cada sesión guarda además el proyecto, la cuenta de Claude, las respuestas y el historial de límites.
 
 ![Cómo se mide el % de límites de una corrida: el panel escribe qcc-limites.json y corrida.mjs lo lee al empezar y al cerrar](docs/img/limites.svg)
 
@@ -288,9 +289,10 @@ claude plugin test qcc-panel-opencode
 node --test "qcc-panel-opencode/tests/*.test.mjs"
 node --test "qcc-commit/herramientas/*.test.mjs"
 node --test "qcc-flujos/herramientas/*.test.mjs"
+node --test "qcc-panel/tests/*.test.mjs"
 ```
 
-Los ocho comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)). Aparte, `node --test qcc-flujos/herramientas/trabajar.humo.mjs` prueba `/impl-o:o` con opencode de verdad: gasta tokens y necesita red.
+Los nueve comandos tienen que terminar sin errores antes de dar algo por hecho (ver [AGENTS.md](AGENTS.md#verificar)). Aparte, `node --test qcc-flujos/herramientas/trabajar.humo.mjs` prueba `/impl-o:o` con opencode de verdad: gasta tokens y necesita red.
 
 ## Estructura
 

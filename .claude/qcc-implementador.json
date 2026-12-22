@@ -7,6 +7,7 @@
     { "nombre": "test panel-opencode", "cmd": "claude plugin test qcc-panel-opencode", "rutas": ["qcc-panel-opencode/**"] },
     { "nombre": "test qcc-commit", "cmd": "node --test \"qcc-commit/herramientas/*.test.mjs\"", "rutas": ["qcc-commit/**"], "paralelo": true },
     { "nombre": "test impl", "cmd": "node --test \"qcc-flujos/herramientas/*.test.mjs\"", "rutas": ["qcc-flujos/**", ".claude-plugin/**"], "paralelo": true },
-    { "nombre": "test panel-opencode node", "cmd": "node --test \"qcc-panel-opencode/tests/*.test.mjs\"", "rutas": ["qcc-panel-opencode/**"], "paralelo": true }
+    { "nombre": "test panel-opencode node", "cmd": "node --test \"qcc-panel-opencode/tests/*.test.mjs\"", "rutas": ["qcc-panel-opencode/**"], "paralelo": true },
+    { "nombre": "test panel node", "cmd": "node --test \"qcc-panel/tests/*.test.mjs\"", "rutas": ["qcc-panel/**"], "paralelo": true }
   ]
 }

@@ -2,7 +2,7 @@
 
 Herramientas personales para Claude Code, en plugins de un marketplace (`qcc`, en `.claude-plugin/marketplace.json`; se instalan con `claude plugin install <plugin>@qcc`). Los plugins y sus comandos tienen nombre corto, pero las carpetas conservan el largo. `commit` lleva `.claude-plugin/plugin.json`, `skills/`, `agents/`, `herramientas/` y `hooks/hooks.json`; `panel`, `.claude-plugin/plugin.json`, `hooks/`, `tests/` y `types/`; `panel-opencode`, extensión opcional de `panel`, `.claude-plugin/plugin.json`, `hooks/`, `tests/` y `types/`; la carpeta `qcc-flujos/` sirve a los tres plugins con `source: ./qcc-flujos`, los dos impl y `auditar-n`:
 
-- **`panel`** (carpeta `qcc-panel/`): mod con un panel lateral que muestra el contexto de la sesión, los límites de uso, el esfuerzo y el consumo de tokens. Comando `/panel`. Ver [MODS.md](MODS.md).
+- **`panel`** (carpeta `qcc-panel/`): mod con un panel lateral que muestra el contexto de la sesión, los límites de uso, el esfuerzo, el consumo de tokens y la vista de flujos. Comando `/panel`. Ver [MODS.md](MODS.md).
 - **`panel-opencode`** (carpeta `qcc-panel-opencode/`): extensión opcional del plugin `panel`; se instala con `claude plugin install panel-opencode@qcc` y se quita con `claude plugin uninstall panel-opencode@qcc`. Lee la base local de opencode en solo lectura, necesita Node 22.13 o posterior (en la rama 23, 23.5 o posterior) y el panel 0.42.0 o posterior, y deja el resultado en su `$.state`; el panel lo lee y lo suma a «Consumo» (todo lo corrido en opencode, también a mano), «Esta sesión» (solo lo vinculado por `qcc-flujos`) y la pestaña «Agentes». La base de opencode es una sola para todas las cuentas de Claude. Ver [MODS.md](MODS.md).
 - **`impl-n` e `impl-o`** (carpeta `qcc-flujos/`, compartida): se instalan por separado y cada uno trae un modo. Su manifiesto es su entrada en `marketplace.json`, que lista su skill de `impl/modos/` y sus agentes de `impl/roles/` (nombres que Claude Code no escanea solo, para que cada plugin cargue únicamente lo suyo); los dos comparten `herramientas/`; la `version` es la misma en las tres entradas de `qcc-flujos/`. `/impl-n:n`, el flujo principal y el recomendado, sin plan ni aprobación y con el esfuerzo de `/effort`, y su modo opencode (`/impl-o:o`, experimental y más barato en Claude: la sesión no explora ni edita; en opencode explora y hace los frentes `deepseek-v4.1-flash` (build 1214), el único modelo de DeepSeek que usa, con un asesor Opus antes del primer frente, Opus de escalada y un revisor Opus al final); las skills, su explorador, su asesor, su trabajador, su revisor, `corrida.mjs` (lo que la skill inyecta al empezar, el diff contra el estado inicial, el % de los límites que gastó y la fila de `registros/impl.jsonl`) y `trabajar.mjs` (lo que `/impl-o:o` corre en opencode), sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md#impl).
 - **`auditar-n`** (carpeta `qcc-flujos/`, `source: ./qcc-flujos`): el flujo `/auditar-n:n`, que audita el repo o lo que se le pida sin editar nada. La sesión, en Opus, reparte el mapa del repo entre inspectores `auditar-n:qcc-inspector` (Haiku low, de solo lectura), que devuelven sospechas con `ruta:línea` y cómo demostrarlas; un verificador `auditar-n:qcc-verificador` (Opus high, de solo lectura) abre cada una y la marca CONFIRMADA, SIN CONFIRMAR o DESCARTADA, y une las repetidas. La sesión escribe el informe en `~/.claude/flujos/auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`, fuera del repo, y la corrida anota su fila en `registros/auditar.jsonl`, aparte de `impl.jsonl`; `corrida.mjs --informe` imprime la ruta del informe. Sin hooks ni guardia. Ver [FLUJOS.md](FLUJOS.md).
@@ -56,6 +56,9 @@ qcc-panel/                        plugin panel
   hooks/limites.ts                puro: el snapshot de límites (qcc-limites.json) que lee /impl
   hooks/agentes.ts                puro: anotar los subagentes y los archivos tocados de la pestaña Agentes
   hooks/cache.ts                  puro: la cuenta regresiva del caché del prompt y su % de aciertos; los avisos de contexto
+  hooks/historial.ts              puro: metadatos por sesión (cuenta, proyecto, respuestas y límites)
+  hooks/recuperar.ts              puro: el script que lee los transcripts para /panel recuperar
+  hooks/flujos.ts                 puro: el script y el resumen de los registros de los flujos
   types/index.d.ts                tipos y contrato de $.state (PluginState['panel'])
   tests/panel.test.tsx            tests del panel (motor simulado)
   tests/consumo.test.tsx          tests de la lógica pura de consumo
@@ -65,6 +68,10 @@ qcc-panel/                        plugin panel
   tests/panel-consumo.test.tsx    tests de la pestaña Consumo del panel
   tests/opencode-consumo.test.tsx tests del consumo con los datos de panel-opencode
   tests/opencode-agentes.test.tsx tests de los agentes de opencode en el panel
+  tests/historial.test.tsx        tests de los metadatos por sesión
+  tests/recuperar.test.tsx        tests de la recuperación de los transcripts
+  tests/flujos.test.tsx           tests del resumen de los flujos
+  tests/codigo.test.mjs           tests en node de los scripts de recuperar.ts y flujos.ts
 qcc-panel-opencode/               extensión panel-opencode del plugin panel
   .claude-plugin/plugin.json      manifiesto
   hooks/hooks.json                { "modules": ["./register.tsx"] }
@@ -87,11 +94,12 @@ claude plugin test qcc-panel-opencode
 node --test "qcc-commit/herramientas/*.test.mjs"
 node --test "qcc-flujos/herramientas/*.test.mjs"
 node --test "qcc-panel-opencode/tests/*.test.mjs"
+node --test "qcc-panel/tests/*.test.mjs"
 ```
 
-Los ocho comandos tienen que terminar sin errores antes de dar algo por hecho. Qué no prueban los tests del panel está en [MODS.md](MODS.md#verificar).
+Los nueve comandos tienen que terminar sin errores antes de dar algo por hecho. Qué no prueban los tests del panel está en [MODS.md](MODS.md#verificar).
 
-`node --test qcc-flujos/herramientas/trabajar.humo.mjs` prueba `/impl-o:o` con opencode y flash de verdad: gasta tokens y necesita red, así que no es uno de los ocho y se corre aparte. Sin opencode o sin el modelo, se salta.
+`node --test qcc-flujos/herramientas/trabajar.humo.mjs` prueba `/impl-o:o` con opencode y flash de verdad: gasta tokens y necesita red, así que no es uno de los nueve y se corre aparte. Sin opencode o sin el modelo, se salta.
 
 ## Convenciones
 
@@ -102,6 +110,6 @@ Los ocho comandos tienen que terminar sin errores antes de dar algo por hecho. Q
 
 ## Flujo con /impl
 
-`.claude/qcc-implementador.json` define la verificación de `/impl` (validate marketplace → validate → validate panel-opencode → test → test panel-opencode → test qcc-commit → test impl → test panel-opencode node). Las reglas propias del repo (cómo buscar, motivos de rechazo) están en `.claude/qcc-implementador/`, un archivo por rol, y mandan junto con este archivo. `corrida.mjs` lee `.claude/implementador.json` y `.claude/implementador/` si `.claude/qcc-implementador*` no existe. Para cambios de documentación o pequeños, conviene trabajar directo en vez de usar el flujo completo.
+`.claude/qcc-implementador.json` define la verificación de `/impl` (validate marketplace → validate → validate panel-opencode → test → test panel-opencode → test qcc-commit → test impl → test panel-opencode node → test panel node). Las reglas propias del repo (cómo buscar, motivos de rechazo) están en `.claude/qcc-implementador/`, un archivo por rol, y mandan junto con este archivo. `corrida.mjs` lee `.claude/implementador.json` y `.claude/implementador/` si `.claude/qcc-implementador*` no existe. Para cambios de documentación o pequeños, conviene trabajar directo en vez de usar el flujo completo.
 
 **Reglas nuevas para `/impl`:** antes de sumar una regla a una skill o a un agente por un incidente, mira en `~/.claude/flujos/registros/impl.jsonl` y en los transcripts de sus corridas si la regla vigente sobre lo mismo se cumple; si no se cumple, se corrige esa en vez de sumar otra. La medida que justifica la regla va en el mensaje del commit, no en la documentación. Una regla que el historial muestra sin efecto (nunca se dispara o no cambia el resultado) se borra.
