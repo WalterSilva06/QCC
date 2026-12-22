@@ -3,7 +3,7 @@ name: n
 description: "Flujo /auditar-n:n: audita el proyecto sin editarlo; hasta 24 inspectores Haiku low en paralelo buscan sospechas, un verificador Opus high las confirma o descarta, el informe queda fuera del repo, en ~/.claude/flujos/auditorias, con el % de los límites que gastó y una fila en registros/auditar.jsonl. Solo cuando el usuario escribe /auditar-n:n; nunca por iniciativa propia."
 argument-hint: "[-p] [qué auditar]"
 model: opus
-allowed-tools: Read, Glob, Grep, Write, Agent, AskUserQuestion, TaskStop, Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*)
+allowed-tools: Read, Glob, Grep, Write, Agent, AskUserQuestion, Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*)
 ---
 
 # /auditar-n:n

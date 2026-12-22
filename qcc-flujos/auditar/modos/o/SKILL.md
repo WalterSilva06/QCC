@@ -4,7 +4,7 @@ description: "Flujo /auditar-o:o: /auditar-n:n gastando menos de Claude: audita 
 argument-hint: "[-p] [qué auditar]"
 model: sonnet
 effort: high
-allowed-tools: Read, Glob, Write, Agent, AskUserQuestion, TaskStop, Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*), Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs*)
+allowed-tools: Read, Glob, Write, Agent, AskUserQuestion, Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*), Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs*)
 ---
 
 # /auditar-o:o

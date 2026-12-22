@@ -4,7 +4,7 @@ description: Verificador de solo lectura de /auditar: confirma o descarta cada s
 tools: Read, Glob, Grep
 model: opus
 effort: high
-maxTurns: 80
+maxTurns: 200
 color: orange
 ---
 
