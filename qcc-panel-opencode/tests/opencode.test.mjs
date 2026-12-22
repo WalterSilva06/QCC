@@ -2,13 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { CODIGO, HORAS_REGISTRO, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
 
-test('HORAS_REGISTRO vale 192', () => {
-  assert.equal(HORAS_REGISTRO, 192)
+test('HORAS_REGISTRO vale 360', () => {
+  assert.equal(HORAS_REGISTRO, 360)
 })
 
 test('nombreModelo usa los nombres propios y deja el id en el resto', () => {
   assert.equal(nombreModelo('deepseek-v4.1-flash'), 'DeepSeek 4.1')
   assert.equal(nombreModelo('glm-5.3-flash'), 'GLM 5.3')
+  assert.equal(nombreModelo('muse-spark-1.3-contributor'), 'Muse 1.3')
   assert.equal(nombreModelo('muse-spark-1.3'), 'muse-spark-1.3')
   assert.equal(nombreModelo('constructor'), 'constructor')
   assert.equal(nombreModelo(''), '')
@@ -38,7 +39,7 @@ test('rutaVinculos prefiere FLUJOS_REGISTROS y si no usa home', () => {
 })
 
 test('comando pasa los valores como argumentos y no los pega al código', () => {
-  assert.deepEqual(comando('b', 'v', 'c', 192), ['node', '-e', CODIGO, 'b', 'v', 'c', '192'])
+  assert.deepEqual(comando('b', 'v', 'c', 360), ['node', '-e', CODIGO, 'b', 'v', 'c', '360'])
   assert.equal(CODIGO.includes('process.argv.slice(1)'), true)
   assert.equal(CODIGO.includes('readOnly: true'), true)
   assert.equal(CODIGO.includes('"b"'), false)
@@ -74,6 +75,7 @@ test('leerDatos valida y convierte un resultado correcto', () => {
       { id: 'ses_a', titulo: 'Uno', modelo: 'DeepSeek 4.1', esfuerzo: 'low', desde: 100, fin: 200, estado: 'listo', salida: 5, total: 50 },
       { id: 'ses_b', titulo: '', modelo: '', esfuerzo: '', desde: 300, estado: 'corriendo', salida: 0, total: 0 },
     ],
+    horas: HORAS_REGISTRO,
   })
   assert.equal('fin' in datos.agentes[1], false)
 })
@@ -81,14 +83,14 @@ test('leerDatos valida y convierte un resultado correcto', () => {
 test('leerDatos convierte el vacío a colecciones vacías', () => {
   assert.deepEqual(
     leerDatos(JSON.stringify({ registro: [], sesion: [], agentes: [], porDia: [] })),
-    { registro: {}, sesion: {}, agentes: [], porDia: {} },
+    { registro: {}, sesion: {}, agentes: [], porDia: {}, horas: HORAS_REGISTRO },
   )
 })
 
 test('leerDatos tolera una salida sin porDia y da porDia vacío', () => {
   assert.deepEqual(
     leerDatos(JSON.stringify({ registro: [[3600000, 'm', null, 1, 2, 3, 4]], sesion: [], agentes: [] })),
-    { registro: { 3600000: { 'm|': [1, 2, 3, 4] } }, sesion: {}, agentes: [], porDia: {} },
+    { registro: { 3600000: { 'm|': [1, 2, 3, 4] } }, sesion: {}, agentes: [], porDia: {}, horas: HORAS_REGISTRO },
   )
 })
 

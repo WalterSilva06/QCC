@@ -40,6 +40,7 @@ const DATOS: DatosOpencode = {
     salida: 5,
     total: 50,
   }],
+  horas: HORAS_REGISTRO,
 }
 
 type Estado = {
@@ -185,7 +186,7 @@ describe('panel-opencode', () => {
     m.estado.stdout = JSON.stringify({ registro: [], sesion: [], agentes: [], porDia: [] })
     m.estado.liberar.shift()?.()
     await m.reloj.settle()
-    expect(datos(m)).toEqual({ registro: {}, sesion: {}, agentes: [], porDia: {} })
+    expect(datos(m)).toEqual({ registro: {}, sesion: {}, agentes: [], porDia: {}, horas: HORAS_REGISTRO })
   })
 
   test('una sesión que no es /clear no toca los datos', async ($, on) => {

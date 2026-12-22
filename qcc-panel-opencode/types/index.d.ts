@@ -30,8 +30,10 @@ export type AgenteOpencode = {
 
 /** Lo que la extensión lee de la base de opencode. */
 export type DatosOpencode = {
-  /** Todo lo que corrió en opencode en los últimos 8 días, por hora. */
+  /** Todo lo que corrió en opencode en las horas que cubre registro, por hora. */
   registro: RegistroOpencode
+  /** Horas que cubre registro (15 días). */
+  horas?: number
   /** Todo el historial de opencode por día local (clave: inicio del día en ms); Mes, Año y Todo del panel lo usan. */
   porDia: RegistroOpencode
   /** Solo lo vinculado a la sesión de Claude abierta (y sus hijas). */

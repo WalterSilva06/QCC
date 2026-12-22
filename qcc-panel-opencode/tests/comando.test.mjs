@@ -172,7 +172,7 @@ test('registro: varias horas, modelos y esfuerzos, sumados en SQL', () => {
   assert.deepEqual(r.datos.agentes, [])
 })
 
-test('registro: una respuesta sin tokens, un mensaje de otro tipo y lo más viejo de 8 días no suman', () => {
+test('registro: una respuesta sin tokens, un mensaje de otro tipo y lo más viejo de 15 días no suman', () => {
   const dir = carpeta('filtros')
   const { db, ruta } = crearBase(dir)
   sesion(db, { id: 's1', time_created: H0 - 3 * HORA })
@@ -239,7 +239,7 @@ test('porDia: modelos y variantes quedan separados el mismo día', () => {
   ]))
 })
 
-test('porDia: lo de más de 8 días entra en porDia y no en registro', () => {
+test('porDia: lo de más de 15 días entra en porDia y no en registro', () => {
   const dir = carpeta('por-dia-viejo')
   const { db, ruta } = crearBase(dir)
   const viejo = inicioDia(AHORA - 20 * 24 * HORA)

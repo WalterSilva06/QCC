@@ -3,11 +3,15 @@
 
 import type { AgenteOpencode, DatosOpencode, RegistroOpencode } from '../types'
 
-/** Horas del registro que se leen de opencode: 8 días. */
-export const HORAS_REGISTRO = 192
+/** Horas del registro que se leen de opencode: 15 días. */
+export const HORAS_REGISTRO = 360
 
 /** Nombres que muestra el panel para los modelos de opencode que los tienen propios. */
-export const NOMBRES: Record<string, string> = { 'deepseek-v4.1-flash': 'DeepSeek 4.1', 'glm-5.3-flash': 'GLM 5.3' }
+export const NOMBRES: Record<string, string> = {
+  'deepseek-v4.1-flash': 'DeepSeek 4.1',
+  'glm-5.3-flash': 'GLM 5.3',
+  'muse-spark-1.3-contributor': 'Muse 1.3',
+}
 
 /** Nombre que muestra el panel para un modelo de opencode: el propio de `NOMBRES` o su id tal cual. */
 export function nombreModelo(id: string): string {
@@ -239,5 +243,5 @@ export function leerDatos(salida: string): DatosOpencode | null {
     })
   }
 
-  return { registro: convertidoRegistro, sesion: convertidaSesion, agentes: lista, porDia: convertidoPorDia }
+  return { registro: convertidoRegistro, sesion: convertidaSesion, agentes: lista, porDia: convertidoPorDia, horas: HORAS_REGISTRO }
 }
