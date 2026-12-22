@@ -47,8 +47,8 @@
   <path d="M559,118 H566" class="linea" marker-end="url(#flecha)"/>
   <rect x="569" y="84" width="98" height="68" rx="10" class="claude"/>
   <text x="618" y="105" class="b m">Revisión</text>
-  <text x="618" y="123" class="dim chico m">Opus high,</text>
-  <text x="618" y="139" class="dim chico m">xhigh o max</text>
+  <text x="618" y="123" class="dim chico m">Opus high</text>
+  <text x="618" y="139" class="dim chico m">un revisor</text>
   <path d="M668,118 H675" class="linea" marker-end="url(#flecha)"/>
   <rect x="678" y="84" width="98" height="68" rx="10" class="script"/>
   <text x="727" y="105" class="b m">Cierre</text>

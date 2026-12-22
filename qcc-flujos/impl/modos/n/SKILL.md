@@ -1,6 +1,6 @@
 ---
 name: n
-description: "Flujo /impl-n:n, el modo normal de /impl: sin plan ni aprobación; explora con Haiku (hasta 24 en paralelo), un asesor Opus revisa el enfoque antes de editar, la sesión implementa (Opus, con el esfuerzo de /effort), verifica y cierra con una revisión independiente (Opus high, o xhigh si la sesión va en high o xhigh y max si va en max), el % de los límites que gastó y una fila en registros/impl.jsonl. Solo cuando el usuario escribe /impl-n:n; nunca por iniciativa propia."
+description: "Flujo /impl-n:n, el modo normal de /impl: sin plan ni aprobación; explora con Haiku (hasta 24 en paralelo), un asesor Opus revisa el enfoque antes de editar, la sesión implementa (Opus, con el esfuerzo de /effort), verifica y cierra con una revisión independiente (Opus high), el % de los límites que gastó y una fila en registros/impl.jsonl. Solo cuando el usuario escribe /impl-n:n; nunca por iniciativa propia."
 argument-hint: "[-p] <qué cambiar>"
 model: opus
 allowed-tools:
@@ -37,7 +37,7 @@ Si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) 
 ## 0. Preflight
 
 - Pedido vacío → responde `Uso: /impl-n:n [-p] <qué cambiar>` y termina. Si no pide cambios (revisar, analizar, auditar), dilo y termina.
-- **Esfuerzo:** el de la sesión, `${CLAUDE_EFFORT}`, que el usuario elige con `/effort` antes de la corrida. El esfuerzo del revisor sale del de la sesión: con `high` o `xhigh`, `effort: "xhigh"`; con `max`, `effort: "max"`; con otro, sin override (high). Si lleva override y tu herramienta Agent no tiene el parámetro `effort`, dilo y termina.
+- **Esfuerzo:** el de la sesión, `${CLAUDE_EFFORT}`, que el usuario elige con `/effort` antes de la corrida. El asesor y el revisor van siempre en Opus high, el de su agente, sea cual sea el de la sesión.
 - Si tu herramienta Agent no tiene el parámetro `run_in_background`, fork mode está activo y la revisión perdería Opus: dilo (se apaga con `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json`, reiniciando Claude Code) y termina.
 - **Límites:** con `MARGEN BAJO` en `LÍMITES`, con `-p` vas directo al cierre con `DETENIDO (límite: 5h <n> %)`; sin `-p`, AskUserQuestion si seguir.
 - **Verificación:** la lista `VERIFICAR` de arriba; si remite al CLAUDE.md o AGENTS.md, sus comandos de verificación. Sin ninguno, AskUserQuestion qué comandos verifican el proyecto, o seguir solo con revisión, y si los guardas para las próximas corridas en `.claude/qcc-implementador.json` (`{ "verificar": [{ "nombre": "test", "cmd": "<comando>", "rutas": ["web/**"], "paralelo": true }] }`, con `rutas` y `paralelo` opcionales); con un sí, lo escribes con Write (en /impl-o:o, un frente) como parte del cambio y lo dices en `NOTAS` del revisor. Si `VERIFICAR` viene como `VERIFICAR (deducido de package.json):` con comandos, valen como los de un archivo: no haces AskUserQuestion por ellos, y en «Queda para ti» sugieres guardarlos en `.claude/qcc-implementador.json` con el formato de esta viñeta.
@@ -75,7 +75,9 @@ LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 
 - Cada línea de `FALTA`, con `CAMBIA` o con `SIGUE`, la sumas al enfoque o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor.
 - Un asesor sin `CONSEJO` no se relanza: sigues con tu enfoque.
+- **Choques:** lo que un explorador o el asesor cita como choque del pedido con una regla o un documento (`ruta:línea`) lo lees con Read `offset`/`limit`; lo de un explorador, antes del asesor. Si el choque se confirma, AskUserQuestion antes de editar, citando esas líneas; con `-p`, la opción que recomendarías, anotada en `Decisiones sin preguntar:`. Un choque así, también el de un `FALTA`, no se suma al enfoque sin resolverlo.
 
+- **Alcance:** haces solo lo que pide el pedido. Los tests y la documentación que el propio cambio exige son parte de él; lo demás que veas y convenga hacer lo listas en «Riesgos pendientes», sin tocarlo.
 - Editas tú, con Edit o Write: nunca con `sed -i`, `node -e`, `python` ni heredocs, y nada temporal dentro del repo. Bash queda para git de lectura, la verificación, los `repro` del revisor y lo que el pedido pide correr.
 - Un test por cada camino público nuevo o cambiado; la documentación que el cambio deja vieja, según las reglas del proyecto.
 - Comentarios, tests y documentación describen lo vigente: sin «antes», «ahora», «ya no», fechas ni verbos sobre lo que hacía el código viejo («caía», «devolvía»).
@@ -94,7 +96,7 @@ LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 
 ## 4. Revisión
 
-Agent `impl-n:qcc-revisor`, con el `effort` de «Esfuerzo» como único override y `run_in_background: false`. El prompt, nada más:
+Agent `impl-n:qcc-revisor`, sin overrides y con `run_in_background: false`. El prompt, nada más:
 
 ```
 PEDIDO: <literal>
@@ -126,7 +128,7 @@ Resultado: COMPLETO | COMPLETO (sin verificar: <qué>) | DETENIDO (<motivo>)
 Cambios: <ruta — qué, ≤ 15 palabras>, una línea por archivo
 Verificación: <resultado por comando>
 Revisión: APROBADO en ciclo <n> | RECHAZADO (<problemas abiertos>) | sin revisión
-Riesgos pendientes: <OBSERVACIONES y lo no explorado, una por línea | ninguno>
+Riesgos pendientes: <OBSERVACIONES, lo no explorado y lo que viste fuera del pedido, una por línea | ninguno>
 Decisiones sin preguntar: <una por línea; solo con -p>
 Queda para ti: <`! <comando>  # requiere …` o la prueba sin verificar, una por línea | nada>
 Fallas del flujo: <una por línea | ninguna; solo con -p>

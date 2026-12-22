@@ -40,6 +40,7 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 | Qué | Para qué |
 |---|---|
 | Claude Code, con `claude plugin` | Todos los plugins. |
+| Claude Code 2.1.354 o posterior | Opus 5.6 ([configuración de modelos](https://code.claude.com/docs/en/model-config)). |
 | Node.js (`node` en el PATH) | Las herramientas de los flujos y de `/commit`. No hay dependencias que instalar. |
 | Node.js 22.13 o posterior (en la rama 23, 23.5 o posterior), y `panel` 0.42.0 o posterior | `panel-opencode`, la extensión opcional del panel. |
 | git | `/commit`, y el diff contra el estado inicial en `/impl`. |
@@ -141,7 +142,7 @@ Implementa un cambio sin plan ni aprobación: explora, un asesor revisa el enfoq
 | Asesor | Opus high | Opus high |
 | Implementación | La sesión | flash high, hasta 12 frentes a la vez |
 | Escalada | — | Opus medium |
-| Revisión | Opus high; xhigh si la sesión va en high o xhigh, y max si va en max | Opus high |
+| Revisión | Opus high | Opus high |
 | Corte por tiempo | — | 7 min por frente, 6 por explorador |
 
 Un **frente** es una parte del pedido que no comparte archivos con otra, así varias se editan a la vez. Uno que no sale bien tras corregirse, o que se sale de sus archivos, **escala** a un modelo mayor.
@@ -229,7 +230,7 @@ En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el
 
 | Archivo | Qué guarda |
 |---|---|
-| `~/.claude/flujos/registros/impl.jsonl` | Una fila por corrida de `/impl`: pedido, resultado, minutos, % de límites, y agentes y tokens por rol. |
+| `~/.claude/flujos/registros/impl.jsonl` | Una fila por corrida de `/impl`: pedido, resultado, minutos, % de límites, y agentes, tokens y modelos por rol. |
 | `~/.claude/flujos/registros/auditar.jsonl` | Lo mismo, por auditoría. |
 | `~/.claude/flujos/registros/commit.jsonl` | Una fila por repo en cada `/commit`: modo, commits, push, error y excluidos. |
 | `~/.claude/flujos/registros/opencode-sesiones.jsonl` | Una línea JSON por sesión nueva de opencode: el vínculo entre la sesión de Claude y la de opencode, que escribe `trabajar.mjs` en `~/.claude/flujos/registros` o en la carpeta de `FLUJOS_REGISTROS`. |
