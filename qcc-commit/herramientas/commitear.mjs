@@ -8,15 +8,16 @@
 // para que el agente siga con ellos.
 // Con un merge, cherry-pick, revert o rebase a medias, o archivos en conflicto, no toca git: el reset lo cancelaría.
 // Si no, crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado
-// del índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo, revisa lo que quedó sin commit,
-// hace el push (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas
-// de EXCLUIDOS ni archivos con nombre de secreto (esSecreto), ni atribuciones, en las viñetas ni en el resumen. Sale
-// con 0 si todo salió bien, 1 si falló un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
+// del índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo (sin ningún commit hecho, el stage
+// vuelve a como estaba), revisa lo que quedó sin commit, hace el push (salvo modo solo), imprime el cierre y anota la
+// corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto ni un .npmrc con un
+// token literal (esSecreto), ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
+// un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { esPrincipal, esRepoAnidado, reposAnidados } from './solo-git.mjs'
+import { esNombreSecreto, esPrincipal, esRepoAnidado, reposAnidados } from './solo-git.mjs'
 
 const MODOS = ['push', 'solo', 'rama']
 const USO = 'Uso: node commitear.mjs --modo <push|solo|rama> [--anidados] [--repo <ruta>] [--archivo <ruta>] (sin --archivo, la respuesta va por stdin), o node commitear.mjs --anidados'
@@ -24,8 +25,6 @@ const TOPE_VINETA = 72
 const ATRIBUCION = /co-authored-by|generated with \[?claude|claude\.ai\/code|claude-session/i
 const RAMA_VALIDA = /^\w[\w./-]*$/
 const NINGUNA = /^ningun[ao]\.?$/i
-/** Plantillas de `.env` que se versionan: van en su grupo como cualquier archivo. */
-const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template']
 /** Los registros compartidos entre cuentas, los mismos de /impl (`FLUJOS_REGISTROS` lo cambia). */
 const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
 
@@ -83,18 +82,21 @@ export function mensajeDe(commit) {
   return `${commit.resumen}\n\n${commit.vinetas.map((v) => `- ${v}`).join('\n')}\n`
 }
 
-/** Nombres de secretos, los mismos que el agente pone en EXCLUIDOS: `.env*`, claves y credenciales. */
-const SECRETO = /^(?:\.env.*|id_rsa.*|id_ed25519.*|credentials\.json|secrets\.ya?ml|.*\.(?:pem|key|p12|pfx|keystore))$/
+/** Un token literal en un `.npmrc`: ni vacío ni una variable (`${NPM_TOKEN}`, con o sin comillas). */
+const TOKEN_NPM = /_(?:authToken|auth|password)[ \t]*=[ \t]*(?!["']?\$\{)\S/
 
-/**
- * Si la ruta tiene nombre de secreto (en cualquier carpeta y sin distinguir mayúsculas), salvo las plantillas de `.env`.
- * @param {string} ruta
- * @returns {boolean}
- */
-const esSecreto = (ruta) => {
-  const nombre = path.posix.basename(ruta.replace(/\/+$/, '')).toLowerCase()
-  return SECRETO.test(nombre) && !PLANTILLAS_ENV.includes(nombre)
+/** Si la ruta es un `.npmrc` que trae un token literal. Si no está en disco (un borrado), no. */
+function esNpmrcConToken(ruta) {
+  if (path.posix.basename(ruta).toLowerCase() !== '.npmrc') return false
+  try {
+    return TOKEN_NPM.test(fs.readFileSync(ruta, 'utf8'))
+  } catch {
+    return false
+  }
 }
+
+/** Si el contenido de la ruta no se commitea por ser un secreto: por su nombre o, en un `.npmrc`, por su contenido. */
+const esSecreto = (ruta) => esNombreSecreto(ruta) || esNpmrcConToken(ruta)
 
 /** Si la ruta está en `excluidos`, tal cual o dentro de una carpeta excluida (`dir/`). */
 const estaExcluida = (ruta, excluidos) => excluidos.some((e) => ruta === e || (e.endsWith('/') && ruta.startsWith(e)))
@@ -148,20 +150,23 @@ function operacionEnCurso() {
  * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los que tienen nombre de secreto. Un
  * renombre en stage llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas salvo que la ruta
  * entera exista en disco. Una carpeta vieja junto a su carpeta nueva (`viejo/` y `nuevo/`) abre todo lo borrado y todo lo
- * agregado, que git muestra como renombres.
+ * agregado, que git muestra como renombres. Un secreto borrado o sacado del índice (`sinSeguir`) sí entra: su commit no
+ * agrega contenido, lo deja de versionar.
  * @param {string[]} archivos
  * @param {string[]} excluidos
+ * @param {string[]} sinSeguir
  * @returns {{ versionados: string[], nuevos: string[], sacados: string[], faltan: string[] }}
  */
-function abrir(archivos, excluidos) {
+function abrir(archivos, excluidos, sinSeguir) {
   const rutas = archivos.flatMap((a) => (fs.existsSync(a) ? [a] : a.split(' -> ')))
-  const sacados = rutas.filter((a) => esSecreto(a) || estaExcluida(a, excluidos))
+  const fuera = (f) => (esSecreto(f) && fs.existsSync(f) && !sinSeguir.includes(f)) || estaExcluida(f, excluidos)
+  const sacados = rutas.filter(fuera)
   const pedidas = rutas.filter((a) => !sacados.includes(a))
   if (!pedidas.length) return { versionados: [], nuevos: [], sacados, faltan: [] }
   const todos = { versionados: listar(pedidas, false), nuevos: listar(pedidas, true) }
   const cae = (f, a) => f === a || f.startsWith(a.endsWith('/') ? a : a + '/')
-  const faltan = pedidas.filter((a) => !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)))
-  const fuera = (f) => esSecreto(f) || estaExcluida(f, excluidos)
+  // Un secreto que no está en disco ni versionado no frena la corrida: no hay nada que commitear.
+  const faltan = pedidas.filter((a) => !esSecreto(a) && !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)))
   for (const f of [...todos.versionados, ...todos.nuevos]) if (fuera(f) && !sacados.includes(f)) sacados.push(f)
   return { versionados: todos.versionados.filter((f) => !fuera(f)), nuevos: todos.nuevos.filter((f) => !fuera(f)), sacados, faltan }
 }
@@ -212,9 +217,13 @@ export function commitear(respuesta, modo) {
   }
   // Lo sacado del índice con `git rm --cached` (borrado en stage y todavía en disco): el reset lo vuelve a versionar.
   const sinSeguir = git(['diff', '--cached', '--name-only', '--diff-filter=D', '--relative', '-z']).stdout.split('\0').filter((f) => f && fs.existsSync(f))
+  let stagePrevio = null
   const correr = () => {
     const enCurso = operacionEnCurso()
     if (enCurso) return fallo(enCurso, 'termínalo o cancélalo y corre /commit de nuevo (no toqué git)')
+    const arbol = git(['write-tree'])
+    if (!arbol.ok) return fallo('git write-tree', arbol.salida)
+    stagePrevio = arbol.stdout.trim()
     // Sin commits todavía, HEAD no existe: el índice vacío es el equivalente a resetear contra un árbol vacío.
     const conHead = git(['rev-parse', '--verify', '-q', 'HEAD']).ok
     const reset = conHead ? git(['reset', '-q']) : git(['read-tree', '--empty'])
@@ -222,7 +231,7 @@ export function commitear(respuesta, modo) {
     // Después del reset: un archivo nuevo que estaba en stage ya no figura como versionado.
     let grupos
     try {
-      grupos = respuesta.commits.map((c) => ({ ...c, ...abrir(c.archivos, excluidos) }))
+      grupos = respuesta.commits.map((c) => ({ ...c, ...abrir(c.archivos, excluidos, sinSeguir) }))
     } catch (e) {
       return fallo('git ls-files', e.message)
     }
@@ -234,11 +243,13 @@ export function commitear(respuesta, modo) {
     }
     for (const g of grupos) {
       for (const s of g.sacados) if (!excluidos.includes(s)) excluidos.push(s)
-      if (g.versionados.length) {
-        const r = git(['--literal-pathspecs', 'add', '-u', ...RUTAS_POR_STDIN], porNul(g.versionados))
+      const quitar = g.versionados.filter((f) => sinSeguir.includes(f))
+      // Lo que se deja de versionar no pasa por `add`: puede ser un secreto, y su contenido no entra ni al stage.
+      const cambiados = g.versionados.filter((f) => !quitar.includes(f))
+      if (cambiados.length) {
+        const r = git(['--literal-pathspecs', 'add', '-u', ...RUTAS_POR_STDIN], porNul(cambiados))
         if (!r.ok) return fallo(`git add -u («${g.resumen}»)`, r.salida)
       }
-      const quitar = g.versionados.filter((f) => sinSeguir.includes(f))
       if (quitar.length) {
         const r = git(['--literal-pathspecs', 'rm', '--cached', '-q', ...RUTAS_POR_STDIN], porNul(quitar))
         if (!r.ok) return fallo(`git rm --cached («${g.resumen}»)`, r.salida)
@@ -259,7 +270,16 @@ export function commitear(respuesta, modo) {
   }
 
   const bien = correr()
+  if (bien) {
+    const siguen = listar(sinSeguir, false)
+    if (siguen.length) avisos.push(`siguen versionados, aunque estaban sacados del índice: ${siguen.join(', ')}`)
+  }
   if (!bien) {
+    // Sin ningún commit hecho, el stage vuelve a como estaba. Con `-m -i` conserva skip-worktree y assume-unchanged.
+    if (stagePrevio && !hechos.length) {
+      const r = git(['read-tree', '-m', '-i', stagePrevio])
+      if (!r.ok) avisos.push(`no pude devolver el stage (git read-tree -m -i ${stagePrevio}): ${r.salida}`)
+    }
     const enStage = git(['-c', 'core.quotePath=false', 'diff', '--cached', '--name-only']).stdout.trim().split('\n').filter(Boolean)
     if (enStage.length) avisos.push(`quedaron en stage: ${enStage.join(', ')}`)
   } else if (hechos.length && modo !== 'solo') {

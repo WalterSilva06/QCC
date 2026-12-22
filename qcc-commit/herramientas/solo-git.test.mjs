@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { motivoDe, esAgenteDeCommit, normalizarRuta, reposAnidados } from './solo-git.mjs'
+import { motivoDe, esAgenteDeCommit, esNombreSecreto, normalizarRuta, reposAnidados } from './solo-git.mjs'
 
 const RUTA = fileURLToPath(new URL('./solo-git.mjs', import.meta.url))
 
@@ -117,6 +117,43 @@ test('motivoDe niega lo demás con un texto', () => {
     assert.equal(typeof motivo, 'string', nombre)
     assert.ok(motivo.length > 0, nombre)
   }
+})
+
+test('motivoDe niega leer un secreto o un .npmrc por su ruta, y deja pasar las plantillas y lo que los excluye', () => {
+  for (const [comando, herramienta] of [
+    ['git diff HEAD -- .env'],
+    ['git show HEAD:.env'],
+    ['git diff HEAD -- certs/a.pem'],
+    ['git -c core.quotePath=false diff HEAD -U1 -- web/.ENV.local 2>/dev/null'],
+    ["git diff HEAD -- 'mis certs/a.key'"],
+    ["git diff HEAD -- ':(top).env'"],
+    ['git diff HEAD -- :/.env'],
+    ["git diff HEAD -- '*.pem'"],
+    ["git diff HEAD -- 'config\\.env'"],
+    ['git diff HEAD -- \\.env'],
+    ['git diff HEAD -- config\\.env', 'PowerShell'],
+    ['git log -p -- terraform.tfstate'],
+    ['git log -L1,5:.netrc'],
+    ['git diff HEAD -- .npmrc'],
+    ['git show HEAD:web/.npmrc'],
+    ['git diff HEAD:.env..HEAD:b'],
+    ['git diff HEAD:b...HEAD:.env'],
+    ['git diff HEAD:.npmrc...HEAD:b'],
+    ['git diff HEAD -- ../.env'],
+  ]) assert.match(motivoDe(comando, undefined, herramienta) ?? '', /tiene nombre de secreto o es un \.npmrc/, comando)
+  for (const comando of [
+    'git diff HEAD -- .env.example',
+    'git show HEAD:web/.env.sample',
+    'git diff HEAD -- src/env.ts docs/npmrc.md',
+    'git diff HEAD~1..HEAD -- ../src/a.ts',
+    'git diff HEAD -- . :!config/.env',
+    "git diff HEAD -- . ':(top,exclude)config/.env'",
+  ]) assert.equal(motivoDe(comando), null, comando)
+})
+
+test('esNombreSecreto: claves y credenciales en cualquier carpeta; ni las plantillas ni nombres parecidos', () => {
+  for (const ruta of ['.env', 'a/.env.local', '.netrc', '_netrc', '.git-credentials', 'a.jks', 'b.kdbx', 'infra/terraform.tfstate', 'terraform.tfstate.backup', 'service-account.json', 'service_account-prod.json', 'serviceAccount.json', 'ID_RSA', 'certs.key/']) assert.equal(esNombreSecreto(ruta), true, ruta)
+  for (const ruta of ['.env.example', 'service-account.ts', 'terraform.tf', 'netrc.md', 'keys.ts', '.npmrc']) assert.equal(esNombreSecreto(ruta), false, ruta)
 })
 
 test('motivoDe niega lo que no es texto', () => {
@@ -390,9 +427,10 @@ test('motivoDe deja pasar la llamada a commitear.mjs con --repo solo si es un re
   }
 })
 
-test('hook real: git -C al repo anidado del cwd pasa; a una carpeta ignorada sin .git se niega', () => {
+test('hook real: git -C al repo anidado del cwd pasa; a un secreto suyo o a una carpeta ignorada sin .git se niega', () => {
   const evento = (command) => JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd: PADRE, tool_input: { command } })
   assert.equal(correr(evento('git -C anidado status --short')).stdout, '')
+  assert.match(JSON.parse(correr(evento('git -C anidado diff HEAD -- .env')).stdout).hookSpecificOutput.permissionDecisionReason, /^Guardia \/commit: \.env tiene nombre de secreto/)
   assert.equal(JSON.parse(correr(evento('git -C vacia status --short')).stdout).hookSpecificOutput.permissionDecision, 'deny')
 })
 

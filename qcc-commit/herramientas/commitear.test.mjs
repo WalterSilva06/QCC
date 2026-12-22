@@ -124,7 +124,8 @@ test('commit + push: un commit por grupo con su mensaje exacto, sin el stage pre
 
 test('los archivos con nombre de secreto no entran aunque estén en ARCHIVOS, sueltos o dentro de una carpeta', () => {
   const { dir } = repo()
-  const secretos = ['certs/server.pem', 'certs/SERVER.KEY', 'certs/tienda.p12', 'id_ed25519', '.ssh/id_rsa.pub', 'config/credentials.json', 'config/secrets.yml']
+  const enConfig = ['credentials.json', 'secrets.yml', '.netrc', '.git-credentials', 'a.jks', 'b.kdbx', 'terraform.tfstate', 'service-account.json']
+  const secretos = ['certs/server.pem', 'certs/SERVER.KEY', 'certs/tienda.p12', 'id_ed25519', '.ssh/id_rsa.pub', ...enConfig.map((f) => `config/${f}`)]
   for (const f of [...secretos, 'certs/LEEME.md']) escribir(dir, f, 'x\n')
   const r = correr(dir, 'solo', respuesta({ commits: [[['certs/', 'id_ed25519', '.ssh/', 'config/'], 'Agrega los certificados']] }))
   assert.equal(r.status, 0, r.stdout + r.stderr)
@@ -132,6 +133,52 @@ test('los archivos con nombre de secreto no entran aunque estén en ARCHIVOS, su
   const linea = r.stdout.split('\n').find((l) => l.startsWith('Sin commit (posibles secretos): ')) ?? ''
   assert.deepEqual(linea.slice('Sin commit (posibles secretos): '.length).split(', ').sort(), [...secretos].sort())
   assert.doesNotMatch(r.stdout, /Quedó sin commit/)
+})
+
+test('un .npmrc con un token literal no entra; con una variable, sin token o borrado, sí', () => {
+  const { dir } = repo()
+  const conToken = { 'a/.npmrc': '//registry.npmjs.org/:_authToken=ficticio\n', 'b/.npmrc': '_auth = "ficticio"\n', 'c/.npmrc': '//r.example/:_password=ficticio\n' }
+  const sinToken = { 'd/.npmrc': '//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n', 'e/.npmrc': '_authToken = "${NPM_TOKEN}"\n', 'f/.npmrc': '_authToken=\nalways-auth=true\n' }
+  for (const [f, texto] of Object.entries({ ...conToken, ...sinToken })) escribir(dir, f, texto)
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a/', 'b/', 'c/.npmrc', 'd/', 'e/', 'f/'], 'Agrega los npmrc']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format='), Object.keys(sinToken).join('\n'))
+  const linea = r.stdout.split('\n').find((l) => l.startsWith('Sin commit (posibles secretos): ')) ?? ''
+  assert.deepEqual(linea.slice('Sin commit (posibles secretos): '.length).split(', ').sort(), Object.keys(conToken))
+  fs.rmSync(path.join(dir, 'd/.npmrc'))
+  const borrado = correr(dir, 'solo', respuesta({ commits: [[['d/.npmrc'], 'Quita un npmrc']] }))
+  assert.equal(borrado.status, 0, borrado.stdout + borrado.stderr)
+  assert.equal(git(dir, 'show', '--name-status', '--format='), 'D\td/.npmrc')
+})
+
+test('un secreto versionado se deja de versionar o se borra en su commit; modificado, no entra', () => {
+  const { dir } = repo()
+  const sacados = ['.env', '.npmrc', 'terraform.tfstate']
+  for (const f of [...sacados, 'certs/viejo.pem', 'b.jks', 'c.key']) escribir(dir, f, '_authToken=ficticio\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Secretos')
+  escribir(dir, '.gitignore', `${sacados.join('\n')}\n`)
+  git(dir, 'rm', '-q', '--cached', '--', ...sacados)
+  for (const f of ['certs/viejo.pem', 'b.jks']) fs.rmSync(path.join(dir, f))
+  escribir(dir, 'c.key', 'cambiada\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['.gitignore', ...sacados, 'certs/', 'b.jks', 'c.key', 'no-existe.pem'], 'Deja de versionar los secretos']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--no-renames', '--name-status', '--format='), 'D\t.env\nA\t.gitignore\nD\t.npmrc\nD\tb.jks\nD\tcerts/viejo.pem\nD\tterraform.tfstate')
+  assert.ok(sacados.every((f) => fs.existsSync(path.join(dir, f))))
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): c\.key$/m)
+  assert.doesNotMatch(r.stdout, /^Aviso/m)
+})
+
+test('avisa si lo sacado del índice queda versionado porque no iba en ningún commit', () => {
+  const { dir } = repo()
+  escribir(dir, '.env', 'CLAVE=ficticia\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Env')
+  git(dir, 'rm', '-q', '--cached', '--', '.env')
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']], excluidos: ['.env'] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: siguen versionados, aunque estaban sacados del índice: \.env$/m)
 })
 
 test('quita la atribución del resumen; un resumen que es solo atribución sale con 2 sin tocar git', () => {
@@ -177,6 +224,68 @@ test('con un merge a medias o un archivo en conflicto no toca git: ni reset ni c
   assert.match(r2.stdout, /^Falló: archivos en conflicto: /m)
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head2)
   assert.match(git(dir, 'status', '--short'), /^UU base\.txt$/m)
+})
+
+test('con un cherry-pick, revert, rebase o am a medias sale con 1 y no toca el stage', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  git(dir, 'add', '--', 'a.txt')
+  const head = git(dir, 'rev-parse', 'HEAD')
+  for (const [marca, nombre] of [['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase o am']]) {
+    const ruta = path.join(dir, '.git', marca)
+    if (marca.startsWith('rebase')) fs.mkdirSync(ruta)
+    else fs.writeFileSync(ruta, `${head}\n`)
+    const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+    assert.equal(r.status, 1, marca + r.stdout + r.stderr)
+    assert.match(r.stdout, new RegExp(`^Falló: ${nombre} en curso: termínalo o cancélalo`, 'm'))
+    assert.equal(git(dir, 'diff', '--cached', '--name-only'), 'a.txt', marca)
+    assert.equal(git(dir, 'rev-parse', 'HEAD'), head, marca)
+    assert.ok(fs.existsSync(ruta), marca)
+    fs.rmSync(ruta, { recursive: true })
+  }
+})
+
+test('un archivo repetido en dos COMMIT va en el primero; el segundo se salta con su aviso', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a'], [['a.txt'], 'Repite a']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'log', '--format=%s'), 'Agrega a\nBase')
+  assert.match(r.stdout, /^Aviso: «Repite a» no tenía nada que commitear: lo salté$/m)
+})
+
+test('si falla sin ningún commit hecho, el stage vuelve a como estaba, con sus flags de índice', () => {
+  const { dir } = repo()
+  for (const f of ['sacado.md', 'local.cfg', 'fijo.cfg']) escribir(dir, f, `${f}\n`)
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Archivos')
+  git(dir, 'update-index', '--skip-worktree', 'local.cfg')
+  git(dir, 'update-index', '--assume-unchanged', 'fijo.cfg')
+  escribir(dir, 'a.txt', 'en stage\n')
+  git(dir, 'add', '--', 'a.txt')
+  escribir(dir, 'a.txt', 'en disco\n')
+  git(dir, 'rm', '-q', '--cached', '--', 'sacado.md')
+  const estado = () => [git(dir, 'ls-files', '-s'), git(dir, 'ls-files', '-v'), git(dir, 'status', '--short')]
+  const antes = estado()
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt', 'no-existe.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.deepEqual(estado(), antes)
+  assert.match(r.stdout, /^Aviso: quedaron en stage: a\.txt, sacado\.md$/m)
+  // También si lo que falla es el primer commit, con su grupo ya en stage.
+  escribir(dir, '.git/hooks/pre-commit', '#!/bin/sh\nexit 1\n')
+  fs.chmodSync(path.join(dir, '.git/hooks/pre-commit'), 0o755)
+  const r2 = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r2.status, 1, r2.stdout + r2.stderr)
+  assert.deepEqual(estado(), antes)
+})
+
+test('en un repo sin commits, el stage también vuelve si falla', () => {
+  const { dir } = repoSinCommits()
+  escribir(dir, 'a.txt', 'a\n')
+  git(dir, 'add', '--', 'a.txt')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['no-existe.txt'], 'Agrega otro']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.equal(git(dir, 'status', '--short'), 'A  a.txt')
 })
 
 test('cientos de rutas sueltas en ARCHIVOS no pasan del tope de línea de comandos', () => {

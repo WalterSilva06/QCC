@@ -7,6 +7,7 @@
 // En Bash acepta además un `2>/dev/null` en cualquier posición, un `| head` (con o sin `-N` o `-n N`) como último tramo,
 // los metacaracteres de shell entre comillas simples (`'app/(auth)/[id]/page.tsx'`) y un `cd <ruta> &&` (o `;`) inicial
 // si <ruta> es el cwd del evento: ninguno cambia lo que corre git, y el resto se valida igual.
+// Niega todo argumento que nombra un secreto o un `.npmrc` (nombraSecreto): `git diff HEAD -- .env`, `git show HEAD:.env`.
 // Hook del plugin (`hooks/hooks.json`): corre en cada Bash y PowerShell de la sesión, y solo vigila cuando el `agent_type`
 // del evento es `commit:qcc-generador-commit` (los agentes de un plugin ignoran `hooks:` en su frontmatter). Con otro
 // agente, o sin él (la sesión principal), no hace nada: si no, bloquearía todo Bash.
@@ -39,6 +40,36 @@ const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --anida
 // `git -C <ruta>` al principio del comando: la ruta entre comillas simples, dobles o sin comillas, seguida de un espacio.
 const GIT_C = /^git\s+-C\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))(?=\s|$)/
 const COMMITEAR = rutaReal(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
+/** Plantillas de `.env` que se versionan: van en su grupo como cualquier archivo. */
+const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template']
+/** Nombres de secretos, los mismos que el agente pone en EXCLUIDOS: `.env*`, claves y credenciales. */
+const SECRETO = /^(?:\.env.*|id_rsa.*|id_ed25519.*|credentials\.json|service[-_]?account.*\.json|[._]netrc|\.git-credentials|secrets\.ya?ml|.*\.(?:pem|key|p12|pfx|keystore|jks|kdbx|tfstate|tfstate\.backup))$/
+
+/**
+ * Si la ruta tiene nombre de secreto (en cualquier carpeta y sin distinguir mayúsculas), salvo las plantillas de `.env`.
+ * @param {string} ruta
+ * @returns {boolean}
+ */
+export function esNombreSecreto(ruta) {
+  const nombre = path.posix.basename(ruta.replace(/\/+$/, '')).toLowerCase()
+  return SECRETO.test(nombre) && !PLANTILLAS_ENV.includes(nombre)
+}
+
+/**
+ * Si un argumento de git nombra un secreto o un `.npmrc` (puede traer un token): una ruta, `<rev>:<ruta>`, un rango de
+ * ellas (`HEAD:.env..HEAD:b`) o un pathspec con magia (`:(top).env`). Uno que excluye (`:!.env`, `:(exclude).env`) no lo muestra. Una barra invertida cuenta como
+ * escape de bash y como separador de Windows.
+ * @param {string} crudo el argumento, con sus comillas
+ * @returns {boolean}
+ */
+function nombraSecreto(crudo) {
+  const token = crudo.replace(/['"]/g, '')
+  if (/^:(?:[!^]|\([^)]*\bexclude\b)/.test(token)) return false
+  return [token.replace(/\\/g, ''), token.replace(/\\/g, '/')].flatMap((t) => [t, ...t.split(/\.{2,3}/)]).some((t) => {
+    const ruta = t.replace(/^:\([^)]*\)/, '').split(':').at(-1)
+    return esNombreSecreto(ruta) || /(?:^|\/)\.npmrc$/i.test(ruta)
+  })
+}
 
 /**
  * Dice si un token (ya sin comillas ni barras) es una opción prohibida.
@@ -247,6 +278,7 @@ export function motivoDe(comando, cwd, herramienta = 'Bash') {
   for (const crudo of tokens.slice(sub + 1)) {
     const token = crudo.replace(/['"\\]/g, '')
     if (esOpcionProhibida(token)) return `la opción ${token} no se permite`
+    if (nombraSecreto(crudo)) return `${token} tiene nombre de secreto o es un .npmrc: no lo leas, tampoco con Read`
   }
   return null
 }
