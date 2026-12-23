@@ -8,6 +8,7 @@
 // los metacaracteres de shell entre comillas simples (`'app/(auth)/[id]/page.tsx'`) y un `cd <ruta> &&` (o `;`) inicial
 // si <ruta> es el cwd del evento: ninguno cambia lo que corre git, y el resto se valida igual.
 // Niega todo argumento que nombra un secreto o un `.npmrc` (nombraSecreto): `git diff HEAD -- .env`, `git show HEAD:.env`.
+// Si el usuario escribió `--solo`, niega la llamada a commitear.mjs con otro modo (motivoDeModo): el modo lo pasa el modelo.
 // Hook del plugin (`hooks/hooks.json`): corre en cada Bash y PowerShell de la sesión, y solo vigila cuando el `agent_type`
 // del evento es `commit:qcc-generador-commit` (los agentes de un plugin ignoran `hooks:` en su frontmatter). Con otro
 // agente, o sin él (la sesión principal), no hace nada: si no, bloquearía todo Bash.
@@ -39,6 +40,10 @@ const CD = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))\s*(?:&&|;)\s*/
 const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --anidados| --repo (?:"([^"$`]*[^"$`\\/])"|'([^']*[^'\\/])'))? <<'RESPUESTA'$/
 // `git -C <ruta>` al principio del comando: la ruta entre comillas simples, dobles o sin comillas, seguida de un espacio.
 const GIT_C = /^git\s+-C\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))(?=\s|$)/
+// Una llamada ya validada por LLAMADA cuyo modo hace push.
+const CON_PUSH = /^node "[^"]*" --modo (?:push|rama) /
+// La línea de argumentos de la skill y sus primeras palabras que son flags; lo que sigue es el por qué del cambio.
+const FLAGS = /^\*\*Argumentos:\*\*\s*((?:--(?:solo|rama|anidados)\s+)*)/m
 const COMMITEAR = rutaReal(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
 /** Plantillas de `.env` que se versionan: van en su grupo como cualquier archivo. */
 const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template']
@@ -283,6 +288,35 @@ export function motivoDe(comando, cwd, herramienta = 'Bash') {
   return null
 }
 
+/**
+ * Los flags que el usuario escribió en /commit, de la primera línea del transcript del fork: la skill con sus argumentos ya
+ * puestos, antes de que el modelo los interprete.
+ * @param {{ transcript_path?: unknown, agent_id?: unknown }} evento
+ * @returns {string[] | null} null si no se pueden leer
+ */
+function flagsDelUsuario(evento) {
+  try {
+    const transcript = path.join(evento.transcript_path.replace(/\.jsonl$/, ''), 'subagents', `agent-${evento.agent_id}.jsonl`)
+    const { message } = JSON.parse(fs.readFileSync(transcript, 'utf8').split('\n', 1)[0])
+    return message.content.match(FLAGS)[1].split(/\s+/).filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Decide si una llamada permitida a `commitear.mjs` puede hacer push. Sin los argumentos a la vista, no puede.
+ * @param {{ tool_input?: { command?: unknown }, transcript_path?: unknown, agent_id?: unknown }} evento
+ * @returns {string | null} null si se permite; si no, el motivo del rechazo
+ */
+function motivoDeModo(evento) {
+  if (!CON_PUSH.test(evento.tool_input.command)) return null
+  const flags = flagsDelUsuario(evento)
+  if (!flags) return 'no pude leer los argumentos de /commit en el transcript del agente, así que no sé si el usuario pidió --solo. No se hizo ningún commit en este repo: no reintentes, termina y dilo'
+  if (flags.includes('--solo')) return 'el usuario pidió --solo, sin push. No se hizo ningún commit en este repo: repite la misma llamada, idéntica salvo --modo solo'
+  return null
+}
+
 async function main() {
   let crudo = ''
   for await (const trozo of process.stdin) crudo += trozo
@@ -295,12 +329,13 @@ async function main() {
   if (!esAgenteDeCommit(evento?.agent_type)) return
   if (evento?.tool_name !== 'Bash' && evento?.tool_name !== 'PowerShell') return
   const motivo = motivoDe(evento.tool_input?.command, evento.cwd, evento.tool_name)
-  if (!motivo) return
+  const deModo = motivo ? null : motivoDeModo(evento)
+  if (!motivo && !deModo) return
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: `Guardia /commit: ${motivo}. Solo se permiten git status, diff, log y show simples, con -c core.quotePath=false como única opción global, salvo un -C <repo anidado> antes de ella; en Bash, además, un cd al cwd antes, un 2>/dev/null en cualquier posición, un | head como último tramo, cualquier metacaracter de shell entre comillas simples (por ejemplo 'app/(auth)/[id]/page.tsx') y la llamada a commitear.mjs de /commit, en su forma exacta con el heredoc <<'RESPUESTA'.`,
+      permissionDecisionReason: deModo ? `Guardia /commit: ${deModo}.` : `Guardia /commit: ${motivo}. Solo se permiten git status, diff, log y show simples, con -c core.quotePath=false como única opción global, salvo un -C <repo anidado> antes de ella; en Bash, además, un cd al cwd antes, un 2>/dev/null en cualquier posición, un | head como último tramo, cualquier metacaracter de shell entre comillas simples (por ejemplo 'app/(auth)/[id]/page.tsx') y la llamada a commitear.mjs de /commit, en su forma exacta con el heredoc <<'RESPUESTA'.`,
     },
   }))
 }

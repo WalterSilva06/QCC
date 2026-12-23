@@ -253,6 +253,20 @@ function correr(input) {
   return spawnSync(process.execPath, [RUTA], { input, encoding: 'utf8' })
 }
 
+const SESIONES = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-solo-git-sesiones-'))
+test.after(() => fs.rmSync(SESIONES, { recursive: true, force: true }))
+const SKILL = fs.readFileSync(new URL('../skills/commit/SKILL.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n').replace(/^---\n[^]*?\n---\n/, '')
+let sesiones = 0
+
+/** Escribe el transcript de un fork de /commit con esos argumentos y devuelve los campos del evento que llevan a él. */
+function conArgumentos(argumentos) {
+  const sesion = path.join(SESIONES, `s${++sesiones}`)
+  fs.mkdirSync(path.join(sesion, 'subagents'), { recursive: true })
+  const content = `Base directory for this skill: x\n${SKILL.replace('$ARGUMENTS', () => argumentos)}`
+  fs.writeFileSync(path.join(sesion, 'subagents', 'agent-a1.jsonl'), `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n{"type":"assistant"}\n`)
+  return { transcript_path: `${sesion}.jsonl`, agent_id: 'a1' }
+}
+
 test('hook real: Bash con git push se niega', () => {
   const r = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', tool_input: { command: 'git push' } }))
   const salida = JSON.parse(r.stdout)
@@ -273,9 +287,39 @@ test('hook real: PowerShell con git status --short pasa sin salida', () => {
 })
 
 test('hook real: la llamada del agente a commitear.mjs pasa en Bash y se niega en PowerShell', () => {
-  const evento = (tool_name) => JSON.stringify({ agent_type: AGENTE, tool_name, cwd: CWD, tool_input: { command: llamada(RESPUESTA) } })
+  const evento = (tool_name) => JSON.stringify({ agent_type: AGENTE, tool_name, cwd: CWD, ...conArgumentos(''), tool_input: { command: llamada(RESPUESTA) } })
   assert.equal(correr(evento('Bash')).stdout, '')
   assert.equal(JSON.parse(correr(evento('PowerShell')).stdout).hookSpecificOutput.permissionDecision, 'deny')
+})
+
+test('hook real: con --solo del usuario se niega todo modo con push, también en un anidado, y el modo solo pasa', () => {
+  const decision = (argumentos, modo, cwd = CWD) => {
+    const { stdout } = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd, ...conArgumentos(argumentos), tool_input: { command: llamada(RESPUESTA, { modo }) } }))
+    return stdout && JSON.parse(stdout).hookSpecificOutput
+  }
+  for (const argumentos of ['--solo', '--solo Menú limpio, sin el HUD', '--solo --anidados Arregla x', '--anidados --solo Arregla "x"', '--anidados\n--solo x']) {
+    for (const modo of ['push', 'rama', 'push --anidados']) {
+      const salida = decision(argumentos, modo)
+      assert.equal(salida.permissionDecision, 'deny', `${argumentos} · ${modo}`)
+      assert.match(salida.permissionDecisionReason, /pidió --solo.*--modo solo/)
+    }
+    assert.equal(decision(argumentos, "push --repo 'anidado'", PADRE).permissionDecision, 'deny', argumentos)
+    assert.equal(decision(argumentos, "solo --repo 'anidado'", PADRE), '', argumentos)
+    assert.equal(decision(argumentos, 'solo'), '', argumentos)
+    assert.equal(decision(argumentos, 'solo --anidados'), '', argumentos)
+  }
+  for (const argumentos of ['', 'Menú limpio', 'solo el menú, sin push', 'Documenta --solo', '--anidados solo el menú', '--soloista x']) {
+    for (const modo of ['push', 'push --anidados']) assert.equal(decision(argumentos, modo), '', `${argumentos} · ${modo}`)
+  }
+  assert.equal(decision('--rama --anidados solo el menú', 'rama'), '')
+})
+
+test('hook real: sin poder leer los argumentos de /commit, un modo con push se niega y solo pasa', () => {
+  const evento = (modo, extra) => correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd: CWD, ...extra, tool_input: { command: llamada(RESPUESTA, { modo }) } })).stdout
+  for (const extra of [{}, { transcript_path: path.join(SESIONES, 'no-existe.jsonl'), agent_id: 'x' }]) {
+    assert.match(JSON.parse(evento('push', extra)).hookSpecificOutput.permissionDecisionReason, /no pude leer los argumentos/)
+    assert.equal(evento('solo', extra), '')
+  }
 })
 
 test('hook real: otra herramienta pasa sin salida', () => {
