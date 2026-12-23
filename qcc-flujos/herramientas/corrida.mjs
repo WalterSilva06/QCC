@@ -15,10 +15,18 @@
 //                                                                   (con la cuenta, la parte, las fallas del flujo que
 //                                                                   llegan por stdin, la espera de AskUserQuestion y los
 //                                                                   comandos colgados) y, tras anotar la fila, borra la
-//                                                                   lectura inicial y el estado de opencode
+//                                                                   lectura inicial, las sospechas y el estado de opencode
+//   node <plugin>/herramientas/corrida.mjs --archivos [carpetas]    imprime `<líneas> <ruta>` de cada archivo de texto de la
+//                                                                   `BASE`, solo los de esas carpetas si las hay, con los
+//                                                                   nombres del MAPA (`docs/`, `'src/*'`: solo los sueltos)
+//   node <plugin>/herramientas/corrida.mjs --sospechas              junta en `qcc-impl/<sesión>.sospechas.md` los bloques
+//                                                                   SOSPECHAS de los inspectores de la corrida e imprime
+//                                                                   `SOSPECHAS EN: <ruta>`
 //   node <plugin>/herramientas/corrida.mjs --informe                imprime `INFORME: <ruta>` con el informe de /auditar, en
-//                                                                   `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`
-//                                                                   junto a los registros, fuera del repo, y no crea nada
+//                                          [--areas < áreas]        `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`
+//                                                                   junto a los registros, fuera del repo; con `--areas` lo
+//                                                                   escribe con la respuesta del verificador y las áreas no
+//                                                                   miradas que llegan por stdin, y sin él no crea nada
 //
 // Límites: una lectura sin snapshot o rota es «sin dato» (`s/d`, nunca ceros); una de más de 10 minutos sale `s/d` al
 // empezar, pero guarda su % y el gasto sale aproximado (`≈+`). Un reinicio de la ventana dentro de la corrida da la cota
@@ -32,15 +40,15 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { deducir, lineasDeducidas } from './verificar.mjs'
 import { esperaDe, colgadosDe } from './espera.mjs'
-import { costoEventos, parteDe, lineaParte } from './compartido.mjs'
+import { costoEventos, mensajesDe, parteDe, lineaParte } from './compartido.mjs'
 
 const VENTANAS = [['5h', 'five_hour'], ['sem', 'seven_day']]
 /** Más vieja que esto (segundos), la lectura del snapshot es «sin dato». */
-export const LIMITES_MAX_SEG = 10 * 60
+const LIMITES_MAX_SEG = 10 * 60
 /** Desde este % de la ventana de 5 h, `--inicio` avisa `MARGEN BAJO`: una corrida mediana gasta 10–20 %. */
-export const MARGEN_5H = 85
+const MARGEN_5H = 85
 /** Líneas por explorador con las que se parte el MAPA. */
-export const LINEAS_POR_EXPLORADOR = 2000
+const LINEAS_POR_EXPLORADOR = 2000
 const TOPE_MAPA = 60
 const ARBOL_VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 /** Lecturas iniciales más viejas que esto (ms) son de corridas cortadas: `--inicio` las borra. */
@@ -55,6 +63,8 @@ const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir
 const dirInicio = () => process.env.QCC_IMPL_TMP || path.join(os.tmpdir(), 'qcc-impl')
 const sesionId = () => (/^[\w-]+$/.test(process.env.CLAUDE_CODE_SESSION_ID ?? '') ? process.env.CLAUDE_CODE_SESSION_ID : 'sin-sesion')
 const rutaInicio = () => path.join(dirInicio(), `${sesionId()}.json`)
+/** Las sospechas de los inspectores de /auditar, que `--sospechas` escribe para el verificador. */
+const rutaSospechas = () => path.join(dirInicio(), `${sesionId()}.sospechas.md`)
 /** El comienzo de los archivos de estado de `trabajar.mjs` (`/impl-o:o`): `<prefijo><frente>.json` y el mensaje `<prefijo><frente>.md`. */
 export const prefijoOpencode = () => path.join(dirInicio(), `${sesionId()}.opencode-`)
 /** Carpeta de `projects/` de un directorio: Claude Code la nombra con la ruta, cada carácter no alfanumérico como `-`. */
@@ -89,7 +99,8 @@ export function costosDeCuenta(config, sesion, desde, hasta) {
   let propio = 0
   let total = 0
   try {
-    const duenio = duenioDe(leerJsonl(sesion))
+    const propios = leerJsonl(sesion)
+    const duenio = duenioDe(propios)
     if (!duenio) return { propio, total }
     const rutaSesion = path.resolve(String(sesion))
     const ds = Date.parse(desde)
@@ -97,14 +108,18 @@ export function costosDeCuenta(config, sesion, desde, hasta) {
     for (const proyecto of fs.readdirSync(projects, { withFileTypes: true })) {
       if (!proyecto.isDirectory()) continue
       const carpeta = path.join(projects, proyecto.name)
-      for (const archivo of fs.readdirSync(carpeta, { withFileTypes: true })) {
+      let archivos = []
+      try {
+        archivos = fs.readdirSync(carpeta, { withFileTypes: true })
+      } catch {}
+      for (const archivo of archivos) {
         if (!archivo.isFile() || !archivo.name.endsWith('.jsonl')) continue
         const ruta = path.join(carpeta, archivo.name)
         try {
           if (!(fs.statSync(ruta).mtimeMs >= ds)) continue
-          const eventos = leerJsonl(ruta)
-          if (duenioDe(eventos) !== duenio) continue
           const esPropio = path.resolve(ruta) === rutaSesion
+          const eventos = esPropio ? propios : leerJsonl(ruta)
+          if (duenioDe(eventos) !== duenio) continue
           const sumar = (costo) => {
             total += costo
             if (esPropio) propio += costo
@@ -409,14 +424,25 @@ function pedidoDeAuditar(comando) {
   return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '') || 'todo el repo'
 }
 
+/** La lectura inicial de la corrida en curso; `undefined` sin ella o ilegible. */
+function leerInicio() {
+  try {
+    return JSON.parse(fs.readFileSync(rutaInicio(), 'utf8'))
+  } catch {}
+}
+
+/** El transcript de la sesión de la corrida que empezó con la lectura inicial `ini`. */
+const transcriptDe = (ini) => path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)
+
 /**
- * El pedido literal de la corrida en curso, para `trabajar.mjs`: los argumentos de su comando en el transcript, sin el `-p`
- * inicial; en auditar sin texto, `todo el repo`. `''` sin lectura inicial, sin transcript o sin comando.
+ * El pedido literal de la corrida en curso, para `trabajar.mjs` y el informe de /auditar: los argumentos de su comando en
+ * el transcript, sin el `-p` inicial; en auditar sin texto, `todo el repo`. `''` sin lectura inicial, sin transcript o sin
+ * comando.
  */
 export function pedidoDe() {
   try {
-    const ini = JSON.parse(fs.readFileSync(rutaInicio(), 'utf8'))
-    const comando = comandoDe(leerJsonl(path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)), ini.t)
+    const ini = leerInicio()
+    const comando = comandoDe(leerJsonl(transcriptDe(ini)), ini.t)
     if (comando?.flujo === 'auditar') return pedidoDeAuditar(comando)
     return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '')
   } catch {
@@ -425,17 +451,12 @@ export function pedidoDe() {
 }
 
 /**
- * Tokens, pedidos y `modelos` (los pedidos por `message.model`) de los mensajes del asistente entre `desde` y `hasta`
- * (ISO), sin repetir id ni contar `<synthetic>`.
+ * Tokens, pedidos y `modelos` (los pedidos por `message.model`) de los mensajes de `mensajesDe` entre `desde` y `hasta`
+ * (ISO).
  */
 function tokensDe(eventos, desde, hasta) {
-  const vistos = new Set()
   const r = { pedidos: 0, modelos: {}, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } }
-  for (const e of eventos) {
-    const m = e.message
-    if (e.type !== 'assistant' || !m?.usage || m.model === '<synthetic>' || vistos.has(m.id)) continue
-    if (!(e.timestamp >= desde && e.timestamp <= hasta)) continue
-    vistos.add(m.id)
+  for (const m of mensajesDe(eventos, desde, hasta)) {
     r.pedidos++
     if (m.model) r.modelos[m.model] = (r.modelos[m.model] ?? 0) + 1
     r.tokens.entrada += m.usage.input_tokens ?? 0
@@ -446,24 +467,16 @@ function tokensDe(eventos, desde, hasta) {
   return r
 }
 
-/**
- * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión,
- * explorador, asesor, trabajador, revisor, otros, cada uno con agentes, pedidos, tokens y `modelos`, los pedidos por
- * modelo, que falta si no se conoce ninguno), los `veredictos` del revisor en orden, `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
- * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
- * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o`, `s/d` sin comando), su `flujo`
- * (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
- * AskUserQuestion y los `colgado` de comandos vencidos por timeout.
- */
-export function consumoDe(sesion, desde, hasta) {
-  const principal = leerJsonl(sesion)
-  const roles = { sesion: { agentes: 0, ...tokensDe(principal, desde, hasta) } }
-  const veredictos = []
+/** Los subagentes de `sesion` que empezaron entre `desde` y `hasta` (ISO), en orden: `[{ t0, tipo, eventos }]`. */
+function agentesDe(sesion, desde, hasta) {
   const carpeta = path.join(sesion.replace(/\.jsonl$/, ''), 'subagents')
   const agentes = []
   try {
     for (const f of fs.readdirSync(carpeta).filter((x) => x.endsWith('.jsonl'))) {
-      const eventos = leerJsonl(path.join(carpeta, f))
+      const ruta = path.join(carpeta, f)
+      // Sin cambios desde `desde`, su agente empezó antes: no hace falta leerlo.
+      if (fs.statSync(ruta, { throwIfNoEntry: false })?.mtimeMs < Date.parse(desde)) continue
+      const eventos = leerJsonl(ruta)
       const t0 = eventos.find((e) => e.timestamp)?.timestamp
       if (!(t0 >= desde && t0 <= hasta)) continue
       let tipo = ''
@@ -473,10 +486,68 @@ export function consumoDe(sesion, desde, hasta) {
       agentes.push({ t0, tipo, eventos })
     }
   } catch {}
-  agentes.sort((a, b) => (a.t0 < b.t0 ? -1 : 1))
+  return agentes.sort((a, b) => (a.t0 < b.t0 ? -1 : 1))
+}
+
+/** Los roles de la fila, por el `agentType` de cada subagente; cualquier otro va en `otros`. */
+const ROLES = ['explorador', 'revisor', 'asesor', 'trabajador', 'inspector', 'verificador']
+
+/** Los bloques de texto del asistente, en orden. */
+const textosDe = (eventos) =>
+  eventos
+    .filter((e) => e.type === 'assistant')
+    .flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []))
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text)
+
+/**
+ * La respuesta que empieza en `re`: desde su primera coincidencia en el último bloque de texto que la trae (lo que ese
+ * bloque cite después no cuenta) hasta el final, con los bloques que le siguen. `undefined` sin ninguna.
+ */
+function respuestaDe(eventos, re) {
+  const textos = textosDe(eventos)
+  const i = textos.findLastIndex((t) => re.test(t))
+  return i < 0 ? undefined : [textos[i].slice(textos[i].search(re)), ...textos.slice(i + 1)].join('\n').trim()
+}
+
+const RE_CONTEOS = /^\**CONTEOS:/m
+
+/** `{ consejo, faltas }` de un asesor: SIGUE, CAMBIA o `sin consejo`, y las líneas entre `FALTA:` y `NO REVISADO:`. */
+function consejoDe(eventos) {
+  const texto = respuestaDe(eventos, /^CONSEJO:/m) ?? ''
+  const faltas = texto.match(/^FALTA:([\s\S]*?)(?=^NO REVISADO:|(?![\s\S]))/m)?.[1] ?? ''
+  return {
+    consejo: texto.match(/^CONSEJO:\s*(SIGUE|CAMBIA)/)?.[1] ?? 'sin consejo',
+    faltas: faltas.split('\n').filter((l) => l.trim() && !/^\W*(ninguna|nada)\.?\s*$/i.test(l)).length,
+  }
+}
+
+/** `{ confirmados, sinConfirmar, descartados }` de la línea `CONTEOS:` de un verificador; `undefined` sin ella. */
+function hallazgosDe(eventos) {
+  const m = respuestaDe(eventos, RE_CONTEOS)?.match(/^\**CONTEOS:\**\s*(\d+) confirmados? · (\d+) sin confirmar · (\d+) descartad[oa]s?/)
+  return m ? { confirmados: Number(m[1]), sinConfirmar: Number(m[2]), descartados: Number(m[3]) } : undefined
+}
+
+/**
+ * Consumo de la corrida en el transcript `sesion` y sus subagentes, entre `desde` y `hasta`: `roles` (sesión, los de
+ * `ROLES` y otros, cada uno con agentes, pedidos, tokens y `modelos`, los pedidos por
+ * modelo, que falta si no se conoce ninguno), los `veredictos` del revisor en orden, el `asesor` (`consejoDe` del último,
+ * `undefined` sin ninguno), los `hallazgos` (`hallazgosDe` del último verificador que los da, `undefined` sin ninguno),
+ * `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
+ * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
+ * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o`, `s/d` sin comando), su `flujo`
+ * (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
+ * AskUserQuestion y los `colgado` de comandos vencidos por timeout.
+ */
+export function consumoDe(sesion, desde, hasta) {
+  const principal = leerJsonl(sesion)
+  const roles = { sesion: { agentes: 0, ...tokensDe(principal, desde, hasta) } }
+  const veredictos = []
+  let asesor
+  let hallazgos
   const frentes = new Set()
-  for (const [i, { tipo, eventos }] of agentes.entries()) {
-    const rol = /explorador/.test(tipo) ? 'explorador' : /revisor/.test(tipo) ? 'revisor' : /asesor/.test(tipo) ? 'asesor' : /trabajador/.test(tipo) ? 'trabajador' : 'otros'
+  for (const [i, { tipo, eventos }] of agentesDe(sesion, desde, hasta).entries()) {
+    const rol = ROLES.find((r) => tipo.includes(r)) ?? 'otros'
     const t = tokensDe(eventos, desde, hasta)
     const acc = (roles[rol] ??= { agentes: 0, pedidos: 0, modelos: {}, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
     acc.agentes++
@@ -489,10 +560,9 @@ export function consumoDe(sesion, desde, hasta) {
       const texto = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : ''
       frentes.add(texto.match(/^FRENTE:\s*(\w+)/m)?.[1] ?? `sin-frente-${i}`)
     }
-    if (rol === 'revisor') {
-      const textos = eventos.filter((e) => e.type === 'assistant').flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])).filter((b) => b.type === 'text')
-      veredictos.push((textos.at(-1)?.text.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto'))
-    }
+    if (rol === 'revisor') veredictos.push(textosDe(eventos).at(-1)?.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto')
+    if (rol === 'asesor') asesor = consejoDe(eventos)
+    if (rol === 'verificador') hallazgos = hallazgosDe(eventos) ?? hallazgos
   }
   for (const r of Object.values(roles)) if (!Object.keys(r.modelos).length) delete r.modelos
   const comando = comandoDe(principal, desde)
@@ -500,7 +570,7 @@ export function consumoDe(sesion, desde, hasta) {
   const modo = comando ? (MODOS[comando.skill] ?? 'normal') : 's/d'
   const espera = esperaDe(principal, desde, hasta).espera
   const colgado = colgadosDe(principal, desde, hasta)
-  return { roles, veredictos, escalados: frentes.size, pedido, modo, flujo: comando?.flujo ?? 'impl', espera, colgado }
+  return { roles, veredictos, asesor, hallazgos, escalados: frentes.size, pedido, modo, flujo: comando?.flujo ?? 'impl', espera, colgado }
 }
 
 /** La versión de los plugins `impl-*` y `auditar-*`: la de su entrada en el marketplace del repo. */
@@ -613,33 +683,28 @@ export function fallasEnLinea(texto = '') {
 function fin(argv) {
   const i = argv.indexOf('--resultado')
   const resultado = i >= 0 && argv[i + 1] ? argv[i + 1] : 's/d'
-  const archivo = rutaInicio()
-  let ini
-  try {
-    ini = JSON.parse(fs.readFileSync(archivo, 'utf8'))
-  } catch {}
+  const ini = leerInicio()
   const { datos: opencode, archivos: archivosOpencode } = opencodeDe()
+  const estado = [rutaInicio(), rutaSospechas(), ...archivosOpencode]
   const lectura = leer()
   const cuenta = ini?.cuenta ?? configDe()
   const limites = resumen(ini?.lectura, lectura)
   let partes
   if (ini) {
     try {
-      const ruta = path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)
-      partes = partesDe(limites, costosDeCuenta(cuenta, ruta, ini.t, lectura.t))
+      partes = partesDe(limites, costosDeCuenta(cuenta, transcriptDe(ini), ini.t, lectura.t))
     } catch {}
   }
   console.log(`LÍMITES: ${partes ? lineaParte(limites, partes) : limites}${ini ? '' : ' (sin lectura inicial)'}`)
   if (!ini) {
     try {
-      fs.rmSync(archivo, { force: true })
-      for (const f of archivosOpencode) fs.rmSync(f, { force: true })
+      for (const f of estado) fs.rmSync(f, { force: true })
     } catch {}
     return
   }
   try {
-    const sesion = path.join(carpetaDeSesion(ini.cwd, sesionId()), `${sesionId()}.jsonl`)
-    const { roles, veredictos, escalados, pedido, modo, flujo, espera, colgado } = consumoDe(sesion, ini.t, lectura.t)
+    const sesion = transcriptDe(ini)
+    const { roles, veredictos, asesor, hallazgos, escalados, pedido, modo, flujo, espera, colgado } = consumoDe(sesion, ini.t, lectura.t)
     // En /impl-o:o los trabajadores Opus salen solo de la escalada: cuenta los frentes distintos que escalaron.
     if (opencode) roles.opencode = { ...opencode, escalados }
     const fila = {
@@ -667,12 +732,13 @@ function fin(argv) {
       edad: { inicio: ini.lectura?.edad, fin: lectura.edad },
       roles,
       veredictos,
+      asesor,
+      hallazgos,
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
     fs.appendFileSync(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
     try {
-      fs.rmSync(archivo, { force: true })
-      for (const f of archivosOpencode) fs.rmSync(f, { force: true })
+      for (const f of estado) fs.rmSync(f, { force: true })
     } catch {}
   } catch (e) {
     console.log(`REGISTRO: no (${e.message})`)
@@ -689,16 +755,75 @@ function nombreProyecto() {
   }
 }
 
+/** Los subagentes de la corrida en curso cuyo tipo nombra `rol`; `[]` sin lectura inicial. */
+function agentesEnCurso(rol) {
+  const ini = leerInicio()
+  return ini ? agentesDe(transcriptDe(ini), ini.t, new Date().toISOString()).filter((a) => a.tipo.includes(rol)) : []
+}
+
 /**
- * La ruta del informe de /auditar, `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md` junto a los registros y fuera del
- * repo, con la fecha y la hora locales y los 8 primeros caracteres del id de la sesión, para que dos auditorías del mismo
- * minuto no se pisen. No crea nada.
+ * Junta en `rutaSospechas` el bloque SOSPECHAS de cada inspector de la corrida, sin su NO MIRADO, para que el verificador
+ * lo lea. Los dos títulos valen solo como línea entera: una sospecha puede citarlos. Sin ningún bloque no deja archivo.
  */
-function informe() {
+function sospechas() {
+  const inspectores = agentesEnCurso('inspector')
+  const bloques = inspectores
+    .map(({ eventos }) => respuestaDe(eventos, /^[#* \t]*SOSPECHAS[*: \t]*(ningun[ao]\.?)?[ \t]*$/m))
+    .filter(Boolean)
+    .map((texto) => texto.split(/^[#* \t]*NO MIRADO[*: \t]*(?:(?:nada|ningun[ao])\.?)?[ \t]*$/m)[0].trim())
+  const archivo = rutaSospechas()
+  if (!bloques.length) {
+    fs.rmSync(archivo, { force: true })
+    console.log('SOSPECHAS EN: s/d (ningún inspector con el bloque SOSPECHAS)')
+    return
+  }
+  fs.writeFileSync(archivo, bloques.join('\n\n') + '\n')
+  console.log(`SOSPECHAS EN: ${archivo}\nBLOQUES: ${bloques.length} de ${inspectores.length} inspectores`)
+}
+
+/** Si `ruta` está en `carpeta`, con los nombres del MAPA: `docs/` es todo lo de adentro y `src/*`, solo sus archivos sueltos. */
+function estaEn(ruta, carpeta) {
+  const c = carpeta.replace(/\\/g, '/').replace(/^\.\//, '')
+  if (c.endsWith('*')) return ruta.startsWith(c.slice(0, -1)) && !ruta.slice(c.length - 1).includes('/')
+  const dir = c.replace(/\/+$/, '')
+  return !dir || dir === '.' || ruta === dir || ruta.startsWith(`${dir}/`)
+}
+
+/** Imprime `<líneas> <ruta>` de los archivos de texto de la `BASE` de la corrida, solo los de `carpetas` si las hay. */
+function archivos(carpetas) {
+  const ini = leerInicio()
+  if (!ini?.base) {
+    console.log(`ARCHIVOS: s/d (${ini ? 'sin git' : 'sin lectura inicial'})`)
+    return
+  }
+  const filas = filasDe(ini.raiz, ini.base).filter((f) => f.lineas > 0 && (!carpetas.length || carpetas.some((c) => estaEn(f.ruta, c))))
+  console.log(filas.length ? filas.map((f) => `${f.lineas} ${f.ruta}`).join('\n') : 'ARCHIVOS: ninguno')
+}
+
+/**
+ * El informe de /auditar, `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md` junto a los registros y fuera del
+ * repo, con la fecha y la hora locales y los 8 primeros caracteres del id de la sesión, para que dos auditorías del mismo
+ * minuto no se pisen. Imprime su ruta y, con `--areas`, lo escribe con el pedido, la respuesta del último verificador de la
+ * corrida que trae `CONTEOS:` y las áreas no miradas de stdin; si no puede, imprime `SIN ESCRIBIR: <motivo>`. Sin
+ * `--areas` no crea nada.
+ */
+function informe(argv) {
   const ahora = new Date()
   const dos = (n) => String(n).padStart(2, '0')
   const fecha = `${ahora.getFullYear()}-${dos(ahora.getMonth() + 1)}-${dos(ahora.getDate())}_${dos(ahora.getHours())}${dos(ahora.getMinutes())}`
-  console.log(`INFORME: ${path.resolve(path.dirname(rutaRegistros()), 'auditorias', nombreProyecto(), `${fecha}_${sesionId().slice(0, 8)}.md`)}`)
+  const proyecto = nombreProyecto()
+  const ruta = path.resolve(path.dirname(rutaRegistros()), 'auditorias', proyecto, `${fecha}_${sesionId().slice(0, 8)}.md`)
+  console.log(`INFORME: ${ruta}`)
+  if (!argv.includes('--areas')) return
+  try {
+    const respuesta = agentesEnCurso('verificador').map(({ eventos }) => respuestaDe(eventos, RE_CONTEOS)).findLast(Boolean)
+    if (!respuesta) throw new Error('ningún verificador con CONTEOS')
+    const areas = fs.readFileSync(0, 'utf8').trim() || '- ninguna'
+    fs.mkdirSync(path.dirname(ruta), { recursive: true })
+    fs.writeFileSync(ruta, `# Auditoría de ${proyecto} · ${fecha}\n\nPedido: ${pedidoDe() || 's/d'}\n\n${respuesta}\n\n## Áreas no miradas\n${areas}\n`)
+  } catch (e) {
+    console.log(`SIN ESCRIBIR: ${e.message}`)
+  }
 }
 
 function main(argv) {
@@ -708,7 +833,9 @@ function main(argv) {
   const arbol = argv.findIndex((a, i) => i > 0 && (rutas < 0 || i < rutas) && /^[0-9a-f]{7,64}$/.test(a))
   if (opcion === '--inicio') inicio()
   else if (opcion === '--fin') fin(argv.slice(1))
-  else if (opcion === '--informe') informe()
+  else if (opcion === '--archivos') archivos(argv.slice(1))
+  else if (opcion === '--sospechas') sospechas()
+  else if (opcion === '--informe') informe(argv)
   else if (opcion === '--arbol') console.log(arbolActual() ?? 's/d (no es un repo git)')
   else if (opcion === '--diff' && arbol > 0) {
     const ahora = arbolActual()
@@ -719,7 +846,7 @@ function main(argv) {
     }
     process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
   } else {
-    console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --informe')
+    console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --archivos [carpetas] | --sospechas | --informe [--areas < áreas]')
     process.exitCode = 2
   }
 }

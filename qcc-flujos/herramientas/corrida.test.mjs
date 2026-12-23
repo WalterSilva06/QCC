@@ -1,4 +1,4 @@
-import { after, test } from 'node:test'
+import { after, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -328,14 +328,72 @@ test('consumoDe cuenta en modelos los pedidos por modelo de cada rol, sin <synth
   agente('r2', 'impl-n:qcc-revisor', [uso('r2', 'claude-opus-5-6'), uso('r3', 'claude-opus-5-5')])
   agente('a1', 'impl-n:qcc-asesor', [uso('a1', '<synthetic>')])
   agente('i1', 'auditar-n:qcc-inspector', [uso('i1', 'claude-haiku-5-5')])
+  agente('v1', 'auditar-n:qcc-verificador', [uso('v1', 'claude-opus-5-6')])
+  agente('g1', 'general-purpose', [uso('g1', 'claude-sonnet-5-6')])
   const { roles } = consumoDe(sesion, '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
   assert.equal(roles.sesion.pedidos, 4)
   assert.deepEqual(roles.sesion.modelos, { 'claude-opus-5-6': 2, 'claude-sonnet-5-6': 1 })
   assert.deepEqual(roles.explorador.modelos, { 'claude-haiku-5-5': 2 })
   assert.deepEqual(roles.revisor.modelos, { 'claude-opus-5-6': 2, 'claude-opus-5-5': 1 })
-  assert.deepEqual(roles.otros.modelos, { 'claude-haiku-5-5': 1 })
+  assert.deepEqual(roles.inspector.modelos, { 'claude-haiku-5-5': 1 })
+  assert.deepEqual(roles.verificador.modelos, { 'claude-opus-5-6': 1 })
+  assert.deepEqual(roles.otros.modelos, { 'claude-sonnet-5-6': 1 })
   assert.equal(roles.asesor.agentes, 1)
   assert.equal('modelos' in roles.asesor, false)
+})
+
+/** Escribe en `sub` un subagente de `tipo` que responde `textos`, un bloque por mensaje. */
+function subagente(sub, id, tipo, t, ...textos) {
+  fs.mkdirSync(sub, { recursive: true })
+  fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: tipo }))
+  fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), textos.map((text, i) => JSON.stringify({ type: 'assistant', timestamp: t, message: { id: `${id}-${i}`, model: 'claude-opus-5-6', content: [{ type: 'text', text }], usage: { output_tokens: 1 } } })).join('\n'))
+}
+
+test('consumoDe lee el consejo y las faltas del asesor', () => {
+  const casos = [
+    ['CONSEJO: SIGUE\nNO REVISADO: nada', { consejo: 'SIGUE', faltas: 0 }],
+    ['CONSEJO: SIGUE\nFALTA:\na — x — y\nb — x — y\nNO REVISADO: nada\n\nOtra línea.', { consejo: 'SIGUE', faltas: 2 }],
+    ['CONSEJO: CAMBIA\nFALTA: a — x — y\n\n- b — x — y\nc — x — y', { consejo: 'CAMBIA', faltas: 3 }],
+    ['CONSEJO: SIGUE\nFALTA: ninguna\nNO REVISADO: nada', { consejo: 'SIGUE', faltas: 0 }],
+    ['me quedé sin turnos', { consejo: 'sin consejo', faltas: 0 }],
+  ]
+  for (const [texto, esperado] of casos) {
+    const dir = temporal('consejo')
+    subagente(path.join(dir, 's', 'subagents'), 'a1', 'impl-n:qcc-asesor', '2026-11-14T01:01:00Z', 'Leo el pedido.', texto)
+    const r = consumoDe(path.join(dir, 's.jsonl'), '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
+    assert.deepEqual(r.asesor, esperado, texto)
+    assert.equal(r.hallazgos, undefined)
+  }
+})
+
+test('consumoDe lee los hallazgos de la primera línea CONTEOS del último verificador que la trae', () => {
+  const dir = temporal('hallazgos')
+  const sub = path.join(dir, 's', 'subagents')
+  const consumo = () => consumoDe(path.join(dir, 's.jsonl'), '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
+  subagente(sub, 'v1', 'auditar-n:qcc-verificador', '2026-11-14T01:01:00Z', 'CONTEOS: 1 confirmados · 0 sin confirmar · 2 descartados')
+  // El informe puede citar otra línea CONTEOS dentro de un hallazgo.
+  subagente(sub, 'v2', 'auditar-n:qcc-verificador', '2026-11-14T01:02:00Z', 'CONTEOS: 7 confirmados · 4 sin confirmar · 17 descartados\n## Confirmados\nCONTEOS: 7 confirmados · 1 sin confirmar · 6 descartados')
+  subagente(sub, 'v3', 'auditar-n:qcc-verificador', '2026-11-14T01:03:00Z', 'sin turnos')
+  assert.deepEqual(consumo().hallazgos, { confirmados: 7, sinConfirmar: 4, descartados: 17 })
+  assert.equal(consumo().asesor, undefined)
+})
+
+test('consumoDe no lee los subagentes sin cambios desde el inicio', () => {
+  const dir = temporal('consumo-mtime')
+  const sub = path.join(dir, 's', 'subagents')
+  subagente(sub, 'viejo', 'impl-n:qcc-explorador', '2026-11-14T00:30:00Z', 'ARCHIVOS')
+  subagente(sub, 'nuevo', 'impl-n:qcc-explorador', '2026-11-14T01:30:00Z', 'ARCHIVOS')
+  const viejo = path.join(sub, 'agent-viejo.jsonl')
+  fs.utimesSync(viejo, new Date('2026-11-14T00:31:00Z'), new Date('2026-11-14T00:31:00Z'))
+  const leer = mock.method(fs, 'readFileSync')
+  try {
+    assert.equal(consumoDe(path.join(dir, 's.jsonl'), '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z').roles.explorador.agentes, 1)
+    const leidos = leer.mock.calls.map((c) => c.arguments[0])
+    assert.ok(leidos.includes(path.join(sub, 'agent-nuevo.jsonl')))
+    assert.equal(leidos.includes(viejo), false)
+  } finally {
+    leer.mock.restore()
+  }
 })
 
 test('consumoDe anota el modo opencode de /impl-o:o, escrito o lanzado con Skill', () => {
@@ -854,6 +912,90 @@ test('--informe usa el nombre de la carpeta actual fuera de un repo git', () => 
   assert.equal(fs.existsSync(path.join(carpeta, 'auditorias')), false)
 })
 
+/** Una corrida de /auditar-n:n empezada en un repo temporal: `correr` lanza `corrida.mjs` y `agente` suma un subagente. */
+function auditoria(nombre, args = '-p los permisos') {
+  const dir = repo()
+  const carpeta = temporal(nombre)
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const tmp = path.join(carpeta, 'tmp')
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const correr = (opciones, input = '') => spawnSync(process.execPath, [SCRIPT, ...opciones], { cwd: dir, env, encoding: 'utf8', input }).stdout.trim()
+  const sub = path.join(proyecto, 'sesion-a', 'subagents')
+  const agente = (id, rol, ...textos) => subagente(sub, id, `auditar-n:qcc-${rol}`, new Date().toISOString(), ...textos)
+  subagente(sub, 'previo', 'auditar-n:qcc-inspector', '2026-11-14T01:00:00Z', 'SOSPECHAS\n- previa.js:1 · bug — x — y')
+  const iniciar = () => {
+    correr(['--inicio'])
+    fs.writeFileSync(path.join(proyecto, 'sesion-a.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: `<command-name>/auditar-n:n</command-name>\n<command-args>${args}</command-args>` } }))
+  }
+  return { dir, carpeta, tmp, iniciar, correr, agente }
+}
+
+test('--sospechas junta los bloques de los inspectores de la corrida y --fin borra el archivo', () => {
+  const { carpeta, tmp, iniciar, correr, agente } = auditoria('sospechas')
+  const archivo = path.join(tmp, 'sesion-a.sospechas.md')
+  assert.match(correr(['--sospechas']), /^SOSPECHAS EN: s\/d /)
+  iniciar()
+  agente('i1', 'inspector', 'Leo el área.', 'SOSPECHAS\n- a.js:1 · bug — dice NO MIRADO y SOSPECHAS — <b>\nNO MIRADO\n- b.js — generado')
+  agente('i2', 'inspector', 'Mejoras confirmadas, sin el bloque')
+  agente('i3', 'inspector', '**SOSPECHAS**\n- c.js:3 · UX — x — y\n\nNO MIRADO: nada')
+  agente('v1', 'verificador', 'SOSPECHAS\n- d.js:1 · bug — x — y')
+  assert.equal(correr(['--sospechas']), `SOSPECHAS EN: ${archivo}\nBLOQUES: 2 de 3 inspectores`)
+  const texto = fs.readFileSync(archivo, 'utf8')
+  assert.deepEqual(texto.trim().split('\n\n').sort(), ['**SOSPECHAS**\n- c.js:3 · UX — x — y', 'SOSPECHAS\n- a.js:1 · bug — dice NO MIRADO y SOSPECHAS — <b>'])
+  correr(['--fin', '--resultado', 'COMPLETO'])
+  assert.deepEqual(fs.readdirSync(tmp), [])
+  assert.equal(JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8')).roles.inspector.agentes, 3)
+})
+
+test('--sospechas sin ningún bloque da s/d y no deja un archivo de otra vez', () => {
+  const { tmp, iniciar, correr } = auditoria('sospechas-vacias')
+  iniciar()
+  const archivo = path.join(tmp, 'sesion-a.sospechas.md')
+  fs.writeFileSync(archivo, 'SOSPECHAS\n- vieja')
+  assert.match(correr(['--sospechas']), /^SOSPECHAS EN: s\/d /)
+  assert.equal(fs.existsSync(archivo), false)
+})
+
+test('--informe --areas escribe el informe con la respuesta del verificador y --fin anota sus hallazgos', () => {
+  const { dir, carpeta, iniciar, correr, agente } = auditoria('informe-areas')
+  iniciar()
+  const sin = correr(['--informe', '--areas'], '- x\n')
+  assert.match(sin, /^INFORME: .+\nSIN ESCRIBIR: ningún verificador con CONTEOS$/)
+  assert.equal(fs.existsSync(path.join(carpeta, 'auditorias')), false)
+  // La respuesta partida en dos mensajes va entera, y lo que hay antes de CONTEOS queda fuera.
+  agente('v1', 'verificador', 'Abro las sospechas.', 'Listo.\nCONTEOS: 1 confirmados · 0 sin confirmar · 2 descartados\n## Confirmados\n1. [baja] a.js:1 · bug — `<command-name>` $HOME', '## Descartadas\n- b.js:2 — no pasa')
+  const cuerpo = 'CONTEOS: 1 confirmados · 0 sin confirmar · 2 descartados\n## Confirmados\n1. [baja] a.js:1 · bug — `<command-name>` $HOME\n## Descartadas\n- b.js:2 — no pasa'
+  for (const [areas, final] of [['- dist/ — generado\n', '- dist/ — generado'], ['', '- ninguna']]) {
+    const salida = correr(['--informe', '--areas'], areas)
+    assert.match(salida, /^INFORME: [^\n]+$/)
+    const ruta = salida.slice('INFORME: '.length)
+    const fecha = path.basename(ruta).slice(0, 15)
+    assert.equal(fs.readFileSync(ruta, 'utf8'), `# Auditoría de ${path.basename(dir)} · ${fecha}\n\nPedido: los permisos\n\n${cuerpo}\n\n## Áreas no miradas\n${final}\n`)
+  }
+  correr(['--fin', '--resultado', 'COMPLETO'])
+  const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8'))
+  assert.deepEqual(fila.hallazgos, { confirmados: 1, sinConfirmar: 0, descartados: 2 })
+  assert.equal('asesor' in fila, false)
+})
+
+test('--archivos da las líneas de cada archivo de la base, con los nombres de carpeta del MAPA', () => {
+  const { dir, iniciar, correr } = auditoria('archivos')
+  assert.equal(correr(['--archivos']), 'ARCHIVOS: s/d (sin lectura inicial)')
+  for (const [ruta, lineas] of [['src/a.js', 2], ['src/sub/b.js', 3], ['srcotra/c.js', 4], ['vacio.txt', 0]]) {
+    fs.mkdirSync(path.dirname(path.join(dir, ruta)), { recursive: true })
+    fs.writeFileSync(path.join(dir, ruta), 'x\n'.repeat(lineas))
+  }
+  iniciar()
+  assert.equal(correr(['--archivos']), '1 a.txt\n2 src/a.js\n3 src/sub/b.js\n4 srcotra/c.js\n1 suelto.txt')
+  assert.equal(correr(['--archivos', 'src/']), '2 src/a.js\n3 src/sub/b.js')
+  assert.equal(correr(['--archivos', 'src/*']), '2 src/a.js')
+  assert.equal(correr(['--archivos', './*', 'srcotra']), '1 a.txt\n4 srcotra/c.js\n1 suelto.txt')
+  assert.equal(correr(['--archivos', './']).split('\n').length, 5)
+  assert.equal(correr(['--archivos', 'no-esta/']), 'ARCHIVOS: ninguno')
+})
+
 test('fallasEnLinea une las líneas sin viñetas y da undefined si no hay fallas', () => {
   assert.equal(fallasEnLinea('- falta x\r\n\r\n  * falta y -1\nfalta z'), 'falta x · falta y -1 · falta z')
   assert.equal(fallasEnLinea('ninguna herramienta respondió'), 'ninguna herramienta respondió')
@@ -971,6 +1113,36 @@ test('costosDeCuenta suma la sesión con sus subagentes y los transcripts de la 
   fs.utimesSync(vieja, antiguo, antiguo)
   // Opus: 4 USD por millón de entrada → propia 4 + 2 = 6, ajena 4 → total 10.
   assert.deepEqual(costosDeCuenta(config, sesion, desde, hasta), { propio: 6, total: 10 })
+})
+
+test('costosDeCuenta salta una carpeta de projects ilegible y suma las demás', () => {
+  const config = temporal('costos-ilegible')
+  const projects = path.join(config, 'projects')
+  const t = new Date().toISOString()
+  const transcript = (carpeta, id) => {
+    fs.mkdirSync(path.join(projects, carpeta), { recursive: true })
+    const archivo = path.join(projects, carpeta, `${id}.jsonl`)
+    fs.writeFileSync(archivo, [
+      { type: 'session-owner', timestamp: t, accountUuid: 'cuenta-a' },
+      { type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1_000_000 } } },
+    ].map((e) => JSON.stringify(e)).join('\n'))
+    return archivo
+  }
+  // La ilegible queda entre las otras dos en el orden de lectura.
+  transcript('a', 'ajena')
+  transcript('b', 'ilegible')
+  const sesion = transcript('c', 'propia')
+  const original = fs.readdirSync
+  const leer = mock.method(fs, 'readdirSync', (ruta, ...resto) => {
+    if (ruta === path.join(projects, 'b')) throw new Error('EACCES')
+    return original(ruta, ...resto)
+  })
+  try {
+    const HORA = 3_600_000
+    assert.deepEqual(costosDeCuenta(config, sesion, new Date(Date.now() - HORA).toISOString(), new Date(Date.now() + HORA).toISOString()), { propio: 4, total: 8 })
+  } finally {
+    leer.mock.restore()
+  }
 })
 
 test('partesDe reparte el aumento por costo propio y omite las ventanas sin dato o sin costo ajeno', () => {
