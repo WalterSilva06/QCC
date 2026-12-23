@@ -41,6 +41,12 @@ test('deducir conserva rutas y argumentos con dev o start y descarta llamadas a 
   assert.deepEqual(deducir({ scripts: { build: 'pnpm run dev' } }, LOCK).omitidos, ['build: «dev»'])
   assert.deepEqual(deducir({ scripts: { test: 'npm run start', lint: 'yarn preview' } }, LOCK).omitidos, ['lint: «preview»', 'test: «start»'])
   assert.deepEqual(deducir({ scripts: { build: 'vite build', preview: 'vite preview' } }, LOCK).omitidos, [])
+  for (const test of ['pnpm -r dev', 'pnpm -r --parallel run dev', 'pnpm --filter x dev', 'pnpm --filter=x dev', 'pnpm -F x run dev', 'pnpm run -r dev', 'pnpm -C web dev', 'pnpm --filter dev dev', 'pnpm --filter-prod x dev', 'pnpm -r --workspace-concurrency 1 dev']) {
+    assert.deepEqual(deducir({ scripts: { test } }, LOCK).omitidos, ['test: «dev»'], test)
+  }
+  for (const test of ['pnpm --filter dev build', 'pnpm --filter-prod dev build', 'pnpm -F start run build', 'pnpm -C dev build', 'pnpm -r build', 'pnpm --filter x test -- dev']) {
+    assert.deepEqual([cmds(deducir({ scripts: { test } }, LOCK)), deducir({ scripts: { test } }, LOCK).omitidos], [['pnpm test'], []], test)
+  }
 })
 
 test('deducir omite servidores, deploys, publicaciones, migraciones y servidores de desarrollo directos', () => {

@@ -7,8 +7,11 @@ const PELIGROSO = /(--watch\b|--watchAll\b(?!=false)|\s-w\b|\bwatch\b|\bserve\b|
 /** Un archivo de test por su nombre, también con comodines: `test/serve.test.mjs` no levanta un servidor. */
 const ARCHIVO_TEST = /[\w./*-]+\.(?:test|spec)\.[cm]?[jt]sx?\b/g
 
-/** Scripts que nunca se llaman: servidores de desarrollo y previsualización. */
-const PROHIBIDO_LLAMAR = /\b(?:pnpm|npm|yarn)(?:\s+run)?\s+(dev|start|preview)\b/
+/**
+ * Scripts que nunca se llaman: servidores de desarrollo y previsualización, también con opciones delante (`pnpm -r dev`,
+ * `pnpm --filter x dev`). Las que llevan su valor tras un espacio van primero: en `pnpm --filter dev build`, `dev` es un paquete.
+ */
+const PROHIBIDO_LLAMAR = /\b(?:pnpm|npm|yarn)(?:\s+(?:run|(?:-F|-C|--(?:filter(?:-prod)?|dir|prefix|workspace(?:-concurrency)?|cwd))\s+\S+|(?!(?:-F|-C|--(?:filter(?:-prod)?|dir|prefix|workspace(?:-concurrency)?|cwd))\s)-\S+))*\s+(dev|start|preview)\b/
 
 /** vitest o vp test sin run ni watch explícito: quedarían en watch. */
 const VITEST_WATCH = /\b(vitest|vp test)\b(?![^&|;]*(\brun\b|--run\b|--watch\b|\bwatch\b|\bdev\b))/
