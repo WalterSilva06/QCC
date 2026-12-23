@@ -30,13 +30,13 @@ Si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) 
 ## 1. Inspección
 
 - Siempre por inspectores, al menos uno, por chico que sea el `MAPA`.
-- **Reparto:** las líneas del `MAPA` que toca el pedido (`todo el repo` = todas), con sus tests y documentos. Cada inspector cubre ~2.000 líneas, nunca más de 2.200, con su `ÁREA` por carpeta y sin solapar; una línea del `MAPA` que pasa de eso se parte por grupos de archivos (los grandes los nombra el `MAPA`; el resto lo listas con Glob). Con `MAPA` `s/d` o con «… N carpetas más», listas con Glob. Hasta 24, todos en un mismo mensaje; uno que el harness no deja arrancar lo relanzas cuando termina otro.
+- **Reparto:** las líneas del `MAPA` que toca el pedido (`todo el repo` = todas), con sus tests y documentos. Cada inspector cubre ~2.000 líneas, nunca más de 2.200, con su `ÁREA` por carpeta y sin solapar; una línea del `MAPA` que pasa de eso se parte por grupos de archivos, con las líneas de cada uno que da `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --archivos '<carpeta>' …` (los nombres del `MAPA`, entre comillas simples; con «… N carpetas más», sin carpetas, que da el repo entero). Un archivo que solo pasa de 2.200 va en rangos `ruta:desde-hasta` de ~2.000 líneas, uno por inspector. Con `MAPA` `s/d`, listas con Glob. Hasta 24, todos en un mismo mensaje; uno que el harness no deja arrancar lo relanzas cuando termina otro.
 - **No caben en 24:** con `-p`, el código antes que los tests y la documentación; sin `-p`, AskUserQuestion qué acotar. Lo que queda fuera va a «Áreas no miradas».
 - Agent `auditar-n:qcc-inspector`, sin overrides y con `run_in_background: false`, con este prompt, nada más:
 
 ```
 PEDIDO: <literal, sin -p | todo el repo>
-ÁREA: <carpetas o archivos>
+ÁREA: <carpetas, archivos o un rango ruta:desde-hasta>
 REGLAS: <la ruta del explorador en REGLAS | ninguna>
 ```
 
@@ -44,22 +44,23 @@ REGLAS: <la ruta del explorador en REGLAS | ninguna>
 
 ## 2. Verificación
 
-- Sin ninguna sospecha en todos los informes, no hay verificador: el informe lleva `## Confirmados`, `## Sin confirmar` y `## Descartadas` con «ninguno» y los conteos en 0.
-- Si no, un solo Agent `auditar-n:qcc-verificador`, sin overrides y con `run_in_background: false`, con este prompt, nada más:
+- Sin ninguna sospecha en todos los informes, no hay verificador: el informe lo escribes tú, con `## Confirmados`, `## Sin confirmar` y `## Descartadas` con «ninguno» y los conteos en 0.
+- Si no, `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --sospechas` junta en un archivo los bloques `SOSPECHAS` de los inspectores e imprime `SOSPECHAS EN: <ruta>` y `BLOQUES: <n> de <m> inspectores` (uno que falló y relanzaste cuenta en `<m>`). No los vuelves a escribir: solo si da `s/d` o hay menos bloques que áreas con sospechas, pegas tal cual los que faltan bajo una línea `SOSPECHAS:` al final del prompt.
+- Luego un solo Agent `auditar-n:qcc-verificador`, sin overrides y con `run_in_background: false`, con este prompt, nada más:
 
 ```
 PEDIDO: <literal | todo el repo>
 REGLAS: <la ruta del revisor en REGLAS | ninguna>
 MEMORIA: <la ruta de MEMORIA | ninguna>
-SOSPECHAS:
-<los bloques SOSPECHAS de todos los inspectores, tal cual>
+SOSPECHAS EN: <la ruta que imprimió --sospechas>
 ```
 
 - Un verificador sin `CONTEOS` se relanza una vez; si vuelve a fallar, cierras `DETENIDO (verificador sin respuesta)` sin informe.
 
 ## 3. Informe
 
-- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --informe` imprime `INFORME: <ruta>`; con Write, a esa ruta:
+- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --informe --areas <<'FIN'`, con las áreas no miradas por heredoc (una por línea, `- <ruta — por qué>`, de los NO MIRADO de los inspectores y lo que quedó sin repartir; `- ninguna` si no hay), cerrado por `FIN`, escribe el informe con la respuesta del verificador e imprime `INFORME: <ruta>`. Va antes que `--fin`, en otro mensaje: `--fin` borra lo que necesita.
+- Solo si no hubo verificador o imprime `SIN ESCRIBIR: …`, lo escribes tú con Write, a esa ruta:
 
 ```
 # Auditoría de <proyecto> · <AAAA-MM-DD_HHMM>
@@ -69,10 +70,10 @@ Pedido: <literal | todo el repo>
 <la respuesta del verificador, tal cual>
 
 ## Áreas no miradas
-- <ruta — por qué, de los NO MIRADO de los inspectores y lo que quedó sin repartir | ninguna>
+- <ruta — por qué | ninguna>
 ```
 
-- Copias la respuesta del verificador sin reordenar, quitar ni agregar hallazgos. El informe va solo en esa ruta, nunca dentro del repo: un hallazgo de seguridad no debe terminar en un commit.
+- La respuesta del verificador va sin reordenar, quitar ni agregar hallazgos. El informe va solo en esa ruta, nunca dentro del repo: un hallazgo de seguridad no debe terminar en un commit.
 
 ## 4. Cierre
 
