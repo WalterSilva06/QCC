@@ -20,7 +20,7 @@ allowed-tools:
 
 # /impl-n:n
 
-Implementas tú el pedido, sin planificador, plan ni aprobación. La exploración y la revisión van a subagentes: lo que lees tú se paga en cada pedido, y cada pedido relee todo tu contexto. Por eso pides en un mismo mensaje todas las lecturas, ediciones y comandos que no dependen entre sí. Con Code Mode (la herramienta REPL), un mismo mensaje es un mismo script con `Promise.all`, y una salida que trae «Part of this output was cut» la terminas de leer en el archivo que nombra antes de seguir. Todo lo que escribes va en español.
+Implementas tú el pedido, sin planificador, plan ni aprobación. La exploración y la revisión van a subagentes: lo que lees tú se paga en cada pedido, y cada pedido relee todo tu contexto. Por eso pides en un mismo mensaje todas las lecturas, ediciones y comandos que no dependen entre sí. Todo lo que escribes va en español.
 
 **Pedido:** $ARGUMENTS
 
@@ -58,8 +58,7 @@ FOCO: <qué del pedido toca esta área, ≤ 2 líneas | ninguno>
 REGLAS: <la ruta del explorador en REGLAS | ninguna>
 ```
 
-- **Con Code Mode:** el script devuelve solo el texto de cada informe (el `content` del resultado de Agent), cada uno en su propia clave: cada clave tiene su propio tope de ~30.000 caracteres.
-- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. Con Code Mode, cada rango es `file(ruta).slice(desde, hasta - desde + 1)` y `file(ruta).text()` cuenta como archivo entero, también al releer lo que editaste: relees solo el tramo editado. Lo que trajeron no lo vuelves a buscar; lo que falte, búscalo tú (p. ej. un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango) y lee solo el tramo que encontraste.
+- **Con los informes:** lees solo los rangos `ruta:desde-hasta` de ARCHIVOS y TESTS, y los de ACOPLAMIENTOS que vas a editar o cuyo símbolo necesitas, con Read `offset`/`limit`, todos en un mismo mensaje; un archivo entero, solo si tiene menos de ~150 líneas. De lo que editaste relees solo el tramo editado. Lo que trajeron no lo vuelves a buscar; lo que falte, búscalo tú (p. ej. un `no explorado` de DUDAS o una entrada de ACOPLAMIENTOS sin rango) y lee solo el tramo que encontraste.
 
 ## 2. Implementación
 
@@ -75,7 +74,7 @@ LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 
 - Cada línea de `FALTA`, con `CAMBIA` o con `SIGUE`, la sumas al enfoque o, si no corresponde, va a `NOTAS` del revisor con su motivo. Sin otro asesor.
 - Un asesor sin `CONSEJO` no se relanza: sigues con tu enfoque.
-- **Choques:** lo que un explorador o el asesor cita como choque del pedido con una regla o un documento (`ruta:línea`) lo lees con Read `offset`/`limit`; lo de un explorador, antes del asesor. Si el choque se confirma, AskUserQuestion antes de editar, citando esas líneas; con `-p`, la opción que recomendarías, anotada en `Decisiones sin preguntar:`. Un choque así, también el de un `FALTA`, no se suma al enfoque sin resolverlo.
+- **Choques:** lo que un explorador o el asesor cita como choque del pedido con una regla o un documento (`ruta:línea`) lo lees con Read `offset`/`limit`; lo de un explorador, antes del asesor. Si el choque se confirma, AskUserQuestion antes de editar, citando esas líneas; con `-p`, la opción que recomendarías, anotada en `Decisiones sin preguntar:`. Un choque así, también el de un `FALTA`, no se suma al enfoque sin resolverlo. Si el usuario cancela, vas al cierre con `DETENIDO (choque)`, con `--fin` y el bloque.
 
 - **Alcance:** haces solo lo que pide el pedido. Los tests y la documentación que el propio cambio exige son parte de él; lo demás que veas y convenga hacer lo listas en «Riesgos pendientes», sin tocarlo.
 - Editas tú, con Edit o Write: nunca con `sed -i`, `node -e`, `python` ni heredocs, y nada temporal dentro del repo. Bash queda para git de lectura, la verificación, los `repro` del revisor y lo que el pedido pide correr.
@@ -88,7 +87,7 @@ LEÍDO: <los rangos ruta:desde-hasta que leíste, separados por coma>
 
 ## 3. Verificación
 
-- Los comandos de `VERIFICAR`, con `timeout: 600000`; los que llevan `solo si toca`, solo si el cambio toca alguna de esas rutas; los `paralelo`, juntos en un mismo mensaje.
+- Los comandos de `VERIFICAR`, con `timeout: 600000`; los que llevan `solo si toca`, solo si el cambio toca alguna de esas rutas; los `paralelo`, juntos en un mismo mensaje. VERDE es el código de salida 0 del propio comando: si recortas su salida con una tubería (`| tail`), el Bash empieza con `set -o pipefail;`, y con varios comandos en un mismo Bash cada uno muestra el suyo.
 - ROJO por el cambio → corriges. Si tras 2 correcciones sigue ROJO, cierras `DETENIDO` sin revisión. Un fallo ajeno al cambio no se corrige: va a la revisión como «ya fallaba», con su motivo.
 - No declaras éxito sin un VERDE posterior al último cambio.
 - Todo `pnpm install` o equivalente corre sin confirmación (`pnpm install --config.confirm-modules-purge=false`, y `CI=true` en el entorno si el shell lo admite), porque uno que pide confirmación cuelga el Bash hasta su timeout. No se desactiva la verificación de dependencias de pnpm: si el cambio tocó dependencias, la verificación las instala.

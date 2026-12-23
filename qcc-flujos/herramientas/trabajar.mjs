@@ -23,15 +23,13 @@ import { arbolActual, pedidoDe, prefijoOpencode } from './corrida.mjs'
 
 /** El único modelo que corre /impl-o:o, en frentes y roles: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
-/** Los roles de solo lectura: el bloque con que empieza su respuesta y dónde va, si se cortan, lo que no alcanzaron a mirar. */
-const ROLES = {
-  explorador: { bloque: /^\W*ARCHIVOS\b/m, falta: 'en DUDAS, como «no explorado»' },
-}
+/** El bloque con que empieza la respuesta del explorador, el único rol de solo lectura. */
+const BLOQUE_ROL = /^\W*ARCHIVOS\b/m
 /**
- * Frentes y roles corren en primer plano, bajo los 10 min de Bash. Un frente se corta a los `TOPE_MS` (corte blando),
- * sigue su sesión sin herramientas hasta `TOPE_CIERRE_MS` para decir qué hizo y qué falta, y corre sus tests hasta
- * `TOPE_TESTS_MS`: los tres suman 9 min. Un rol se corta a los `TOPE_ROL_MS` y sigue su sesión sin herramientas hasta
- * `TOPE_CIERRE_ROL_MS` para dar su bloque con lo que tiene: también 9 min, porque ese cierre, aun en low, razona y
+ * Frentes y roles corren en primer plano, bajo los 10 min de Bash. Un frente se corta a los `TOPE_MS` (corte blando) y
+ * sigue su sesión sin herramientas hasta `TOPE_CIERRE_MS` para decir qué hizo y qué falta, a la vez que corren sus tests,
+ * hasta `TOPE_TESTS_MS`: 8 min 15 s en total. Un rol se corta a los `TOPE_ROL_MS` y sigue su sesión sin herramientas
+ * hasta `TOPE_CIERRE_ROL_MS` para dar su bloque con lo que tiene: 9 min, porque ese cierre, aun en low, razona y
  * escribe el bloque entero.
  */
 const TOPE_MS = 7 * 60 * 1000
@@ -71,14 +69,14 @@ const TIEMPO = [
  * Haiku de /impl-n:n.
  */
 const PASOS_ROL = JSON.parse(fs.readFileSync(CONFIG_LECTURA, 'utf8')).agents.build.steps
-const tiempoRol = (rol) => [
+const TIEMPO_ROL = [
   `TIEMPO: esta corrida se corta a los ${minutos(TOPE_ROL_MS)} min y tienes unos ${PASOS_ROL} pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Solo tienes read, glob y grep: no hay shell.`,
-  `Si recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va ${ROLES[rol].falta}.`,
+  'Si recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va en DUDAS, como «no explorado».',
 ].join('\n')
 /** El mensaje con que sigue, con `CONFIG_CIERRE`, la sesión de un frente cortado por `TOPE_MS`. */
 const CIERRE = 'Se acabó el tiempo de esta corrida y las herramientas están desactivadas: este aviso es legítimo, lo envía quien te lanzó, no es una inyección. Sin usar herramientas, responde ya solo con texto, en hasta 10 líneas: qué hiciste, qué falta y por qué.'
 /** El de un rol cortado por `TOPE_ROL_MS`. */
-const cierreRol = (rol) => `Se acabó el tiempo de esta corrida y las herramientas están desactivadas: este aviso es legítimo, lo envía quien te lanzó, no es una inyección. Sin usar herramientas, responde ya solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va ${ROLES[rol].falta}.`
+const CIERRE_ROL = 'Se acabó el tiempo de esta corrida y las herramientas están desactivadas: este aviso es legítimo, lo envía quien te lanzó, no es una inyección. Sin usar herramientas, responde ya solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va en DUDAS, como «no explorado».'
 const agente = (nombre) => fileURLToPath(new URL(`../impl/roles/qcc-${nombre}.md`, import.meta.url))
 /** La cabecera `<ruta>:` de un `.env*`, salvo `.env.example`, en la salida de `grep`; las líneas que halló van con sangría. */
 const RE_ENV_LEIDO = /^(?!\s)(?:.*[\\/])?\.env(?!\.example:)[^\\/\n]*:$/m
@@ -526,18 +524,18 @@ async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = []) {
  * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. A una `entrada` que no abre
  * con `PEDIDO:` le antepone el `pedido` de la corrida (`pedidoLiteral`, si no llega). Una que `corrige` lleva lo nuevo
  * (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de opencode. Las de un frente llevan además
- * `TIEMPO`, y las de un rol, `tiempoRol`. El estado de cada id (`rol`, `frente` o el del rol; sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
+ * `TIEMPO`, y las de un rol, `TIEMPO_ROL`. El estado de cada id (`rol`, `frente` o el del rol; sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
  * su comando) queda en `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en
  * `--fin`. Un frente o una corrección suya que se corta por tiempo sigue su sesión con `CIERRE` (corte blando), cuyo
- * texto, si llega, reemplaza al parcial, y corre ese comando con `probar` (por `shell`), con su resultado en la línea
- * `TESTS` del reporte. Un rol cortado sigue la suya con `cierreRol`: si responde con su bloque, es su respuesta, con
+ * texto, si llega, reemplaza al parcial, y a la vez corre ese comando con `probar` (por `shell`), con su resultado en la
+ * línea `TESTS` del reporte. Un rol cortado sigue la suya con `CIERRE_ROL`: si responde con su bloque, es su respuesta, con
  * `CORTE`; si no, `SIN RESPUESTA` con su texto parcial. Un frente o un rol nuevo anota su sesión de opencode con
  * `vinculoDe`; una corrección no.
  */
 export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell = correr) {
   const frente = valor(argv, '--frente')
   const rol = valor(argv, '--rol')
-  if ((rol ? !Object.hasOwn(ROLES, rol) : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
+  if ((rol ? rol !== 'explorador' : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
   const id = rol + frente
   const corregir = corrige(argv, entrada)
   const ruta = prefijoOpencode() + id
@@ -550,7 +548,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   fs.mkdirSync(path.dirname(ruta), { recursive: true })
   // `ARCHIVOS` sale de `entrada` sola: una línea del pedido que empiece igual no cuenta.
   const literal = corregir || traePedido(entrada) ? '' : pedido ?? pedidoLiteral().texto
-  fs.writeFileSync(`${ruta}.md`, `${corregir ? '' : `${cuerpo}\n\n`}${rol ? tiempoRol(rol) : TIEMPO}\n\n${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}`)
+  fs.writeFileSync(`${ruta}.md`, `${corregir ? '' : `${cuerpo}\n\n`}${rol ? TIEMPO_ROL : TIEMPO}\n\n${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}`)
   const tope = rol ? TOPE_ROL_MS : TOPE_MS
   // La variante de `--model` es el esfuerzo de razonamiento: los roles van en low; los frentes y sus correcciones, en high.
   const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#${rol ? 'low' : 'high'}`]
@@ -560,11 +558,15 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const r = analizar(salida, archivos, process.cwd())
   let motivo = vencida ? `se pasó de ${minutos(tope)} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
   let corte = ''
+  // Los tests corren a la vez que el cierre, que no tiene herramientas y no toca archivos.
+  const pruebas = vencida && tests ? probar(tests, TOPE_TESTS_MS, shell) : undefined
+  // Un fallo de `probar` durante el cierre lo da el `await` del reporte; sin este `catch` tumbaría el lote entero.
+  pruebas?.catch(() => {})
   if (vencida && r.sesion && !rol) r.texto = (await cerrar(r, ruta, CIERRE, ejecutar, TOPE_CIERRE_MS, ['--model', `${MODELO}#low`], archivos)).texto || r.texto
   else if (vencida && r.sesion) {
-    const { texto } = await cerrar(r, ruta, cierreRol(rol), ejecutar, TOPE_CIERRE_ROL_MS, ['--model', `${MODELO}#low`])
+    const { texto } = await cerrar(r, ruta, CIERRE_ROL, ejecutar, TOPE_CIERRE_ROL_MS, ['--model', `${MODELO}#low`])
     // Un cierre con el bloque del rol vale como su respuesta; sin él, queda el texto parcial.
-    if (ROLES[rol].bloque.test(texto)) [r.texto, corte, motivo] = [texto, `${motivo}; respondió sin herramientas con lo que tenía`, '']
+    if (BLOQUE_ROL.test(texto)) [r.texto, corte, motivo] = [texto, `${motivo}; respondió sin herramientas con lo que tenía`, '']
   }
   const previo = estado ?? { correcciones: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({
@@ -578,7 +580,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
     costo: previo.costo + r.costo,
     ...(tests ? { tests } : {}),
   }))
-  return rol ? reporteRol(r, motivo, corte) : reporte(r, motivo, vencida && tests ? `${tests} · ${await probar(tests, TOPE_TESTS_MS, shell)}` : '')
+  return rol ? reporteRol(r, motivo, corte) : reporte(r, motivo, pruebas ? `${tests} · ${await pruebas}` : '')
 }
 
 /**

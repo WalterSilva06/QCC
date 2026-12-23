@@ -417,6 +417,30 @@ test('trabajar corre los TESTS de un frente cortado por tiempo, también en una 
   assert.match(await trabajar(['--rol', 'explorador'], `PEDIDO: x\nTESTS: ${cmd}`, ejecutar('', cortado), undefined, nadie), /^SIN RESPUESTA: se pasó de 6 min y se cortó\n/)
 })
 
+test('trabajar corre a la vez el cierre y los TESTS de un frente cortado, y un fallo de los tests durante el cierre solo rechaza ese frente', async () => {
+  process.env.QCC_IMPL_TMP = temporal('corte-paralelo')
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-p'
+  const encargo = 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y\nTESTS: node --test a.test.mjs'
+  const pasos = []
+  const lento = async (nombre) => {
+    pasos.push(`${nombre} empieza`)
+    await new Promise((r) => setTimeout(r, 20))
+    pasos.push(`${nombre} termina`)
+  }
+  const ejecutar = async (args) => {
+    if (!args.includes('--session')) return { salida: jsonl(texto('sigo')), error: '', codigo: null, vencida: true }
+    await lento('cierre')
+    return { salida: jsonl(texto('hice a, falta b')), error: '', codigo: 0, vencida: false }
+  }
+  const salida = await trabajar(['--frente', '1'], encargo, ejecutar, undefined, async () => {
+    await lento('tests')
+    return { todo: '', codigo: 0, vencida: false }
+  })
+  assert.deepEqual(pasos.slice(0, 2).sort(), ['cierre empieza', 'tests empieza'])
+  assert.match(salida, /\nTESTS: node --test a\.test\.mjs · VERDE \(tras el corte\)\n[\s\S]*ÚLTIMO TEXTO:\n> hice a, falta b/)
+  await assert.rejects(trabajar(['--frente', '2'], encargo, ejecutar, undefined, async () => { throw new Error('sin shell') }), /sin shell/)
+})
+
 test('probar corre el comando por la shell: VERDE, ROJO con su última línea, y lo mata si pasa del tope', async () => {
   const dir = temporal('probar')
   const guion = (nombre, codigo) => {
