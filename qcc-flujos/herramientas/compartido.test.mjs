@@ -29,6 +29,15 @@ test('costoDe pondera por modelo y separa caché de 1 h; Haiku largo cambia de t
   assert.equal(costoDe(u, 'deepseek-v4.1-flash'), 0)
 })
 
+test('costoDe cambia la tarifa de Haiku por encima de 100.000 tokens de entrada, caché incluida', () => {
+  const costo = (usage) => costoDe({ input_tokens: 50_000, ...usage }, 'claude-haiku-5-5')
+  const cerca = (real, esperado) => assert.ok(Math.abs(real - esperado) < 1e-12, `${real} ≠ ${esperado}`)
+  cerca(costo({ cache_read_input_tokens: 50_000 }), 0.0055)
+  cerca(costo({ cache_read_input_tokens: 50_001 }), 0.02750005)
+  cerca(costo({ cache_creation_input_tokens: 50_000 }), 0.01125)
+  cerca(costo({ cache_creation_input_tokens: 50_001 }), 0.056250625)
+})
+
 test('costoEventos filtra ventana, ids repetidos y <synthetic>', () => {
   const m = (id, t, model = 'claude-opus-5-5') => ({ type: 'assistant', timestamp: t, message: { id, model, usage: { output_tokens: 1e6 } } })
   const ev = [m('a', '2026-12-16T02:01:00Z'), m('a', '2026-12-16T02:01:01Z'), m('b', '2026-12-16T01:00:00Z'), m('c', '2026-12-16T02:02:00Z', '<synthetic>')]

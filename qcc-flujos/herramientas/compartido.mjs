@@ -40,19 +40,19 @@ export function costoDe(usage = {}, modelo = '') {
   return (ent * p[0] + (esc - esc1h) * p[1] + esc1h * p[2] + lei * p[3] + (usage.output_tokens ?? 0) * p[4]) / 1e6
 }
 
-/** Costo de los mensajes del asistente entre `desde` y `hasta`, sin repetir id ni contar `<synthetic>`. */
-export function costoEventos(eventos, desde, hasta) {
+/** Los mensajes que cuentan: del asistente, con `usage`, entre `desde` y `hasta`, sin repetir id ni `<synthetic>`. */
+export function mensajesDe(eventos, desde, hasta) {
   const vistos = new Set()
-  let c = 0
-  for (const e of eventos) {
-    const m = e.message
-    if (e.type !== 'assistant' || !m?.usage || m.model === '<synthetic>' || vistos.has(m.id)) continue
-    if (!(e.timestamp >= desde && e.timestamp <= hasta)) continue
+  return eventos.flatMap(({ type, timestamp, message: m }) => {
+    if (type !== 'assistant' || !m?.usage || m.model === '<synthetic>' || vistos.has(m.id)) return []
+    if (!(timestamp >= desde && timestamp <= hasta)) return []
     vistos.add(m.id)
-    c += costoDe(m.usage, m.model)
-  }
-  return c
+    return [m]
+  })
 }
+
+/** Costo de los mensajes de `mensajesDe`. */
+export const costoEventos = (eventos, desde, hasta) => mensajesDe(eventos, desde, hasta).reduce((c, m) => c + costoDe(m.usage, m.model), 0)
 
 /** La parte propia del aumento: `delta` × costo propio / costo de toda la cuenta en el intervalo; `undefined` sin datos. */
 export const parteDe = (delta, propio, total) => (Number.isFinite(delta) && total > 0 ? Math.round(delta * Math.min(1, propio / total) * 10) / 10 : undefined)
