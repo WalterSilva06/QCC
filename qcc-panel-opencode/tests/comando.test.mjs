@@ -112,7 +112,7 @@ function correr({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO, env =
   const [, ...args] = comando(ruta, archivo, claude, horas)
   const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, ...env } })
 
-  return { estado: r.status, stdout: r.stdout, datos: r.status === 0 ? JSON.parse(r.stdout) : null }
+  return { estado: r.status, stdout: r.stdout, stderr: r.stderr, datos: r.status === 0 ? JSON.parse(r.stdout) : null }
 }
 
 function vinculos(dir, lineas) {
@@ -441,6 +441,7 @@ test('base ausente o sin tablas: sale con error y sin salida', () => {
   const ausente = correr({ ruta: path.join(dir, 'ausente.db'), vinculos: path.join(dir, 'nada.jsonl'), claude: 'c1' })
   assert.notEqual(ausente.estado, 0)
   assert.equal(ausente.stdout, '')
+  assert.equal(ausente.stderr.includes('unable to open database file'), true)
 
   const vaciaRuta = path.join(dir, 'vacia.db')
   const vacia = new DatabaseSync(vaciaRuta)

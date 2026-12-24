@@ -1,9 +1,27 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CODIGO, HORAS_REGISTRO, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
+import { CODIGO, FALLO_LECTURA, HORAS_REGISTRO, causaDeFallo, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
 
 test('HORAS_REGISTRO vale 360', () => {
   assert.equal(HORAS_REGISTRO, 360)
+})
+
+test('causaDeFallo explica un Node sin node:sqlite', () => {
+  const stderr = "Error [ERR_UNKNOWN_BUILTIN_MODULE]: No such built-in module: node:sqlite"
+  assert.equal(causaDeFallo(stderr), 'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)')
+  assert.equal(causaDeFallo('No such built-in module: node:sqlite'), 'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)')
+})
+
+test('causaDeFallo explica una base que no se puede abrir', () => {
+  assert.equal(
+    causaDeFallo('SqliteError: unable to open database file'),
+    'opencode: no se pudo abrir ~/.local/share/opencode/opencode.db; abre opencode una vez para crearla',
+  )
+})
+
+test('causaDeFallo usa FALLO_LECTURA para cualquier otro error', () => {
+  assert.equal(causaDeFallo('otro error cualquiera'), FALLO_LECTURA)
+  assert.equal(FALLO_LECTURA, 'opencode: no se pudo leer su base; se reintenta cada minuto')
 })
 
 test('nombreModelo usa los nombres propios y deja el id en el resto', () => {

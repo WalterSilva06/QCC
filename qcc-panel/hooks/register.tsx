@@ -136,6 +136,8 @@ const archivos = atom({ plugin: 'panel', key: 'archivos' } as const, [])
 const fase = atom({ plugin: 'panel', key: 'fase' } as const, 0)
 // Solo se lee: lo escribe la extensión opcional panel-opencode.
 const datosOpencode = atom({ plugin: 'panel-opencode', key: 'datos' } as const, null)
+// Solo se lee: la causa del último fallo de la extensión opcional panel-opencode.
+const avisoOpencode = atom({ plugin: 'panel-opencode', key: 'aviso' } as const, null)
 
 /** Color de cada ■ de «Esta sesión» según el estado de su origen (el del principal y el del subagente pueden diferir). */
 const COLOR_ACTIVIDAD = { activo: 'success', espera: 'warning', inactivo: 'subtle' } as const
@@ -1250,6 +1252,13 @@ export const register: Register = on => {
     } catch {
       // Sin la extensión, el panel se dibuja como sin opencode.
     }
+    let aviso: string | null = null
+    try {
+      const v = await read($, avisoOpencode)
+      aviso = typeof v === 'string' && v.length > 0 ? v : null
+    } catch {
+      // Sin la extensión, no hay aviso que mostrar.
+    }
     const corriendoOpencode = totalEnCursoOpencode(datos?.agentes)
     const hayAgentes = ags.length > 0 || (datos?.agentes.length ?? 0) > 0
     const t = await $.clock.now()
@@ -1850,7 +1859,8 @@ export const register: Register = on => {
         (resumenLineas.length > 0 ? resumenLineas.length + 1 : 0) -
         filasPestanasExtra -
         lineasTitulos -
-        (conDatos ? filasColores.length + (hayOpencode ? 1 : 0) : 0)
+        (conDatos ? filasColores.length + (hayOpencode ? 1 : 0) : 0) -
+        (datos === null && aviso !== null ? 1 + Math.ceil(aviso.length / Math.max(1, interior)) : 0)
       const N = Math.min(10, Math.max(3, filasLibres))
       const ev = conDatos && vista !== null && vista.tramos.length > 0
         ? evolucion(vista.tramos, vista.unidad, Math.max(1, ancho - ANCHO_MAXIMO), 4, t)
@@ -2026,6 +2036,13 @@ export const register: Register = on => {
                       </Text>
                     </Box>
                   )}
+                </Box>
+              )}
+              {datos === null && aviso !== null && (
+                <Box key="nota-opencode" marginTop={1}>
+                  <Text dimColor wrap="wrap">
+                    {aviso}
+                  </Text>
                 </Box>
               )}
             </Box>,

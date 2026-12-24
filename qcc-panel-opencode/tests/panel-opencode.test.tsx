@@ -47,6 +47,7 @@ type Estado = {
   id: string
   exitCode: number
   stdout: string
+  stderr: string
   retener: boolean
   falla: boolean
   liberar: (() => void)[]
@@ -56,16 +57,21 @@ type Estado = {
 function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
   const reloj = mock.clock(on, { now: AHORA })
   mock.env(on, { USERPROFILE: HOME, ...(opciones.env ?? {}) })
-  const estado: Estado = { id: 's1', exitCode: 0, stdout: SALIDA, retener: false, falla: false, liberar: [] }
-  const guardado: { valor: DatosOpencode | null | undefined; version: number } = { valor: undefined, version: 0 }
+  const estado: Estado = { id: 's1', exitCode: 0, stdout: SALIDA, stderr: '', retener: false, falla: false, liberar: [] }
+  const guardado: Record<string, { valor: unknown; version: number }> = {
+    datos: { valor: undefined, version: 0 },
+    aviso: { valor: undefined, version: 0 },
+  }
   const corridas: { argv: string[]; timeoutMs: number | undefined }[] = []
   const avisos: string[] = []
-  on('state.get', () => ({ value: { value: guardado.valor, version: guardado.version } }))
+  on('state.get', (_$, e) => ({ value: { value: guardado[e.key]?.valor, version: guardado[e.key]?.version ?? 0 } }))
   on('state.set', (_$, e) => {
-    guardado.valor = e.value as DatosOpencode | null
-    guardado.version++
+    const previo = guardado[e.key] ?? { valor: undefined, version: 0 }
+    previo.valor = e.value
+    previo.version++
+    guardado[e.key] = previo
 
-    return { value: { isSet: true, version: guardado.version } }
+    return { value: { isSet: true, version: previo.version } }
   })
   on('session.id', () => ({ value: estado.id }))
   on('process.run', async (_$, e) => {
@@ -77,7 +83,7 @@ function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
       value: {
         exitCode: estado.exitCode,
         stdout: estado.stdout,
-        stderr: '',
+        stderr: estado.stderr,
         isStdoutTruncated: false,
         isStderrTruncated: false,
       },
@@ -94,7 +100,8 @@ function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
   return { reloj, estado, guardado, corridas, avisos }
 }
 
-const datos = (m: { guardado: { valor: DatosOpencode | null | undefined } }) => m.guardado.valor ?? null
+const datos = (m: { guardado: Record<string, { valor: unknown }> }) => (m.guardado.datos?.valor as DatosOpencode | null | undefined) ?? null
+const aviso = (m: { guardado: Record<string, { valor: unknown }> }) => (m.guardado.aviso?.valor as string | null | undefined) ?? null
 
 const liberar = (estado: Estado) => {
   while (estado.liberar.length > 0) estado.liberar.shift()?.()
@@ -198,7 +205,7 @@ describe('panel-opencode', () => {
     expect(datos(m)).toEqual(DATOS)
   })
 
-  test('JSON roto, proceso que falla o rechazado: datos en null y sin avisos', async ($, on) => {
+  test('JSON roto, proceso que falla o rechazado: datos en null y aviso de lectura', async ($, on) => {
     const m = motor(on)
     await abrir($)
     await m.reloj.settle()
@@ -206,14 +213,17 @@ describe('panel-opencode', () => {
     m.estado.stdout = 'esto no es json'
     await m.reloj.advance(60_000)
     expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
     m.estado.stdout = SALIDA
     m.estado.exitCode = 1
     await m.reloj.advance(60_000)
     expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
     m.estado.exitCode = 0
     m.estado.falla = true
     await m.reloj.advance(60_000)
     expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
     expect(m.avisos).toEqual([])
   })
 
@@ -230,12 +240,82 @@ describe('panel-opencode', () => {
     expect(datos(m)).toEqual(DATOS)
   })
 
-  test('sin carpeta personal no corre nada ni avisa', async ($, on) => {
+  test('sin carpeta personal no corre nada y deja su aviso', async ($, on) => {
     const m = motor(on, { env: { USERPROFILE: '', HOME: '' } })
     await abrir($)
     await m.reloj.settle()
     expect(m.corridas).toEqual([])
     expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se encontró la carpeta personal (USERPROFILE o HOME)')
     expect(m.avisos).toEqual([])
+  })
+
+  test('exitCode distinto de 0 con stderr de Node viejo deja el aviso de Node', async ($, on) => {
+    const m = motor(on)
+    m.estado.exitCode = 1
+    m.estado.stderr = 'Error [ERR_UNKNOWN_BUILTIN_MODULE]: No such built-in module: node:sqlite'
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)')
+    expect(m.avisos).toEqual([])
+  })
+
+  test('proceso rechazado deja FALLO_LECTURA de aviso', async ($, on) => {
+    const m = motor(on)
+    m.estado.falla = true
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    expect(m.avisos).toEqual([])
+  })
+
+  test('una lectura buena posterior deja aviso en null', async ($, on) => {
+    const m = motor(on)
+    m.estado.exitCode = 1
+    m.estado.stderr = 'SqliteError: unable to open database file'
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se pudo abrir ~/.local/share/opencode/opencode.db; abre opencode una vez para crearla')
+    m.estado.exitCode = 0
+    m.estado.stderr = ''
+    await m.reloj.advance(60_000)
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBeNull()
+  })
+
+  test('/clear vacía el aviso', async ($, on) => {
+    const m = motor(on)
+    m.estado.falla = true
+    await abrir($)
+    await m.reloj.settle()
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBeNull()
+  })
+
+  test('una lectura vieja que termina tras /clear no escribe aviso', async ($, on) => {
+    const m = motor(on)
+    m.estado.retener = true
+    m.estado.exitCode = 1
+    m.estado.stderr = 'SqliteError: unable to open database file'
+    await abrir($)
+    await m.reloj.settle()
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    expect(m.corridas.length).toBe(1)
+    m.estado.retener = false
+    liberar(m.estado)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBeNull()
+    m.estado.exitCode = 0
+    m.estado.stderr = ''
+    await m.reloj.advance(1_000)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBeNull()
   })
 })

@@ -106,7 +106,8 @@ function motorStore(
 }
 
 /**
- * El motor bajo el panel con el reloj fijo en `AHORA`; el estado de la extensión opencode va en `extension.valor`.
+ * El motor bajo el panel con el reloj fijo en `AHORA`; el estado de la extensión opencode va en `extension.valor`
+ * (clave `datos`) y `extension.aviso` (clave `aviso`).
  * `sembrado` da a atoms del panel un valor de partida, como los deja un `/reload-plugins` (clave del atom → valor);
  * `estado` sigue lo que el panel escribe después en esas claves. Las demás claves van al motor.
  */
@@ -119,13 +120,16 @@ function preparar(
   fallarDelete?: (clave: string) => boolean,
 ) {
   const reloj = mock.clock(on, { now: AHORA })
-  const extension = { valor }
+  const extension: { valor?: unknown; aviso?: unknown } = { valor }
   const estado = new Map(Object.entries(sembrado).map(([k, value]) => [k, { value, version: 1 }]))
   motorMide(on)
   motorUsa(on)
   const store = motorStore(on, inicial, fallarSet, fallarDelete)
   on('session.id', () => ({ value: 's1' }))
   on('state.get', (_$, e, next) => {
+    if (e.plugin === 'panel-opencode' && e.key === 'aviso' && extension.aviso !== undefined) {
+      return { value: { value: extension.aviso, version: 1 } }
+    }
     if (e.plugin === 'panel-opencode' && extension.valor !== undefined) {
       return { value: { value: extension.valor as DatosOpencode | null, version: 1 } }
     }
@@ -625,6 +629,71 @@ describe('pestaña Consumo con opencode', () => {
       const vista = await vistaDe($, p.key)
       expect(vista).toEqual({ opencode: true, nota: undefined, titulo: expect.stringMatching(new RegExp(`^${p.titulo} 700k · sal 200k`)) })
     }
+  })
+
+  for (const [nombre, inicial] of [
+    ['con consumo de Claude', USO],
+    ['sin consumo de Claude', {}],
+  ] as const) {
+    test(`con datos en null y aviso, la nota de opencode sale ${nombre}`, async ($, on) => {
+      const AVISO = 'opencode: no se pudo abrir ~/.local/share/opencode/opencode.db; abre opencode una vez para crearla'
+      const { extension } = preparar(on, inicial, null)
+      extension.aviso = AVISO
+      await $.session.measure(MEDIDA)
+      const ui = await montar($)
+      const nodos = tarjetaConsumo(await nodosDe(ui))
+      await ui.unmount()
+
+      const nota = nodos.find(n => n.type === 'Box' && n.key === 'nota-opencode')
+      expect(nota?.text).toContain(AVISO)
+      const texto = nodos.find(n => n.type === 'Text' && n.text === AVISO)
+      expect(texto?.props.dimColor).toBe(true)
+      expect(texto?.props.wrap).toBe('wrap')
+    })
+  }
+
+  const AVISO_OCULTO = 'opencode: no se pudo leer su base; se reintenta cada minuto'
+  for (const [nombre, valor, aviso] of [
+    ['datos válidos', datos({ registro: OPENCODE }), AVISO_OCULTO],
+    ['sin extensión', undefined, undefined],
+    ['aviso que no es string', null, { texto: AVISO_OCULTO }],
+  ] as [string, unknown, unknown][]) {
+    test(`con ${nombre}, la nota de opencode no sale`, async ($, on) => {
+      const { extension } = preparar(on, USO, valor)
+      extension.aviso = aviso
+      await $.session.measure(MEDIDA)
+      const ui = await montar($)
+      const nodos = tarjetaConsumo(await nodosDe(ui))
+      await ui.unmount()
+
+      expect(nodos.find(n => n.type === 'Box' && n.key === 'nota-opencode')).toBeUndefined()
+    })
+  }
+
+  test('con aviso visible se descuentan sus filas de modelos y se respeta el mínimo de 3', async ($, on) => {
+    const AVISO = 'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)'
+    const modelos = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+    const esfuerzos = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+    const porClave = Object.fromEntries(
+      modelos.flatMap((m, i) => esfuerzos.map((e, j) => [clave(m, e), [100_000 * (i * 5 + j + 1), 0, 0, 0]])),
+    )
+    const { extension } = preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } }, null)
+    await $.session.measure(MEDIDA)
+    const filasCon = async (bodyRows: number) => {
+      const ui = await montar($, { bodyRows })
+      const nodos = tarjetaConsumo(await nodosDe(ui))
+      await ui.unmount()
+
+      return filasModelos(nodos)
+    }
+
+    extension.aviso = undefined
+    const sinAviso = await filasCon(40)
+    extension.aviso = AVISO
+    const conAviso = await filasCon(40)
+    expect(conAviso.length).toBeLessThan(sinAviso.length)
+    expect(sinAviso.length - conAviso.length).toBe(1 + Math.ceil(AVISO.length / 40))
+    expect(await filasCon(20)).toHaveLength(3)
   })
 
   const REGISTRO_DEEPSEEK = (): RegistroOpencode => ({

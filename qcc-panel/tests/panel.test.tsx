@@ -4700,7 +4700,7 @@ describe('opencode en el panel', () => {
     const guardados = motorStore(on, inicial)
     on('session.id', () => ({ value: 's1' }))
     on('state.get', (_$, e, next) =>
-      e.plugin === 'panel-opencode' && extension.valor !== undefined
+      e.plugin === 'panel-opencode' && e.key === 'datos' && extension.valor !== undefined
         ? { value: { value: extension.valor as DatosOpencode | null, version: 1 } }
         : next(e),
     )

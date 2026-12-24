@@ -273,6 +273,7 @@ Si alcanza con un solo archivo para todos, va en `.claude/qcc-implementador.md`.
 |---|---|---|
 | `LÍMITES: s/d` | No hay un % reciente: el panel no lo escribió o tiene más de 10 min. | Instala `panel` y espera la primera respuesta de la sesión. La corrida sigue igual. |
 | `OPENCODE: no (…)` | opencode no corre o no lista flash. | Revisa opencode y tu suscripción, o usa `/impl-n:n`. |
+| `opencode: necesita Node 22.13 o posterior…` | El `node` del PATH no trae `node:sqlite`. | Actualiza Node y abre una sesión nueva. |
 | Un flujo termina diciendo que fork mode está activo | Los subagentes perderían su modelo. | Pon `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json` y reinicia Claude Code. |
 | `/commit` dice que hay un merge o un rebase a medias | Seguir lo cancelaría. | Termínalo o cancélalo y repite `/commit`. |
 | Editaste un plugin y nada cambia | La sesión tiene la versión anterior cargada. | `/reload-plugins`, `/clear` (con `panel` instalado) o una sesión nueva. |

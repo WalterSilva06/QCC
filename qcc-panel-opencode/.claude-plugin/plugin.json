@@ -1,7 +1,7 @@
 {
   "name": "panel-opencode",
   "displayName": "QCC OpenCode",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "author": { "name": "WalterSilva06" },
   "description": "Lee la base local de opencode y deja en su $.state el consumo de tokens por hora, modelo y esfuerzo, y los agentes de opencode de la sesión de Claude abierta, para que el panel los dibuje. No abre ningún panel ni dibuja nada.",
