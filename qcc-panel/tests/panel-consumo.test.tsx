@@ -71,6 +71,7 @@ function motorStore(
   inicial: Record<string, unknown> = {},
   fallarSet?: (clave: string) => boolean,
   fallarDelete?: (clave: string) => boolean,
+  fallarKeys?: () => boolean,
 ) {
   const guardados = new Map<string, unknown>(Object.entries(inicial))
   const escrituras: string[] = []
@@ -94,6 +95,7 @@ function motorStore(
     return { value: undefined }
   })
   on('store.keys', async () => {
+    if (fallarKeys?.()) throw new Error('fallo simulado del store')
     lecturas.claves += 1
     const espera = lecturas.retener
     lecturas.retener = null
@@ -118,13 +120,14 @@ function preparar(
   sembrado: Record<string, unknown> = {},
   fallarSet?: (clave: string) => boolean,
   fallarDelete?: (clave: string) => boolean,
+  fallarKeys?: () => boolean,
 ) {
   const reloj = mock.clock(on, { now: AHORA })
   const extension: { valor?: unknown; aviso?: unknown } = { valor }
   const estado = new Map(Object.entries(sembrado).map(([k, value]) => [k, { value, version: 1 }]))
   motorMide(on)
   motorUsa(on)
-  const store = motorStore(on, inicial, fallarSet, fallarDelete)
+  const store = motorStore(on, inicial, fallarSet, fallarDelete, fallarKeys)
   on('session.id', () => ({ value: 's1' }))
   on('state.get', (_$, e, next) => {
     if (e.plugin === 'panel-opencode' && e.key === 'aviso' && extension.aviso !== undefined) {
@@ -1331,20 +1334,31 @@ describe('/panel recuperar', () => {
   const VIEJA = new Date(2026, 4, 20, 10).getTime()
   const DIA_VIEJO = new Date(2026, 4, 20).getTime()
 
-  /** Simula el proceso de recuperación y anota las escrituras de `$.fs.write` y las corridas. */
-  function motorRecuperar(on: On, salida: string, exitCode = 0, alCorrer?: () => void) {
+  /**
+   * Simula el proceso de recuperación y anota las escrituras de `$.fs.write` y las corridas.
+   * Las opciones simulan escritura o proceso rechazados y un entorno sin `CLAUDE_CONFIG_DIR`.
+   */
+  function motorRecuperar(
+    on: On,
+    salida: string,
+    exitCode = 0,
+    alCorrer?: () => void,
+    opciones: { escribirRechaza?: boolean; correrRechaza?: boolean; sinConfig?: boolean } = {},
+  ) {
     const corridas: string[][] = []
     const escritos: { path: string; text: string }[] = []
     const estado = { salida, exitCode }
-    on('env.get', () => ({ value: CONFIG }))
+    on('env.get', () => ({ value: opciones.sinConfig ? '' : CONFIG }))
     on('fs.write', (_$, e) => {
       escritos.push({ path: e.path, text: e.text })
+      if (opciones.escribirRechaza) throw new Error('fallo simulado de fs.write')
 
       return { value: undefined }
     })
     on('process.run', (_$, e) => {
       corridas.push([...e.argv])
       alCorrer?.()
+      if (opciones.correrRechaza) throw new Error('fallo simulado de process.run')
 
       return {
         value: {
@@ -1409,13 +1423,13 @@ describe('/panel recuperar', () => {
     const { escritos, estado } = motorRecuperar(on, '', 1)
 
     const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(fallo.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
     expect(guardados.size).toBe(0)
 
     estado.exitCode = 0
     estado.salida = 'no es json'
     const invalida = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(invalida.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(invalida.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
 
     estado.salida = '{}'
     const vacia = await $.command.run({ command: 'panel', args: 'recuperar' })
@@ -1453,7 +1467,7 @@ describe('/panel recuperar', () => {
     motorRecuperar(on, salida)
 
     const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(fallo.text).toBe('No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.')
     expect(guardados.size).toBe(1)
     expect(guardados.get('recuperando:nueva')).toBe(true)
 
@@ -1505,7 +1519,7 @@ describe('/panel recuperar', () => {
     motorRecuperar(on, salida)
 
     const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(fallo.text).toBe('No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.')
     expect(guardados.get('recuperando:nueva')).toBe(true)
     expect(guardados.get('archivo:2026-05:nueva')).toEqual({
       nueva: { [String(DIA_VIEJO)]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
@@ -1535,7 +1549,7 @@ describe('/panel recuperar', () => {
     const { estado } = motorRecuperar(on, JSON.stringify({ nueva: { ...vieja, ...reciente } }))
 
     const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(fallo.text).toBe('No se pudo recuperar el consumo de los transcripts.')
+    expect(fallo.text).toBe('No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.')
     expect([...guardados.keys()]).toEqual(['recuperando:nueva'])
 
     // La sesión se reanuda y anota 5k con su esfuerzo; el transcript trae los mismos 5k sin él.
@@ -1698,6 +1712,78 @@ describe('/panel recuperar', () => {
       expect(lecturas.get).toBeLessThan(n * 10)
     })
   }
+
+  test('si falla la segunda sesión, resume la primera, relee Consumo y repetir recupera solo la segunda', async ($, on) => {
+    let falloPendiente = true
+    const { guardados, estado } = preparar(
+      on,
+      {},
+      undefined,
+      { home: HOME, consumo: null },
+      clave => {
+        if (falloPendiente && clave === 'uso:segunda') {
+          falloPendiente = false
+
+          return true
+        }
+
+        return false
+      },
+    )
+    const salida = JSON.stringify({
+      primera: { [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } },
+      segunda: { [HORA_ACTUAL]: { [K_HAIKU]: [500_000, 0, 0, 0] } },
+    })
+    motorRecuperar(on, salida)
+
+    const parcial = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(parcial.text).toBe('Recuperada 1 sesión · 300k tokens. Falló al guardar otra sesión: repite /panel recuperar para completar; no duplica nada.')
+    expect(guardados.get('uso:primera')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } })
+    expect(guardados.has('uso:segunda')).toBe(false)
+    expect((estado.get('consumo')?.value as { total?: number } | undefined)?.total).toBe(300_000)
+
+    const reintento = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(reintento.text).toBe('Recuperada 1 sesión · 500k tokens.')
+    expect(guardados.get('uso:primera')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } })
+    expect(guardados.get('uso:segunda')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [500_000, 0, 0, 0] } })
+  })
+
+  test('si fs.write rechaza da la ruta y no corre el proceso', async ($, on) => {
+    const { guardados } = preparar(on, {}, undefined, { home: HOME })
+    const { corridas } = motorRecuperar(on, '{}', 0, undefined, { escribirRechaza: true })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe(`No se pudo recuperar el consumo: no se pudo escribir ${RUTA}. Revisa los permisos de esa carpeta y repite /panel recuperar.`)
+    expect(corridas).toEqual([])
+    expect(guardados.size).toBe(0)
+  })
+
+  test('si process.run rechaza dice que node no terminó de leer los transcripts', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME })
+    motorRecuperar(on, '', 0, undefined, { correrRechaza: true })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
+  })
+
+  test('sin CLAUDE_CONFIG_DIR ni carpeta personal dice que no encontró la carpeta de Claude y no escribe ni corre', async ($, on) => {
+    const { guardados } = preparar(on, {}, undefined, { home: '' })
+    const { corridas, escritos } = motorRecuperar(on, '{}', 0, undefined, { sinConfig: true })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No se pudo recuperar el consumo: no se encontró la carpeta de Claude. Define CLAUDE_CONFIG_DIR y abre una sesión nueva.')
+    expect(escritos).toEqual([])
+    expect(guardados.size).toBe(0)
+    expect(corridas).toEqual([])
+  })
+
+  test('si el store falla al leer sus claves responde el texto general con la indicación de repetir', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME }, undefined, undefined, () => true)
+    motorRecuperar(on, '{}')
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No se pudo recuperar el consumo de los transcripts. Repite /panel recuperar: no duplica nada.')
+  })
 })
 
 describe('pestaña Flujos', () => {

@@ -789,14 +789,15 @@ async function sesionesConocidas($: EngineInterface, idPropia: string, claves?: 
  * Una sesión con marca `recuperando:<id>` se rehace: sus `archivo:` se fusionan por día
  * sin duplicar y a `uso:<id>` se le suman solo las horas anteriores a la más vieja que ya
  * tiene; al terminar bien se borra la marca. El total informado cuenta solo lo escrito.
- * Nunca rechaza: un fallo devuelve el texto de error.
+ * Nunca rechaza: un fallo devuelve su causa y el siguiente paso; si falla a mitad,
+ * conserva lo guardado y relee Consumo.
  */
 async function recuperarConsumo($: EngineInterface): Promise<string> {
   try {
     const configEnv = ((await $.env.get('CLAUDE_CONFIG_DIR')) ?? '').trim()
     const home = (await carpetaPersonal($)).trim()
     const config = configEnv !== '' ? configEnv : home === '' ? '' : unirRuta(home, '.claude')
-    if (config === '') return 'No se pudo recuperar el consumo de los transcripts.'
+    if (config === '') return 'No se pudo recuperar el consumo: no se encontró la carpeta de Claude. Define CLAUDE_CONFIG_DIR y abre una sesión nueva.'
 
     const carpetas = [unirRuta(config, 'projects')]
     if (home !== '') {
@@ -808,13 +809,27 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
     const yaAnotadas = await sesionesConocidas($, idPropia, claves)
     yaAnotadas.add(idPropia)
     const ruta = unirRuta(config, 'qcc-recuperar.json')
-    await $.fs.write(ruta, JSON.stringify([...yaAnotadas]))
-    const r = await $.process.run(comandoRecuperar(carpetas, ruta), { timeoutMs: 120_000 })
+    try {
+      await $.fs.write(ruta, JSON.stringify([...yaAnotadas]))
+    } catch {
+      return `No se pudo recuperar el consumo: no se pudo escribir ${ruta}. Revisa los permisos de esa carpeta y repite /panel recuperar.`
+    }
+    const textoNode = 'No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.'
+    let r: { exitCode: number; stdout?: string }
+    try {
+      r = await $.process.run(comandoRecuperar(carpetas, ruta), { timeoutMs: 120_000 })
+    } catch {
+      return textoNode
+    }
     const recuperado = r.exitCode === 0 ? leerRecuperado(r.stdout ?? '') : null
-    if (recuperado === null) return 'No se pudo recuperar el consumo de los transcripts.'
+    if (recuperado === null) return textoNode
 
     let recuperadas = 0
     let total = 0
+    const resumen = () =>
+      recuperadas === 1
+        ? `Recuperada 1 sesión · ${tokens(total)} tokens.`
+        : `Recuperadas ${recuperadas} sesiones · ${tokens(total)} tokens.`
     const corte = inicioDeDia((await $.clock.now()) - RETENCION_MS)
     for (const [id, registro] of Object.entries(recuperado)) {
       if (yaAnotadas.has(id)) continue
@@ -877,7 +892,12 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
           return 'error'
         }
       })
-      if (estado === 'error') return 'No se pudo recuperar el consumo de los transcripts.'
+      if (estado === 'error') {
+        await releerConsumo($)
+        if (recuperadas === 0) return 'No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.'
+
+        return `${resumen()} Falló al guardar otra sesión: repite /panel recuperar para completar; no duplica nada.`
+      }
       if (estado === 'saltada') continue
       recuperadas += 1
       for (const porClave of escrito.flatMap(r => Object.values(r))) {
@@ -888,11 +908,9 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
 
     if (recuperadas === 0) return 'No hay consumo por recuperar.'
 
-    return recuperadas === 1
-      ? `Recuperada 1 sesión · ${tokens(total)} tokens.`
-      : `Recuperadas ${recuperadas} sesiones · ${tokens(total)} tokens.`
+    return resumen()
   } catch {
-    return 'No se pudo recuperar el consumo de los transcripts.'
+    return 'No se pudo recuperar el consumo de los transcripts. Repite /panel recuperar: no duplica nada.'
   }
 }
 
