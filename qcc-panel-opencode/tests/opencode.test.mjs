@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CODIGO, FALLO_LECTURA, HORAS_REGISTRO, causaDeFallo, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
+import { CODIGO, FALLO_ESQUEMA, FALLO_LECTURA, HORAS_REGISTRO, causaDeFallo, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
 
 test('HORAS_REGISTRO vale 360', () => {
   assert.equal(HORAS_REGISTRO, 360)
@@ -17,6 +17,12 @@ test('causaDeFallo explica una base que no se puede abrir', () => {
     causaDeFallo('SqliteError: unable to open database file'),
     'opencode: no se pudo abrir ~/.local/share/opencode/opencode.db; abre opencode una vez para crearla',
   )
+})
+
+test('causaDeFallo explica una base con otro esquema', () => {
+  assert.equal(causaDeFallo('SqliteError: no such table: session_v2'), FALLO_ESQUEMA)
+  assert.equal(causaDeFallo('SqliteError: no such column: idle_outcome'), FALLO_ESQUEMA)
+  assert.equal(FALLO_ESQUEMA, 'opencode: su base no tiene el formato esperado; actualiza opencode y panel-opencode')
 })
 
 test('causaDeFallo usa FALLO_LECTURA para cualquier otro error', () => {

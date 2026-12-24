@@ -213,9 +213,16 @@ function leerAgente(valor: unknown): AgenteCrudo | null {
 /** Aviso cuando la base de opencode no se pudo leer por un fallo sin causa más específica. */
 export const FALLO_LECTURA = 'opencode: no se pudo leer su base; se reintenta cada minuto'
 
+/** Aviso cuando el proceso que lee la base de opencode no arrancó o pasó el tope de tiempo. */
+export const FALLO_PROCESO = 'opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal'
+
+/** Aviso cuando la base de opencode tiene otras tablas o columnas de las esperadas. */
+export const FALLO_ESQUEMA = 'opencode: su base no tiene el formato esperado; actualiza opencode y panel-opencode'
+
 /**
  * Explica por qué falló la lectura de la base de opencode según su `stderr`: un `node` sin
- * `node:sqlite`, una base que no se puede abrir, o el aviso genérico de `FALLO_LECTURA`.
+ * `node:sqlite`, una base que no se puede abrir, una base con otro esquema (tabla o columna
+ * inexistente) o el aviso genérico de `FALLO_LECTURA`.
  */
 export function causaDeFallo(stderr: string): string {
   if (stderr.includes('ERR_UNKNOWN_BUILTIN_MODULE') || stderr.includes('No such built-in module')) {
@@ -224,6 +231,7 @@ export function causaDeFallo(stderr: string): string {
   if (stderr.includes('unable to open database file')) {
     return 'opencode: no se pudo abrir ~/.local/share/opencode/opencode.db; abre opencode una vez para crearla'
   }
+  if (/no such (table|column)/i.test(stderr)) return FALLO_ESQUEMA
 
   return FALLO_LECTURA
 }

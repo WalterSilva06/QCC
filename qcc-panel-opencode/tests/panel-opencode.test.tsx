@@ -316,7 +316,7 @@ describe('panel-opencode', () => {
     expect(datos(m)).toEqual(DATOS)
   })
 
-  test('JSON roto, proceso que falla o rechazado: datos en null y aviso de lectura', async ($, on) => {
+  test('JSON roto o proceso con código 1 sin pista: datos en null y aviso de lectura', async ($, on) => {
     const m = motor(on)
     await abrir($)
     await m.reloj.settle()
@@ -330,11 +330,17 @@ describe('panel-opencode', () => {
     await m.reloj.advance(60_000)
     expect(datos(m)).toBeNull()
     expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
-    m.estado.exitCode = 0
+    expect(m.avisos).toEqual([])
+  })
+
+  test('proceso rechazado: datos en null y aviso de proceso', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
     m.estado.falla = true
     await m.reloj.advance(60_000)
     expect(datos(m)).toBeNull()
-    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    expect(aviso(m)).toBe('opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal')
     expect(m.avisos).toEqual([])
   })
 
@@ -372,14 +378,29 @@ describe('panel-opencode', () => {
     expect(m.avisos).toEqual([])
   })
 
-  test('proceso rechazado deja FALLO_LECTURA de aviso', async ($, on) => {
+  test('proceso rechazado deja FALLO_PROCESO de aviso', async ($, on) => {
     const m = motor(on)
     m.estado.falla = true
     await abrir($)
     await m.reloj.settle()
     expect(datos(m)).toBeNull()
-    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    expect(aviso(m)).toBe('opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal')
     expect(m.avisos).toEqual([])
+  })
+
+  test('base con otro esquema deja FALLO_ESQUEMA y la lectura buena siguiente lo quita', async ($, on) => {
+    const m = motor(on)
+    m.estado.exitCode = 1
+    m.estado.stderr = 'SqliteError: no such table: session_v2'
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: su base no tiene el formato esperado; actualiza opencode y panel-opencode')
+    m.estado.exitCode = 0
+    m.estado.stderr = ''
+    await m.reloj.advance(60_000)
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBeNull()
   })
 
   test('una lectura buena posterior deja aviso en null', async ($, on) => {
@@ -402,7 +423,7 @@ describe('panel-opencode', () => {
     m.estado.falla = true
     await abrir($)
     await m.reloj.settle()
-    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    expect(aviso(m)).toBe('opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal')
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
     expect(datos(m)).toBeNull()
     expect(aviso(m)).toBeNull()

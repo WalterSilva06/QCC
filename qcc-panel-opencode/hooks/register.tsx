@@ -4,7 +4,7 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { DatosOpencode, RegistroOpencode } from '../types'
-import { causaDeFallo, comando, FALLO_LECTURA, HORAS_REGISTRO, leerDatos, rutaBase, rutaVinculos } from './opencode'
+import { causaDeFallo, comando, FALLO_LECTURA, FALLO_PROCESO, HORAS_REGISTRO, leerDatos, rutaBase, rutaVinculos } from './opencode'
 
 /** Cada cuánto se relee la base de opencode. */
 const REFRESCO_MS = 60_000
@@ -47,7 +47,12 @@ async function pedir($: EngineInterface, claude: string, conDias: boolean): Prom
   const vinculos = rutaVinculos(home, flujos)
   if (base === null || vinculos === null) return { datos: null, aviso: SIN_CARPETA }
 
-  const r = await $.process.run(comando(base, vinculos, claude, HORAS_REGISTRO, conDias), { timeoutMs: TIMEOUT_MS })
+  let r
+  try {
+    r = await $.process.run(comando(base, vinculos, claude, HORAS_REGISTRO, conDias), { timeoutMs: TIMEOUT_MS })
+  } catch {
+    return { datos: null, aviso: FALLO_PROCESO }
+  }
   if (r.exitCode !== 0) return { datos: null, aviso: causaDeFallo(r.stderr ?? '') }
 
   const leidos = leerDatos(r.stdout)
