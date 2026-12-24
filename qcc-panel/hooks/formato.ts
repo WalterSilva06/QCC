@@ -486,8 +486,9 @@ export function pesados(b: SessionContextBreakdown, n: number): Pesado[] {
     if (t.isLoaded) porServidor.set(t.serverName, (porServidor.get(t.serverName) ?? 0) + t.tokens)
   }
 
+  const rutas = b.memoryFiles.map(f => f.path)
   const todos: Pesado[] = [
-    ...b.memoryFiles.map(f => ({ nombre: archivo(f.path), tokens: f.tokens })),
+    ...b.memoryFiles.map(f => ({ nombre: nombreArchivo(f.path, rutas), tokens: f.tokens })),
     ...[...porServidor].map(([servidor, tokens]) => ({ nombre: `MCP ${servidor}`, tokens })),
     ...(b.skills?.skillFrontmatter ?? []).map(s => ({ nombre: `skill ${s.name}`, tokens: s.tokens })),
     ...b.agents.map(a => ({ nombre: `agente ${a.agentType}`, tokens: a.tokens })),
@@ -499,10 +500,19 @@ export function pesados(b: SessionContextBreakdown, n: number): Pesado[] {
     .slice(0, n)
 }
 
-function archivo(ruta: string): string {
-  const partes = ruta.split(/[\\/]/).filter(Boolean)
+/** El nombre más corto de la ruta que la distingue de las demás: los últimos segmentos unidos con `/`. */
+function nombreArchivo(ruta: string, rutas: readonly string[]): string {
+  const partir = (r: string) => r.split(/[\\/]/).filter(Boolean)
+  const propios = partir(ruta)
+  if (propios.length === 0) return ruta
 
-  return partes[partes.length - 1] ?? ruta
+  for (let n = 1; n <= propios.length; n++) {
+    const sufijo = propios.slice(-n).join('/')
+    const distingue = rutas.every(r => r === ruta || partir(r).slice(-n).join('/') !== sufijo)
+    if (distingue) return sufijo
+  }
+
+  return propios.join('/')
 }
 
 export type Tramo = { celdas: number; color: string; tipo: Parte['tipo'] }

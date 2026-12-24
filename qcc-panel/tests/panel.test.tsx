@@ -399,6 +399,28 @@ describe('formato', () => {
     ])
   })
 
+  test('desglose: los archivos de memoria con el mismo nombre se distinguen por carpeta', async () => {
+    const con = (memoryFiles: SessionContextBreakdown['memoryFiles']) =>
+      aDesglose({ ...DESGLOSE, memoryFiles }, false).pesados.map(p => p.nombre).filter(n => n.endsWith('CLAUDE.md'))
+
+    expect(con([
+      { path: 'C:\\Users\\x\\.claude\\CLAUDE.md', type: 'User', tokens: 9_000 },
+      { path: 'D:\\repos\\turno-pro\\CLAUDE.md', type: 'Project', tokens: 18_900 },
+    ])).toEqual(['turno-pro/CLAUDE.md', '.claude/CLAUDE.md'])
+    expect(con([
+      { path: 'C:\\Users\\x\\.claude\\CLAUDE.md', type: 'User', tokens: 18_900 },
+      { path: 'D:\\repos\\turno-pro\\.claude\\CLAUDE.md', type: 'Project', tokens: 9_000 },
+    ])).toEqual(['x/.claude/CLAUDE.md', 'turno-pro/.claude/CLAUDE.md'])
+    expect(con([
+      { path: 'C:/Users/x/.claude/CLAUDE.md', type: 'User', tokens: 9_000 },
+      { path: 'D:\\repos\\turno-pro\\CLAUDE.md', type: 'Project', tokens: 18_900 },
+    ])).toEqual(['turno-pro/CLAUDE.md', '.claude/CLAUDE.md'])
+    expect(con([
+      { path: 'C:\\a\\CLAUDE.md', type: 'User', tokens: 18_900 },
+      { path: 'C:/a/CLAUDE.md', type: 'Project', tokens: 9_000 },
+    ])).toEqual(['C:/a/CLAUDE.md', 'C:/a/CLAUDE.md'])
+  })
+
   test('desglose: Mensajes sale en claude, libre en subtle, reserva en inactive y el resto conserva el color del motor', async () => {
     const color = (nombre: string) => aDesglose(DESGLOSE, false).partes.find(p => p.nombre === nombre)?.color
 

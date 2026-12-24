@@ -2194,8 +2194,8 @@ export const register: Register = on => {
             {d !== null && d.pesados.length > 0 && (
               <Box key="pesados" flexDirection="column" marginTop={1}>
                 <Text dimColor>Lo más pesado</Text>
-                {d.pesados.map(p => (
-                  <Box key={`h-${p.nombre}`}>
+                {d.pesados.map((p, i) => (
+                  <Box key={`h-${i}-${p.nombre}`}>
                     <Box flexGrow={1}>
                       <Text wrap="truncate-end">  {p.nombre}</Text>
                     </Box>
