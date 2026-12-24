@@ -90,7 +90,7 @@ import {
 } from './consumo'
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
 import { evolucion } from './evolucion'
-import { cabeceraConsumo, composicion, origenes, resumenPeriodo } from './graficos'
+import { cabeceraConsumo, composicion, origenes, partesDeOrigen, resumenPeriodo } from './graficos'
 import { comando as comandoFlujos, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from './flujos'
 import {
   PREFIJO_META,
@@ -1970,9 +1970,9 @@ export const register: Register = on => {
         unidad: vista?.unidad ?? rango.unidad,
         tramos: [],
       }
-      const filasComposicion = conDatos && vista !== null
-        ? composicion(origenes(claudeParaOrigen, vista), vista.cuentas, ancho)
-        : []
+      const origen = conDatos && vista !== null ? origenes(claudeParaOrigen, vista) : null
+      const filasComposicion = origen !== null && vista !== null ? composicion(origen, vista.cuentas, ancho) : []
+      const partes = origen === null ? [] : partesDeOrigen(origen)
       const filasBase =
         typeof e.props.scroll?.bodyRows === 'number' ? e.props.scroll.bodyRows - LINEAS_ARRIBA - LINEAS_FIJAS : 6
       const clavesPeriodo = clavesDeOpencode(registroOp)
@@ -1982,13 +1982,17 @@ export const register: Register = on => {
         Math.min(interior, COLUMNAS),
         2,
       )
-      const hayOpencode = (filasComposicion[0]?.barra[2] ?? '').length > 0
+      const filasOrigen = repartir(
+        partes.map(p => 2 + p.length),
+        Math.min(interior, COLUMNAS),
+        2,
+      )
       const filasLibres =
         filasBase -
         (resumenLineas.length > 0 ? resumenLineas.length + 1 : 0) -
         filasPestanasExtra -
         lineasTitulos -
-        (conDatos ? filasColores.length + (hayOpencode ? 1 : 0) : 0) -
+        (conDatos ? filasColores.length + filasOrigen.length : 0) -
         (aviso !== null ? 1 + Math.ceil(aviso.length / Math.max(1, interior)) : 0)
       const N = Math.min(10, Math.max(3, filasLibres))
       const ev = conDatos && vista !== null && vista.tramos.length > 0
@@ -2115,20 +2119,37 @@ export const register: Register = on => {
                           <Text dimColor>{fila.etiqueta}</Text>
                           <Text>{'  '}</Text>
                           {fila.barra.flatMap((parte, i) => pintarBarra(`parte-${i}`, parte, colores[i]))}
-                          <Text>{' '}</Text>
-                          <Text dimColor>{fila.leyenda}</Text>
+                          {fila.leyenda === ''
+                            ? null
+                            : [
+                                <Text key="espacio-leyenda">{' '}</Text>,
+                                <Text key="leyenda" dimColor>
+                                  {fila.leyenda}
+                                </Text>,
+                              ]}
                         </Box>,
                       ]
-                      if (fila.etiqueta === 'origen' && hayOpencode) {
+                      if (fila.etiqueta === 'origen') {
                         lineas.push(
-                          <Box key="colores-origen">
-                            <Text key="color-opencode" color="permission">
-                              ■
-                            </Text>
-                            <Text key="nombre-opencode" dimColor wrap="truncate-end">
-                              {' opencode'}
-                            </Text>
-                          </Box>,
+                          ...filasOrigen.map((filaOrigen, indice) => (
+                            <Box key={`colores-origen-${indice}`}>
+                              {filaOrigen.flatMap((indiceParte, i) => {
+                                const parte = partes[indiceParte]
+                                const color = ['claude', COLOR_SUB, 'permission'][indiceParte]
+                                if (parte === undefined || color === undefined) return []
+
+                                return [
+                                  ...(i === 0 ? [] : [<Text key={`separador-${indiceParte}`}>{'  '}</Text>]),
+                                  <Text key={`color-${indiceParte}`} color={color}>
+                                    ■
+                                  </Text>,
+                                  <Text key={`nombre-${indiceParte}`} dimColor wrap="truncate-end">
+                                    {' ' + parte}
+                                  </Text>,
+                                ]
+                              })}
+                            </Box>
+                          )),
                         )
                       }
                       if (fila.etiqueta === 'tokens') {

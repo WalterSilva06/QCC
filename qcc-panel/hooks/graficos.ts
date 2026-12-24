@@ -159,19 +159,33 @@ export function resumenPeriodo(c: Consumo, periodo: Periodo, ahora: number, inte
 /** Una fila de la composición: etiqueta, barra apilada por partes y leyenda. */
 export type FilaComposicion = { etiqueta: string; barra: string[]; leyenda: string }
 
-function leyendaOrigen(origen: { directo: number; subagentes: number; opencode: number }): string {
-  const { directo, subagentes, opencode } = origen
-  if (opencode > 0) {
-    const suma = directo + subagentes + opencode
-    if (suma <= 0) return '—'
-    const claude = directo + subagentes
-
-    return `Claude ${Math.round((claude / suma) * 100)} % · opencode ${Math.round((opencode / suma) * 100)} %`
-  }
+/** Leyenda de la fila por origen sin opencode: directo y subagentes sobre su suma. */
+function leyendaOrigen(origen: { directo: number; subagentes: number }): string {
+  const { directo, subagentes } = origen
   const suma = directo + subagentes
   if (suma <= 0) return '—'
 
   return `directo ${Math.round((directo / suma) * 100)} % · sub ${Math.round((subagentes / suma) * 100)} %`
+}
+
+/**
+ * Las partes de la leyenda de colores de la fila por origen cuando hay opencode: `directo N%`,
+ * `sub N%` y `opencode N%`, con el porcentaje redondeado sobre la suma y `<1%` si redondea a 0 sin
+ * ser 0. Sin opencode devuelve `[]`.
+ */
+export function partesDeOrigen(origen: { directo: number; subagentes: number; opencode: number }): string[] {
+  const { directo, subagentes, opencode } = origen
+  if (opencode <= 0) return []
+  const total = directo + subagentes + opencode
+  if (total <= 0) return []
+  const porcentaje = (parte: number): string => {
+    if (parte <= 0) return '0%'
+    const redondeado = Math.round((parte / total) * 100)
+
+    return redondeado === 0 ? '<1%' : `${redondeado}%`
+  }
+
+  return [`directo ${porcentaje(directo)}`, `sub ${porcentaje(subagentes)}`, `opencode ${porcentaje(opencode)}`]
 }
 
 function leyendaTokens(cuentas: readonly [number, number, number, number]): string {
@@ -204,19 +218,28 @@ function fila(etiqueta: string, partes: readonly number[], leyenda: string, inte
 /**
  * Las dos filas de composición: por origen (directo, subagentes y opencode si lo hay) y por tokens
  * (entrada, salida, caché leída y escrita). La barra se ajusta para que la fila quepa en `interior`;
- * la leyenda se recorta con «…» si hace falta.
+ * la leyenda se recorta con «…» si hace falta. Con opencode, la fila por origen no lleva leyenda y
+ * su barra ocupa todo el ancho salvo la etiqueta.
  */
 export function composicion(
   origen: { directo: number; subagentes: number; opencode: number },
   cuentas: readonly [number, number, number, number],
   interior: number,
 ): FilaComposicion[] {
-  const partesOrigen = origen.opencode > 0
+  const conOpencode = origen.opencode > 0
+  const partesOrigen = conOpencode
     ? [origen.directo, origen.subagentes, origen.opencode]
     : [origen.directo, origen.subagentes]
+  const filaOrigen: FilaComposicion = conOpencode
+    ? {
+        etiqueta: 'origen',
+        barra: barraApilada(partesOrigen, Math.max(4, Math.max(0, interior) - 8)),
+        leyenda: '',
+      }
+    : fila('origen', partesOrigen, leyendaOrigen(origen), interior)
 
   return [
-    fila('origen', partesOrigen, leyendaOrigen(origen), interior),
+    filaOrigen,
     fila('tokens', cuentas, leyendaTokens(cuentas), interior),
   ]
 }

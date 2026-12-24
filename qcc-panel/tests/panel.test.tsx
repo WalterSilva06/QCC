@@ -5153,9 +5153,20 @@ describe('opencode en el panel', () => {
 
   const subtotales = (nodos: Nodo[]) => nodos.filter(n => n.type === 'Text' && /^Claude .* · opencode /.test(n.text)).map(n => n.text)
 
-  /** La leyenda de la fila `origen` de la composición de Consumo: «Claude 62 % · opencode 38 %» o «directo … · sub …». */
-  const leyendaOrigen = (nodos: Nodo[]) =>
-    nodos.find(n => n.type === 'Text' && n.props.dimColor === true && /^(Claude|directo) \d/.test(n.text))?.text
+  /** La leyenda de la fila `origen` de la composición de Consumo: los colores de sus partes como «directo 24% · sub 16% · opencode 60%», o «directo … · sub …» sin opencode. */
+  const leyendaOrigen = (nodos: Nodo[]) => {
+    const cajas = nodos.filter(n => n.type === 'Box' && /^colores-origen-\d+$/.test(String(n.key)))
+    if (cajas.length > 0) {
+      const partes = cajas
+        .flatMap(c => c.text.split('■'))
+        .map(t => t.trim())
+        .filter(t => t !== '')
+
+      return partes.join(' · ')
+    }
+
+    return nodos.find(n => n.type === 'Text' && n.props.dimColor === true && /^directo \d/.test(n.text))?.text
+  }
 
   /** La fila de «Esta sesión» de un modelo y esfuerzo: el color de su ■, su « xN» y el color de su barra. */
   function filaDe(nodos: Nodo[], nombre: string) {
@@ -5205,7 +5216,7 @@ describe('opencode en el panel', () => {
     // Solo el consumo tiene algo: la sesión y los agentes quedan iguales.
     extension.valor = datos({ registro: REGISTRO })
     const soloConsumo = await dibujarTodo($)
-    expect(leyendaOrigen(soloConsumo.consumo)).toMatch(/^Claude \d+ % · opencode \d+ %$/)
+    expect(leyendaOrigen(soloConsumo.consumo)).toMatch(/^directo (<1|\d+)% · sub (<1|\d+)% · opencode \d+%$/)
     expect(soloConsumo.inicio).toEqual(sin.inicio)
     expect(soloConsumo.agentes).toEqual(sin.agentes)
   })
@@ -5230,7 +5241,7 @@ describe('opencode en el panel', () => {
       'SEMANA 1M · sal 200k',
       expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
     ])
-    expect(leyendaOrigen(nodos)).toBe('Claude 40 % · opencode 60 %')
+    expect(leyendaOrigen(nodos)).toBe('directo 40% · sub 0% · opencode 60%')
     const ini = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-evolucion')
     const fin = nodos.findIndex((n, i) => i > ini && n.type === 'Box')
     const evo = nodos.slice(ini + 1, fin)
@@ -5285,7 +5296,7 @@ describe('opencode en el panel', () => {
       'SEMANA 600k · sal 100k',
       expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
     ])
-    expect(leyendaOrigen(nodos)).toBe('Claude 0 % · opencode 100 %')
+    expect(leyendaOrigen(nodos)).toBe('directo 0% · sub 0% · opencode 100%')
     const ini = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-evolucion')
     const fin = nodos.findIndex((n, i) => i > ini && n.type === 'Box')
     const evo = nodos.slice(ini + 1, fin)
@@ -5504,10 +5515,14 @@ describe('opencode en el panel', () => {
         const linea = `Claude 99,9M · opencode ${cifra}`
         const pctClaude = Math.round((99_900_000 / (99_900_000 + total)) * 100)
         const pctOpencode = Math.round((total / (99_900_000 + total)) * 100)
-        const leyenda = `Claude ${pctClaude} % · opencode ${pctOpencode} %`
-        const leyendaVisible = columnas === 40 ? leyenda : `${leyenda.slice(0, columnas - 14).trimEnd()}…`
+        const leyenda = `directo ${pctClaude}% · sub 0% · opencode ${pctOpencode}%`
         expect(subtotales(inicio)).toEqual([linea])
-        expect(leyendaOrigen(consumo)).toBe(leyendaVisible)
+        expect(leyendaOrigen(consumo)).toBe(leyenda)
+        expect(
+          consumo
+            .filter(n => n.type === 'Box' && /^colores-origen-\d+$/.test(String(n.key)))
+            .every(n => n.text.length <= columnas),
+        ).toBe(true)
         expect(filaDe(inicio, 'DeepSeek 4.1-medium')).toMatchObject({ cuadrado: 'success', x: ' x12' })
         // A 40 nada se recorta.
         if (columnas === 40) {

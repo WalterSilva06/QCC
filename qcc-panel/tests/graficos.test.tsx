@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Consumo, FilaConsumo } from '../types'
-import { cabeceraConsumo, composicion, origenes, resumenPeriodo } from '../hooks/graficos'
+import { cabeceraConsumo, composicion, origenes, partesDeOrigen, resumenPeriodo } from '../hooks/graficos'
 import type { FilaComposicion } from '../hooks/graficos'
 
 const DESDE_HOY = new Date(2026, 5, 11, 0, 0).getTime()
@@ -36,6 +36,8 @@ function fila(origen: 'principal' | 'subagente', total: number, sub?: number): F
 }
 
 function impresa(f: FilaComposicion): string {
+  if (f.leyenda === '') return `${f.etiqueta}  ${f.barra.join('')}`
+
   return `${f.etiqueta}  ${f.barra.join('')} ${f.leyenda}`
 }
 
@@ -362,19 +364,25 @@ describe('resumenPeriodo', () => {
 })
 
 describe('composicion', () => {
-  test('con opencode: Claude y opencode en origen, caché y salida en tokens', () => {
+  test('con opencode: origen a todo el ancho, caché y salida en tokens', () => {
     const filas = composicion({ directo: 50, subagentes: 12, opencode: 38 }, [8, 1, 80, 11], 40)
 
     expect(filas.map(f => f.etiqueta)).toEqual(['origen', 'tokens'])
-    expect(filas[0]?.leyenda).toBe('Claude 62 % · opencode 38 %')
+    expect(filas[0]?.leyenda).toBe('')
     expect(filas[0]?.barra).toHaveLength(3)
-    expect(filas[0]?.barra.join('')).toHaveLength(4)
+    expect(filas[0]?.barra.join('')).toHaveLength(32)
     expect(filas[1]?.leyenda).toBe('caché 91 % · sal 1 %')
     expect(filas[1]?.barra).toHaveLength(4)
     expect(filas[1]?.barra.join('')).toHaveLength(11)
-    for (const f of filas) {
-      expect(impresa(f)).toHaveLength(40)
-    }
+    expect(impresa(filas[0]!)).toHaveLength(40)
+    expect(impresa(filas[1]!)).toHaveLength(40)
+
+    const a32 = composicion({ directo: 50, subagentes: 12, opencode: 38 }, [8, 1, 80, 11], 32)
+    expect(a32[0]?.leyenda).toBe('')
+    expect(a32[0]?.barra).toHaveLength(3)
+    expect(a32[0]?.barra.join('')).toHaveLength(24)
+    expect(impresa(a32[0]!)).toHaveLength(32)
+    expect(impresa(a32[1]!)).toHaveLength(32)
   })
 
   test('sin opencode: directo y sub; cada fila cabe en interior', () => {
@@ -388,12 +396,16 @@ describe('composicion', () => {
       const angostas = composicion({ directo: 50, subagentes: 12, opencode: 38 }, [8, 1, 80, 11], interior)
       for (const f of angostas) expect(impresa(f).length).toBeLessThanOrEqual(interior)
     }
-    const a32 = composicion({ directo: 50, subagentes: 12, opencode: 38 }, [8, 1, 80, 11], 32)
-    expect(a32[0]?.leyenda).toHaveLength(19)
-    expect(a32[0]?.leyenda.endsWith('…')).toBe(true)
-    expect(a32[0]?.barra.join('')).toHaveLength(4)
-    expect(impresa(a32[0]!)).toHaveLength(32)
-    expect(impresa(a32[1]!)).toHaveLength(32)
+  })
+
+  test('sin opencode a 32 columnas: la leyenda de origen se recorta con … y la barra tiene 4 celdas', () => {
+    const filas = composicion({ directo: 80, subagentes: 20, opencode: 0 }, [8, 1, 80, 11], 32)
+
+    expect(filas[0]?.leyenda).toHaveLength(19)
+    expect(filas[0]?.leyenda.endsWith('…')).toBe(true)
+    expect(filas[0]?.barra.join('')).toHaveLength(4)
+    expect(impresa(filas[0]!)).toHaveLength(32)
+    expect(impresa(filas[1]!)).toHaveLength(32)
   })
 
   test('sin datos: barra de espacios y leyenda —', () => {
@@ -406,6 +418,33 @@ describe('composicion', () => {
     }
     expect(filas[0]?.barra).toHaveLength(2)
     expect(filas[1]?.barra).toHaveLength(4)
+  })
+})
+
+describe('partesDeOrigen', () => {
+  test('con opencode: directo, sub y opencode con su porcentaje redondeado sobre la suma', () => {
+    expect(partesDeOrigen({ directo: 50, subagentes: 12, opencode: 38 })).toEqual([
+      'directo 50%',
+      'sub 12%',
+      'opencode 38%',
+    ])
+  })
+
+  test('sin opencode: ninguna parte', () => {
+    expect(partesDeOrigen({ directo: 10, subagentes: 5, opencode: 0 })).toEqual([])
+  })
+
+  test('una parte positiva que redondea a 0 sale <1%, y una parte 0 sale 0%', () => {
+    expect(partesDeOrigen({ directo: 999, subagentes: 1, opencode: 1000 })).toEqual([
+      'directo 50%',
+      'sub <1%',
+      'opencode 50%',
+    ])
+    expect(partesDeOrigen({ directo: 50, subagentes: 0, opencode: 50 })).toEqual([
+      'directo 50%',
+      'sub 0%',
+      'opencode 50%',
+    ])
   })
 })
 

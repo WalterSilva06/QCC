@@ -563,16 +563,20 @@ describe('pestaña Consumo: leyenda de colores de la composición', () => {
     const nodosCon = await nodosDe(con)
     await con.unmount()
 
-    expect(nodosCon.find(n => n.type === 'Box' && n.key === 'colores-origen')?.text).toBe('■ opencode')
-    const fila = textosDeFila(nodosCon, 'colores-origen')
-    expect(fila.find(n => n.text === '■')?.props.color).toBe('permission')
-    expect(fila.find(n => n.text.trim() === 'opencode')?.props.dimColor).toBe(true)
+    expect(nodosCon.find(n => n.type === 'Box' && n.key === 'colores-origen-0')?.text).toBe(
+      '■ directo 43%  ■ sub 0%  ■ opencode 57%',
+    )
+    const fila = textosDeFila(nodosCon, 'colores-origen-0')
+    expect(fila.filter(n => n.text === '■').map(n => n.props.color)).toEqual(['claude', 'purple_FOR_SUBAGENTS_ONLY', 'permission'])
+    const partes = fila.filter(n => n.text !== '■' && n.text.trim() !== '')
+    expect(partes.map(n => n.text.trim())).toEqual(['directo 43%', 'sub 0%', 'opencode 57%'])
+    expect(partes.every(n => n.props.dimColor === true)).toBe(true)
 
     extension.valor = undefined
     const sin = await montar($, { columnas: 40 })
     const nodosSin = await nodosDe(sin)
     await sin.unmount()
-    expect(nodosSin.some(n => n.type === 'Box' && n.key === 'colores-origen')).toBe(false)
+    expect(nodosSin.some(n => n.type === 'Box' && /^colores-origen/.test(String(n.key)))).toBe(false)
   })
 
   test('sin datos no hay leyenda de colores de tokens ni de origen', async ($, on) => {
@@ -585,7 +589,7 @@ describe('pestaña Consumo: leyenda de colores de la composición', () => {
     expect(nodos.some(n => n.type === 'Box' && /^colores-/.test(String(n.key)))).toBe(false)
   })
 
-  test('con 15 modelos y opencode, bodyRows 40 deja 8 filas de modelos a 40 columnas y 6 a 32', async ($, on) => {
+  test('con 15 modelos y opencode, bodyRows 40 deja 8 filas de modelos a 40 columnas y 5 a 32', async ($, on) => {
     const modelos = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
     const esfuerzos = ['low', 'medium', 'high', 'xhigh', 'max'] as const
     const porClave = Object.fromEntries(
@@ -594,7 +598,7 @@ describe('pestaña Consumo: leyenda de colores de la composición', () => {
     preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } }, datos({ registro: OPENCODE }))
     await $.session.measure(MEDIDA)
 
-    for (const [columnas, n] of [[40, 8], [32, 6]] as const) {
+    for (const [columnas, n] of [[40, 8], [32, 5]] as const) {
       const ui = await montar($, { columnas, bodyRows: 40 })
       const nodos = tarjetaConsumo(await nodosDe(ui))
       await ui.unmount()
