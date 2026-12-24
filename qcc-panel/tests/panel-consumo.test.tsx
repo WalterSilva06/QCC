@@ -1064,6 +1064,59 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
     await ui.unmount()
   })
 
+  test('al cambiar de periodo la relectura pendiente dice leyendo consumo… y no sin respuestas anotadas todavía', async ($, on) => {
+    const { lecturas } = preparar(on, USO)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
+
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
+    const antes = lecturas.claves
+    const pulsar = ui.press({ key: 'periodo-mes' })
+    for (let i = 0; i < 100 && lecturas.claves === antes; i++) await new Promise(r => setTimeout(r, 0))
+    expect(lecturas.claves).toBe(antes + 1)
+
+    const textos = (await nodosDe(ui)).map(n => n.text)
+    expect(textos).toContain('leyendo consumo…')
+    expect(textos).not.toContain('sin respuestas anotadas todavía')
+
+    soltar()
+    await pulsar
+    expect(await cabecera(ui)).toMatch(/^MES 300k/)
+    await ui.unmount()
+  })
+
+  test('con consumo solo de un día anterior, Hoy dice sin consumo en este periodo y Todo muestra los datos', async ($, on) => {
+    preparar(on, { 'uso:s1': { [HORA_ACTUAL - DIA_MS]: { [K_OPUS]: [200_000, 100_000, 0, 0] } } })
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+
+    await ui.press({ key: 'periodo-hoy' })
+    const textosHoy = (await nodosDe(ui)).map(n => n.text)
+    expect(textosHoy).toContain('sin consumo en este periodo')
+    expect(textosHoy).not.toContain('sin respuestas anotadas todavía')
+
+    await ui.press({ key: 'periodo-todo' })
+    const textosTodo = (await nodosDe(ui)).map(n => n.text)
+    expect(await cabecera(ui)).toMatch(/^HISTÓRICO 300k/)
+    expect(textosTodo).not.toContain('sin consumo en este periodo')
+    expect(textosTodo).not.toContain('sin respuestas anotadas todavía')
+    await ui.unmount()
+  })
+
+  test('con el store vacío, Todo dice sin respuestas anotadas todavía', async ($, on) => {
+    preparar(on, {})
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+
+    await ui.press({ key: 'periodo-todo' })
+    expect((await nodosDe(ui)).map(n => n.text)).toContain('sin respuestas anotadas todavía')
+    await ui.unmount()
+  })
+
   test('sesion y consumo con la forma anterior no rompen Inicio ni Consumo y se dibujan sin datos hasta releer', async ($, on) => {
     const viejo = {
       desde: 0,

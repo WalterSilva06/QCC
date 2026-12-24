@@ -1827,11 +1827,12 @@ describe('consumo', () => {
     })
   }
 
-  test('SESIÓN vacía lleva solo su cabecera, sin aviso y sin margen propio; Consumo vacío dice sin respuestas', async ($, on) => {
+  test('SESIÓN vacía lleva solo su cabecera, sin aviso y sin margen propio; Consumo vacío dice sin consumo en este periodo', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
     mock.store(on)
+    on('session.id', () => ({ value: 's1' }))
     await $.session.measure(MEDIDA)
 
     const ui40 = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
@@ -1852,21 +1853,22 @@ describe('consumo', () => {
 
     expect(vacio?.props.marginTop).toBe(1)
     expect(await ui.find({ type: 'Box', key: 'tabla-s' })).toBeUndefined()
-    expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
-    expect(textos).toContain('sin respuestas anotadas todavía')
+    expect(textos).toContain('SEMANA 0 · sal 0')
+    expect(textos).toContain('sin consumo en este periodo')
     await ui.unmount()
   })
 
-  test('sin uso anotado Consumo lo dice', async ($, on) => {
+  test('sin uso anotado Consumo dice sin consumo en este periodo', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
     mock.store(on)
+    on('session.id', () => ({ value: 's1' }))
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     await ui.press({ key: 'pestana-consumo' })
-    expect(await ui.find({ type: 'Text', text: /sin respuestas anotadas/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /sin consumo en este periodo/ })).toBeDefined()
     await ui.unmount()
   })
 })
@@ -2391,11 +2393,12 @@ describe('leyenda de colores en el panel', () => {
     }
   })
 
-  test('sin respuestas anotadas Inicio no dibuja la leyenda; Consumo vacío tampoco', async ($, on) => {
+  test('sin consumo anotado Inicio no dibuja la leyenda; Consumo vacío dice sin consumo en este periodo', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
     motorUsa(on)
     mock.store(on)
+    on('session.id', () => ({ value: 's1' }))
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -2408,7 +2411,7 @@ describe('leyenda de colores en el panel', () => {
 
     expect((await ui.findAll({ type: 'Text' })).filter(t => t.text === '■')).toHaveLength(0)
     expect((await ui.findAll({ type: 'Box' })).some(n => n.key === 'leyenda')).toBe(false)
-    expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toContain('sin respuestas anotadas todavía')
+    expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toContain('sin consumo en este periodo')
     await ui.unmount()
   })
 
@@ -4777,7 +4780,7 @@ describe('opencode en el panel', () => {
       'GLM 5.3 — ██ 200k 0 33%',
     ])
     expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[4, 0], [2, 2]])
-    expect(textosDesde(nodos, 'tabla-s')).not.toContain('sin respuestas anotadas todavía')
+    expect(textosDesde(nodos, 'tabla-s')).not.toContain('sin consumo en este periodo')
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 600k · sal 100k',
       expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),

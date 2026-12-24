@@ -1895,7 +1895,9 @@ export const register: Register = on => {
               )}
               {!conDatos ? (
                 <Box key="consumo-vacio" marginTop={1}>
-                  <Text dimColor>sin respuestas anotadas todavía</Text>
+                  <Text dimColor>
+                    {sem === null ? 'leyendo consumo…' : per === 'todo' ? 'sin respuestas anotadas todavía' : 'sin consumo en este periodo'}
+                  </Text>
                 </Box>
               ) : (
                 <Box key="consumo-datos" flexDirection="column">
