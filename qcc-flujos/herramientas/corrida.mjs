@@ -213,11 +213,12 @@ export function resumen(inicio, fin) {
   }).join(' · ')
 }
 
-/** «LÍMITES: 5h 62 % · sem 30 %», con `MARGEN BAJO` desde `MARGEN_5H`; `s/d (<motivo>)` sin dato. */
+/** «LÍMITES: 5h 62 % · sem 30 %», con `MARGEN BAJO` desde `MARGEN_5H`; `s/d (<motivo>)` sin dato. Una ventana ya reiniciada es `s/d`. */
 export function lineaLimites(lectura) {
   if (lectura.sinDato) return `LÍMITES: s/d (${lectura.sinDato})`
-  const pct = (k) => (Number.isFinite(lectura[k]?.pct) ? `${String(lectura[k].pct).replace('.', ',')} %` : 's/d')
-  const bajo = lectura.five_hour?.pct >= MARGEN_5H ? ` · MARGEN BAJO (5h ≥ ${MARGEN_5H} %)` : ''
+  const vigente = (k) => Number.isFinite(lectura[k]?.pct) && !(Date.parse(lectura[k].resetsAt) <= Date.parse(lectura.t))
+  const pct = (k) => (vigente(k) ? `${String(lectura[k].pct).replace('.', ',')} %` : 's/d')
+  const bajo = vigente('five_hour') && lectura.five_hour.pct >= MARGEN_5H ? ` · MARGEN BAJO (5h ≥ ${MARGEN_5H} %)` : ''
   return `LÍMITES: ${VENTANAS.map(([n, k]) => `${n} ${pct(k)}`).join(' · ')}${bajo}`
 }
 

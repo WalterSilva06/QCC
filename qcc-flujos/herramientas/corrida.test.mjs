@@ -136,6 +136,8 @@ test('lineaLimites da el % actual y avisa el margen bajo desde 85 % de 5 h', () 
   assert.equal(lineaLimites(lectura('t', 84.9, 30)), 'LÍMITES: 5h 84,9 % · sem 30 %')
   assert.equal(lineaLimites(lectura('t', 85, 30)), 'LÍMITES: 5h 85 % · sem 30 % · MARGEN BAJO (5h ≥ 85 %)')
   assert.equal(lineaLimites({ t: 't', sinDato: 'snapshot viejo' }), 'LÍMITES: s/d (snapshot viejo)')
+  const reiniciada = { t: '2026-11-14T02:00:00Z', five_hour: { pct: 90, resetsAt: '2026-11-14T01:59:00Z' }, seven_day: { pct: 30, resetsAt: '2026-11-20T00:00:00Z' } }
+  assert.equal(lineaLimites(reiniciada), 'LÍMITES: 5h s/d · sem 30 %')
 })
 
 test('mapa parte en subcarpetas lo que pasa del tope y nombra los archivos grandes', () => {
