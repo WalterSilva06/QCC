@@ -23,7 +23,7 @@ import {
   TOPE_ARCHIVOS,
 } from '../hooks/agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_1H_MS, TTL_CACHE_MS } from '../hooks/cache'
-import { comandoCarpeta, tipoDeRuta } from '../hooks/carpeta'
+import { avisoCarpeta, comandoCarpeta, tipoDeRuta } from '../hooks/carpeta'
 import { rutaLimites, snapshotLimites } from '../hooks/limites'
 import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor, yaReinicio } from '../hooks/formato'
 import {
@@ -918,19 +918,20 @@ type Corrida = { argv: string[]; cwd: string | undefined }
 
 /**
  * `session.root`, `process.run` y `ui.toast` bajo el plugin: anotan lo que reciben.
- * `salidas` da la salida por programa (el que no está sale con 0); `estado.root` y
- * `estado.negar` se pueden cambiar entre llamadas.
+ * `salidas` da la salida por programa (el que no está sale con 0); `estado.root`,
+ * `estado.negar` y `estado.negarRoot` se pueden cambiar entre llamadas: `negar` en
+ * `true` niega todo y un nombre de programa niega solo ese; `negarRoot` rechaza la raíz.
  */
 function motorCarpeta(on: On, root: string, salidas: Record<string, { exitCode: number; stdout?: string }> = {}) {
   const corridas: Corrida[] = []
   const avisos: string[] = []
-  const estado = { root, negar: false }
-  on('session.root', () => ({ value: estado.root }))
+  const estado = { root, negar: false as boolean | string, negarRoot: false }
+  on('session.root', () => (estado.negarRoot ? { deny: 'sin raíz' } : { value: estado.root }))
   on('process.run', (_$, e) => {
     // La carpeta personal que pide el snapshot de límites no es una corrida de `abrirCarpeta`: se niega sin anotarla.
     if (e.argv[0] === 'node') return { deny: 'sin node en este motor' }
     corridas.push({ argv: [...e.argv], cwd: e.init?.cwd })
-    if (estado.negar) return { deny: `negado: ${e.argv[0]}` }
+    if (estado.negar === true || estado.negar === e.argv[0]) return { deny: `negado: ${e.argv[0]}` }
     const s = salidas[e.argv[0] ?? ''] ?? { exitCode: 0 }
 
     return {
@@ -975,6 +976,12 @@ describe('carpeta', () => {
     expect(comandoCarpeta('otro')).toEqual(['xdg-open', '.'])
   })
 
+  test('carpeta: el aviso de fallo deja la ruta y, sin xdg-open, qué instalar', async () => {
+    expect(avisoCarpeta('/r', 'xdg-open', 3)).toBe('No se pudo abrir la carpeta (xdg-open terminó con 3). Ábrela a mano: /r')
+    expect(avisoCarpeta('/r', 'xdg-open', null)).toBe('No se pudo abrir la carpeta: falta xdg-open (instala xdg-utils). Ábrela a mano: /r')
+    expect(avisoCarpeta('/r', 'open', null)).toBe('No se pudo abrir la carpeta. Ábrela a mano: /r')
+  })
+
   test('/panel carpeta abre la raíz en el Explorador', async ($, on) => {
     const root = 'D:\\GitHub-Personal\\mods-claude'
     mock.clock(on, { now: AHORA })
@@ -992,8 +999,8 @@ describe('carpeta', () => {
     // PowerShell sí informa el fallo: la salida ≠ 0 avisa.
     salidas['powershell.exe'] = { exitCode: 1 }
     const fallo = await $.command.run({ command: 'panel', args: 'carpeta' })
-    expect(fallo.text).toBe('No se pudo abrir la carpeta (powershell.exe terminó con 1).')
-    expect(avisos).toEqual(['No se pudo abrir la carpeta (powershell.exe terminó con 1).'])
+    expect(fallo.text).toBe(`No se pudo abrir la carpeta (powershell.exe terminó con 1). Ábrela a mano: ${root}`)
+    expect(avisos).toEqual([`No se pudo abrir la carpeta (powershell.exe terminó con 1). Ábrela a mano: ${root}`])
   })
 
   test('/panel carpeta en macOS y Linux: uname decide el programa', async ($, on) => {
@@ -1038,14 +1045,33 @@ describe('carpeta', () => {
 
     estado.root = '/home/x/proyecto'
     const fallo = await $.command.run({ command: 'panel', args: 'carpeta' })
-    expect(fallo.text).toBe('No se pudo abrir la carpeta (xdg-open terminó con 3).')
+    expect(fallo.text).toBe('No se pudo abrir la carpeta (xdg-open terminó con 3). Ábrela a mano: /home/x/proyecto')
     expect(corridas.map(c => c.argv)).toEqual([['uname', '-s'], ['xdg-open', '.']])
     expect(avisos).toHaveLength(2)
 
     estado.negar = true
     const negado = await $.command.run({ command: 'panel', args: 'carpeta' })
-    expect(negado.text).toBe('No se pudo abrir la carpeta.')
+    expect(negado.text).toBe('No se pudo abrir la carpeta. Ábrela a mano: /home/x/proyecto')
     expect(avisos).toHaveLength(3)
+
+    estado.negar = 'xdg-open'
+    const sinXdg = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(sinXdg.text).toBe('No se pudo abrir la carpeta: falta xdg-open (instala xdg-utils). Ábrela a mano: /home/x/proyecto')
+    expect(avisos[avisos.length - 1]).toBe('No se pudo abrir la carpeta: falta xdg-open (instala xdg-utils). Ábrela a mano: /home/x/proyecto')
+    expect(avisos).toHaveLength(4)
+  })
+
+  test('/panel carpeta: sin raíz de sesión avisa y no corre nada', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const { corridas, avisos, estado } = motorCarpeta(on, 'proyecto')
+    estado.negarRoot = true
+
+    const r = await $.command.run({ command: 'panel', args: 'carpeta' })
+    expect(r.text).toBe('No se pudo abrir la carpeta.')
+    expect(avisos).toEqual(['No se pudo abrir la carpeta.'])
+    expect(corridas).toEqual([])
   })
 
   test('/panel con un argumento desconocido no abre el panel y lista las opciones', async ($, on) => {

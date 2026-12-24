@@ -39,3 +39,14 @@ export function comandoCarpeta(sistema: SistemaCarpeta): string[] {
 
   return ['xdg-open', '.']
 }
+
+/**
+ * El aviso cuando no se pudo abrir la carpeta: `codigo` es la salida del comando
+ * (`null` si no arrancó); siempre deja la ruta para abrirla a mano y, sin `xdg-open`, qué instalar.
+ */
+export function avisoCarpeta(ruta: string, comando: string, codigo: number | null): string {
+  if (codigo !== null) return `No se pudo abrir la carpeta (${comando} terminó con ${codigo}). Ábrela a mano: ${ruta}`
+  if (comando === 'xdg-open') return `No se pudo abrir la carpeta: falta xdg-open (instala xdg-utils). Ábrela a mano: ${ruta}`
+
+  return `No se pudo abrir la carpeta. Ábrela a mano: ${ruta}`
+}

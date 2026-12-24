@@ -22,7 +22,7 @@ import {
   totalEnCursoOpencode,
 } from './agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from './cache'
-import { comandoCarpeta, tipoDeRuta } from './carpeta'
+import { avisoCarpeta, comandoCarpeta, tipoDeRuta } from './carpeta'
 import type { SistemaCarpeta } from './carpeta'
 import { rutaLimites, snapshotLimites } from './limites'
 import {
@@ -773,15 +773,19 @@ function avisar($: EngineInterface, texto: string) {
  * nunca como argumento ni por un shell; nunca rechaza.
  */
 async function abrirCarpeta($: EngineInterface): Promise<string> {
+  let ruta = ''
+  let comando: string[] = []
+
   try {
-    const ruta = await $.session.root()
-    const tipo = tipoDeRuta(ruta)
+    const raiz = await $.session.root()
+    const tipo = tipoDeRuta(raiz)
     if (tipo === null) {
       const texto = 'No se pudo abrir la carpeta: la ruta de la sesión no es válida.'
       avisar($, texto)
 
       return texto
     }
+    ruta = raiz
 
     let sistema: SistemaCarpeta = 'windows'
     if (tipo !== 'windows') {
@@ -789,10 +793,10 @@ async function abrirCarpeta($: EngineInterface): Promise<string> {
       sistema = uname.stdout.trim() === 'Darwin' ? 'mac' : 'otro'
     }
 
-    const comando = comandoCarpeta(sistema)
+    comando = comandoCarpeta(sistema)
     const r = await $.process.run(comando, { cwd: ruta, timeoutMs: 15_000 })
     if (r.exitCode !== 0) {
-      const texto = `No se pudo abrir la carpeta (${comando[0]} terminó con ${r.exitCode}).`
+      const texto = avisoCarpeta(ruta, comando[0] ?? '', r.exitCode)
       avisar($, texto)
 
       return texto
@@ -800,9 +804,10 @@ async function abrirCarpeta($: EngineInterface): Promise<string> {
 
     return `Carpeta abierta: ${ruta}`
   } catch {
-    avisar($, 'No se pudo abrir la carpeta.')
+    const texto = ruta ? avisoCarpeta(ruta, comando[0] ?? '', null) : 'No se pudo abrir la carpeta.'
+    avisar($, texto)
 
-    return 'No se pudo abrir la carpeta.'
+    return texto
   }
 }
 
