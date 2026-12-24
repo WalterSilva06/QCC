@@ -797,7 +797,7 @@ function avisar($: EngineInterface, texto: string) {
     const r: unknown = $.ui.toast(texto)
     if (r instanceof Promise) r.catch(() => undefined)
   } catch {
-    // Sin aviso, /panel carpeta, los avisos de contexto y Precisar siguen sin romper nada.
+    // Sin aviso, /panel carpeta, /panel recuperar, los avisos de contexto y Precisar siguen sin romper nada.
   }
 }
 
@@ -910,6 +910,7 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
       return `No se pudo recuperar el consumo: no se pudo escribir ${ruta}. Revisa los permisos de esa carpeta y repite /panel recuperar.`
     }
     const textoNode = 'No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.'
+    avisar($, 'Recuperando el consumo de los transcripts: puede tardar hasta 2 min.')
     let r: { exitCode: number; stdout?: string }
     try {
       r = await $.process.run(comandoRecuperar(carpetas, ruta), { timeoutMs: 120_000 })

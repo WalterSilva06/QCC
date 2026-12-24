@@ -1647,7 +1647,8 @@ describe('/panel recuperar', () => {
   const DIA_VIEJO = new Date(2026, 4, 20).getTime()
 
   /**
-   * Simula el proceso de recuperación y anota las escrituras de `$.fs.write` y las corridas.
+   * Simula el proceso de recuperación y anota las escrituras de `$.fs.write`, las corridas,
+   * los avisos (`avisos`) y el orden de avisos y corridas (`eventos`).
    * Las opciones simulan escritura o proceso rechazados y un entorno sin `CLAUDE_CONFIG_DIR`.
    */
   function motorRecuperar(
@@ -1659,6 +1660,8 @@ describe('/panel recuperar', () => {
   ) {
     const corridas: string[][] = []
     const escritos: { path: string; text: string }[] = []
+    const avisos: string[] = []
+    const eventos: string[] = []
     const estado = { salida, exitCode }
     on('env.get', () => ({ value: opciones.sinConfig ? '' : CONFIG }))
     on('fs.write', (_$, e) => {
@@ -1667,8 +1670,15 @@ describe('/panel recuperar', () => {
 
       return { value: undefined }
     })
+    on('ui.toast', (_$, e) => {
+      avisos.push(e.text)
+      eventos.push(`aviso:${e.text}`)
+
+      return { value: undefined }
+    })
     on('process.run', (_$, e) => {
       corridas.push([...e.argv])
+      eventos.push('process.run')
       alCorrer?.()
       if (opciones.correrRechaza) throw new Error('fallo simulado de process.run')
 
@@ -1683,7 +1693,7 @@ describe('/panel recuperar', () => {
       }
     })
 
-    return { corridas, escritos, estado }
+    return { corridas, escritos, avisos, eventos, estado }
   }
 
   test('/panel recuperar escribe las conocidas, recupera vieja y reciente, respeta la ya anotada y repetir no duplica', async ($, on) => {
@@ -2126,6 +2136,20 @@ describe('/panel recuperar', () => {
     expect(guardados.size).toBe(0)
   })
 
+  test('avisa al empezar antes de correr el proceso y devuelve el resultado después', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME })
+    const salida = JSON.stringify({ nueva: { [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] } } })
+    const { eventos } = motorRecuperar(on, salida)
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    eventos.push(`resultado:${r.text}`)
+    expect(eventos).toEqual([
+      'aviso:Recuperando el consumo de los transcripts: puede tardar hasta 2 min.',
+      'process.run',
+      'resultado:Recuperada 1 sesión · 200k tokens.',
+    ])
+  })
+
   test('si process.run rechaza dice que node no terminó de leer los transcripts', async ($, on) => {
     preparar(on, {}, undefined, { home: HOME })
     motorRecuperar(on, '', 0, undefined, { correrRechaza: true })
@@ -2136,10 +2160,11 @@ describe('/panel recuperar', () => {
 
   test('sin CLAUDE_CONFIG_DIR ni carpeta personal dice que no encontró la carpeta de Claude y no escribe ni corre', async ($, on) => {
     const { guardados } = preparar(on, {}, undefined, { home: '' })
-    const { corridas, escritos } = motorRecuperar(on, '{}', 0, undefined, { sinConfig: true })
+    const { corridas, escritos, avisos } = motorRecuperar(on, '{}', 0, undefined, { sinConfig: true })
 
     const r = await $.command.run({ command: 'panel', args: 'recuperar' })
     expect(r.text).toBe('No se pudo recuperar el consumo: no se encontró la carpeta de Claude. Define CLAUDE_CONFIG_DIR y abre una sesión nueva.')
+    expect(avisos).toEqual([])
     expect(escritos).toEqual([])
     expect(guardados.size).toBe(0)
     expect(corridas).toEqual([])
