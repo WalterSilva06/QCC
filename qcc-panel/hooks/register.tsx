@@ -91,7 +91,7 @@ import {
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
 import { evolucion } from './evolucion'
 import { cabeceraConsumo, composicion, origenes, resumenPeriodo } from './graficos'
-import { comando as comandoFlujos, leerCorridas, lineasFlujo, resumenFlujos, rutaRegistros } from './flujos'
+import { comando as comandoFlujos, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from './flujos'
 import {
   PREFIJO_META,
   anotarLimites,
@@ -1796,15 +1796,25 @@ export const register: Register = on => {
                 <Box key="flujos-lista" flexDirection="column" marginTop={1}>
                   {lista.map((f, i) => {
                     const [primera, segunda] = lineasFlujo(f, ancho)
+                    const [resto, fallo] = partirFallo(segunda, f.errores)
 
                     return (
                       <Box key={`flujo-${f.flujo}`} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
                         <Text key={`flujo-${f.flujo}-1`} bold wrap="truncate-end">
                           {primera}
                         </Text>
-                        <Text key={`flujo-${f.flujo}-2`} dimColor wrap="truncate-end">
-                          {segunda}
-                        </Text>
+                        {fallo === '' ? (
+                          <Text key={`flujo-${f.flujo}-2`} dimColor wrap="truncate-end">
+                            {segunda}
+                          </Text>
+                        ) : (
+                          <Box key={`flujo-${f.flujo}-2`}>
+                            <Text dimColor>{resto}</Text>
+                            <Text key={`flujo-${f.flujo}-fallo`} color={f.flujo === 'commit' ? 'error' : 'warning'}>
+                              {fallo}
+                            </Text>
+                          </Box>
+                        )}
                       </Box>
                     )
                   })}

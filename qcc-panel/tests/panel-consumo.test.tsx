@@ -1858,6 +1858,27 @@ describe('pestaña Flujos', () => {
     await ui.unmount()
   })
 
+  test('las corridas con error resaltan su fallo y dejan tenue el resto de la segunda línea', async ($, on) => {
+    const conError: CorridaFlujo[] = [
+      { flujo: 'impl-n', t: AHORA - 60_000, tokens: 0, minutos: 45, aprobado: true, commits: 0, error: true },
+      { flujo: 'commit', t: AHORA - 30_000, tokens: 0, minutos: 0, aprobado: null, commits: 1, error: true },
+    ]
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    motorFlujos(on, conError)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, '1 detenida')
+
+    const detenida = nodos.find(n => n.type === 'Text' && n.text === '1 detenida')
+    expect(detenida?.props.color).toBe('warning')
+    const conErrorNodo = nodos.find(n => n.type === 'Text' && n.text === '1 con error')
+    expect(conErrorNodo?.props.color).toBe('error')
+    expect(nodos.find(n => n.type === 'Text' && n.text === '45 min · 100 % aprobadas · ')?.props.dimColor).toBe(true)
+    expect(nodos.find(n => n.type === 'Text' && n.text === '1 commit · ')?.props.dimColor).toBe(true)
+    await ui.unmount()
+  })
+
   test('el periodo Hoy excluye una corrida vieja y Todo la vuelve a incluir sin releer el proceso', async ($, on) => {
     const corridas: CorridaFlujo[] = [
       ...CORRIDAS,

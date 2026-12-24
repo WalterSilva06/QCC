@@ -212,3 +212,15 @@ export function lineasFlujo(f: ResumenFlujo, interior: number): [string, string]
 
   return [recortar(primera, interior), recortar(segunda, interior)]
 }
+
+/** Separa de la segunda línea la parte que anuncia corridas detenidas o con error, sin cambiar el texto; sin fallo visible devuelve la línea entera y `''`. */
+export function partirFallo(segunda: string, errores: number): [string, string] {
+  if (errores <= 0) return [segunda, '']
+  const detenidas = segunda.lastIndexOf(` · ${errores} d`)
+  const conError = segunda.lastIndexOf(` · ${errores} c`)
+  const i = detenidas > conError ? detenidas : conError
+  if (i < 0) return [segunda, '']
+  const corte = i + ' · '.length
+
+  return [segunda.slice(0, corte), segunda.slice(corte)]
+}

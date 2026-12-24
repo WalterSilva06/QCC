@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { CODIGO, comando, leerCorridas, lineasFlujo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
+import { CODIGO, comando, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
 import type { CorridaFlujo } from '../types'
 
 function corrida(parcial: Partial<CorridaFlujo> = {}): CorridaFlujo {
@@ -150,5 +150,13 @@ describe('resumen de corridas de los flujos', () => {
     expect(lineasFlujo(f, 1)).toEqual(['…', '…'])
     expect(lineasFlujo(f, 0)).toEqual(['', ''])
     expect(lineasFlujo(f, 16)).toEqual(['auditar · 2 cor…', '45 min · 0 dete…'])
+  })
+
+  test('partirFallo separa la parte del fallo sin cambiar el texto', () => {
+    expect(partirFallo('45 min · 100 % aprobadas · 1 detenida', 1)).toEqual(['45 min · 100 % aprobadas · ', '1 detenida'])
+    expect(partirFallo('1 commit · 1 con error', 1)).toEqual(['1 commit · ', '1 con error'])
+    expect(partirFallo('45 min · 0 detenidas', 0)).toEqual(['45 min · 0 detenidas', ''])
+    expect(partirFallo('30 min · 1 dete…', 1)).toEqual(['30 min · ', '1 dete…'])
+    expect(partirFallo('20 h 34 min · 80 %…', 2)).toEqual(['20 h 34 min · 80 %…', ''])
   })
 })
