@@ -23,7 +23,7 @@ import {
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from '../hooks/cache'
 import { comandoCarpeta, tipoDeRuta } from '../hooks/carpeta'
 import { rutaLimites, snapshotLimites } from '../hooks/limites'
-import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor } from '../hooks/formato'
+import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor, yaReinicio } from '../hooks/formato'
 import {
   ESPERA_MAX_MS,
   anotar,
@@ -164,6 +164,16 @@ describe('formato', () => {
     expect(pct(10.74)).toBe('10,7%')
   })
 
+  test('yaReinicio: verdadero con el reinicio cumplido, falso si falta o no es válido', async () => {
+    const ahora = 1_000
+
+    expect(yaReinicio(ahora - 1, ahora)).toBe(true)
+    expect(yaReinicio(ahora, ahora)).toBe(true)
+    expect(yaReinicio(ahora + 1, ahora)).toBe(false)
+    expect(yaReinicio(undefined, ahora)).toBe(false)
+    expect(yaReinicio(Number.NaN, ahora)).toBe(false)
+  })
+
   test('duracion: segundos, minutos con segundos y horas', async () => {
     expect(duracion(0)).toBe('0 s')
     expect(duracion(-5_000)).toBe('0 s')
@@ -259,6 +269,22 @@ describe('formato', () => {
     expect(lineaLimite('spend_limit', 5, undefined, ahora, 32).etiqueta).toBe('gasto')
     expect(lineaLimite('spend_limit', 5, Number.NaN, ahora, 32).cola).toBe('')
     expect(lineaLimite('five_hour', 5, reinicio, ahora, 13).barra.length).toBe(3)
+  })
+
+  test('lineaLimite: un límite vencido muestra «—», la barra vacía y la cola «ya reinició»', async () => {
+    const ahora = 1_000_000
+    const l = lineaLimite('five_hour', 100, ahora - 1, ahora, 32)
+
+    expect(l.etiqueta).toBe('5h   ')
+    expect(l.cifra).toBe('   —')
+    expect(l.barra).toBe(barra(0, l.barra.length))
+    expect(l.cola).toBe(' ya reinició')
+    expect(l.etiqueta.length + 1 + l.barra.length + l.cifra.length + l.cola.length).toBeLessThanOrEqual(32)
+
+    const angosto = lineaLimite('five_hour', 100, ahora - 1, ahora, 20)
+
+    expect(angosto.cifra).toBe('   —')
+    expect(angosto.etiqueta.length + 1 + angosto.barra.length + angosto.cifra.length + angosto.cola.length).toBeLessThanOrEqual(20)
   })
 
   test('lineaContexto: medido, sin medir con y sin ventana, y la cola se suelta si la barra no llega a 3', async () => {
@@ -3816,6 +3842,76 @@ describe('límites', () => {
     expect(rutaLimites('/home/x/', '')).toBe('/home/x/.claude/qcc-limites.json')
     expect(rutaLimites('', '/cfg/b')).toBe('/cfg/b/qcc-limites.json')
     expect(rutaLimites('  ')).toBeNull()
+  })
+
+  test('límite vencido con otro vigente: la cifra vencida es «—» en subtle, el borde sigue al vigente y el título va en success', async ($, on) => {
+    motorLimites(on)
+    await $.session.measure({
+      ...MEDIDA,
+      rateLimits: [
+        { kind: 'five_hour', percentUsed: 100, resetsAt: '2026-10-09T14:00:00Z' },
+        { kind: 'seven_day', percentUsed: 20, resetsAt: '2026-10-11T12:00:00Z' },
+      ],
+    })
+
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    const arbol = await ui.findAll({})
+    const cinco = arbol.findIndex(n => n.type === 'Box' && n.key === 'limite-five_hour')
+    const semana = arbol.findIndex(n => n.type === 'Box' && n.key === 'limite-seven_day')
+    const filaCinco = arbol.slice(cinco + 1, semana).filter(n => n.type === 'Text')
+    const filaSemana = arbol.slice(semana + 1).filter(n => n.type === 'Text')
+
+    expect(filaCinco[0]?.text).toBe('5h    ')
+    expect(filaCinco[1]?.text).toBe(barra(0, 12))
+    expect(filaCinco[1]?.props.backgroundColor).toBe(FONDO_VACIO)
+    expect(filaCinco.find(n => n.text === '   —')?.props.color).toBe('subtle')
+    expect(filaCinco.find(n => n.text === ' ya reinició')?.props.dimColor).toBe(true)
+    expect(filaCinco.some(n => (n.text ?? '').includes('100%'))).toBe(false)
+
+    expect(filaSemana[0]?.text).toBe('sem   ')
+    expect(filaSemana.find(n => n.text === ' 20%')?.props.color).toBe('success')
+    expect(filaSemana.some(n => n.text === ' 1 d 21 h')).toBe(true)
+    expect(arbol.find(n => n.type === 'Text' && n.text === 'LÍMITES')?.props.color).toBe('success')
+    expect(arbol.find(n => n.type === 'Box' && n.key === 'tarjeta-limites')?.props.borderColor).toBe('success')
+    await ui.unmount()
+  })
+
+  test('todos los límites vencidos: el título y el borde de LÍMITES van en subtle', async ($, on) => {
+    motorLimites(on)
+    await $.session.measure({
+      ...MEDIDA,
+      rateLimits: [
+        { kind: 'five_hour', percentUsed: 100, resetsAt: '2026-10-09T14:00:00Z' },
+        { kind: 'seven_day', percentUsed: 20, resetsAt: '2026-10-09T14:30:00Z' },
+      ],
+    })
+
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    const arbol = await ui.findAll({})
+
+    expect(arbol.find(n => n.type === 'Text' && n.text === 'LÍMITES')?.props.color).toBe('subtle')
+    expect(arbol.find(n => n.type === 'Box' && n.key === 'tarjeta-limites')?.props.borderColor).toBe('subtle')
+    expect(arbol.filter(n => n.type === 'Text' && n.text === '   —').every(n => n.props.color === 'subtle')).toBe(true)
+    await ui.unmount()
+  })
+
+  test('en línea: un límite vencido muestra «—» y «(ya reinició)», y el semanal conserva su cuenta', async ($, on) => {
+    motorLimites(on)
+    await $.session.measure({
+      ...MEDIDA,
+      rateLimits: [
+        { kind: 'five_hour', percentUsed: 100, resetsAt: '2026-10-09T14:00:00Z' },
+        { kind: 'seven_day', percentUsed: 20, resetsAt: '2026-10-11T12:00:00Z' },
+      ],
+    })
+
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
+    const fila = await ui.find({ type: 'Text', text: /ctx 48%/ })
+
+    expect(fila?.text).toContain('5h — (ya reinició)')
+    expect(fila?.text).not.toContain('100%')
+    expect(fila?.text).toContain('sem 20% (en 1 d 21 h)')
+    await ui.unmount()
   })
 })
 

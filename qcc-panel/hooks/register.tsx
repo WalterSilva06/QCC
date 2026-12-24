@@ -52,6 +52,7 @@ import {
   totalConSalida,
   tramos,
   unirPorColor,
+  yaReinicio,
 } from './formato'
 import type { TrozoBarra } from './formato'
 import {
@@ -1432,6 +1433,7 @@ export const register: Register = on => {
         `ctx ${m?.porcentaje === undefined ? '—' : `${m.porcentaje}%`}`,
         ...limites.map(l => {
           const hasta = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)
+          if (yaReinicio(hasta, t)) return `${nombreCorto(l.kind)} — (ya reinició)`
           const reinicio = Number.isNaN(hasta) ? '' : ` (${falta(t, hasta)})`
 
           return `${nombreCorto(l.kind)} ${l.percentUsed}%${reinicio}`
@@ -1551,9 +1553,11 @@ export const register: Register = on => {
     /**
      * Los límites, bajo la fila de pestañas y en todas las vistas: una línea por límite
      * (etiqueta, mini barra, % y cuánto falta; barra y % con el tono del %). Sin límites, un aviso dim.
-     * El borde lleva el tono del límite más gastado.
+     * El borde lleva el tono del límite vigente más gastado, o `subtle` si no hay ninguno; un límite
+     * cuyo reinicio ya llegó va en `subtle`.
      */
-    const colorLimites: Color = limites.length === 0 ? 'subtle' : tono(Math.max(...limites.map(l => l.percentUsed)))
+    const vigentes = limites.filter(l => !yaReinicio(l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt), t))
+    const colorLimites: Color = vigentes.length === 0 ? 'subtle' : tono(Math.max(...vigentes.map(l => l.percentUsed)))
     const bloqueLimites = tarjeta(
       'tarjeta-limites',
       colorLimites,
@@ -1565,12 +1569,13 @@ export const register: Register = on => {
           limites.map(l => {
             const reinicio = l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt)
             const linea = lineaLimite(l.kind, l.percentUsed, reinicio, t, interior)
+            const color = yaReinicio(reinicio, t) ? 'subtle' : tono(l.percentUsed)
 
             return (
               <Box key={`limite-${l.kind}`}>
                 <Text>{`${linea.etiqueta} `}</Text>
-                {pintarBarra('barra', linea.barra, tono(l.percentUsed))}
-                <Text bold color={tono(l.percentUsed)}>{linea.cifra}</Text>
+                {pintarBarra('barra', linea.barra, color)}
+                <Text bold color={color}>{linea.cifra}</Text>
                 {linea.cola !== '' && <Text dimColor>{linea.cola}</Text>}
               </Box>
             )

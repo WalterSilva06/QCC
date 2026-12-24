@@ -176,6 +176,11 @@ function armar(ms: number): string {
   return `${m} min`
 }
 
+/** Verdadero si `reinicio` ya llegó: es un número finito y no es posterior a `ahora`. */
+export function yaReinicio(reinicio: number | undefined, ahora: number): boolean {
+  return reinicio !== undefined && Number.isFinite(reinicio) && reinicio <= ahora
+}
+
 /** Cuánto falta para `hasta`: «en 2 h 10 min», «en 1 d 3 h», «en 45 min». */
 export function falta(desde: number, hasta: number): string {
   const ms = hasta - desde
@@ -208,17 +213,19 @@ export function nombreCorto(kind: string): string {
 
 /**
  * Las partes de la línea de un límite: etiqueta (5 columnas), barra, cifra («  5%») y cola («2 h 10 min»
- * con un espacio delante, sin el «en»). La barra mide entre 3 y 12; si con 3 no cabe, la cola se suelta.
+ * con un espacio delante, sin el «en»). Si el reinicio ya llegó, la cifra es «   —» y la barra va vacía.
+ * La barra mide entre 3 y 12; si con 3 no cabe, la cola se suelta.
  */
 export function lineaLimite(kind: string, porcentaje: number, reinicio: number | undefined, ahora: number, ancho: number): { etiqueta: string, barra: string, cifra: string, cola: string } {
   const etiqueta = (kind === 'spend_limit' ? 'gasto' : nombreCorto(kind)).padEnd(5)
-  const cifra = `${porcentaje}%`.padStart(4)
+  const vencido = yaReinicio(reinicio, ahora)
+  const cifra = vencido ? '—'.padStart(4) : `${porcentaje}%`.padStart(4)
   let cola = reinicio === undefined || Number.isNaN(reinicio) ? '' : ` ${falta(ahora, reinicio).replace(/^en /, '')}`
   if (ancho - etiqueta.length - 1 - cifra.length - cola.length < 3) cola = ''
 
   const w = Math.min(12, Math.max(3, ancho - etiqueta.length - 1 - cifra.length - cola.length))
 
-  return { etiqueta, barra: barra(porcentaje, w), cifra, cola }
+  return { etiqueta, barra: barra(vencido ? 0 : porcentaje, w), cifra, cola }
 }
 
 /**
