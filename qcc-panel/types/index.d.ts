@@ -228,7 +228,8 @@ export type DatosOpencode = {
   registro: RegistroOpencode
   /**
    * Todo el historial de opencode por día local (clave: inicio del día en ms, como texto) y
-   * «modelo|variante» → cuentas; falta si la extensión instalada es vieja.
+   * «modelo|variante» → cuentas; falta si la extensión instalada es vieja o si el historial aún
+   * no se pudo leer.
    */
   porDia?: RegistroOpencode
   /** Las horas que cubre `registro`; falta si no viene. */

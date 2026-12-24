@@ -108,8 +108,8 @@ function respuesta(db, sessionId, t, modelo, variante, tokens) {
   mensaje(db, sessionId, t, 'assistant', data)
 }
 
-function correr({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO, env = {} }) {
-  const [, ...args] = comando(ruta, archivo, claude, horas)
+function correr({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO, conDias, env = {} }) {
+  const [, ...args] = comando(ruta, archivo, claude, horas, conDias)
   const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, ...env } })
 
   return { estado: r.status, stdout: r.stdout, stderr: r.stderr, datos: r.status === 0 ? JSON.parse(r.stdout) : null }
@@ -185,6 +185,19 @@ test('registro: una respuesta sin tokens, un mensaje de otro tipo y lo más viej
   const r = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
   assert.equal(r.estado, 0)
   assert.deepEqual(r.datos.registro, [[hora, MODELO, 'low', 1, 5, 4, 5]])
+})
+
+test('conDias false omite porDia y deja registro, sesion y agentes iguales', () => {
+  const caso = armarArbol('sin-dias')
+  const completa = correr(caso)
+  const parcial = correr({ ...caso, conDias: false })
+  assert.equal(completa.estado, 0)
+  assert.equal(parcial.estado, 0)
+  assert.equal('porDia' in completa.datos, true)
+  assert.equal('porDia' in parcial.datos, false)
+  assert.deepEqual(parcial.datos.registro, completa.datos.registro)
+  assert.deepEqual(parcial.datos.sesion, completa.datos.sesion)
+  assert.deepEqual(parcial.datos.agentes, completa.datos.agentes)
 })
 
 test('porDia: varias horas del mismo día local suman por modelo y variante', () => {

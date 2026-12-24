@@ -34,8 +34,8 @@ export type DatosOpencode = {
   registro: RegistroOpencode
   /** Horas que cubre registro (15 días). */
   horas?: number
-  /** Todo el historial de opencode por día local (clave: inicio del día en ms); Mes, Año y Todo del panel lo usan. */
-  porDia: RegistroOpencode
+  /** Todo el historial de opencode por día local (clave: inicio del día en ms); Mes, Año y Todo del panel lo usan; falta si el historial aún no se pudo leer. */
+  porDia?: RegistroOpencode
   /** Solo lo vinculado a la sesión de Claude abierta (y sus hijas). */
   sesion: RegistroOpencode
   /** Las sesiones de opencode de esa sesión de Claude, la más vieja primero. */

@@ -50,6 +50,7 @@ type Estado = {
   stderr: string
   retener: boolean
   falla: boolean
+  fallaDias: 'codigo' | 'rechazo' | null
   liberar: (() => void)[]
 }
 
@@ -57,7 +58,16 @@ type Estado = {
 function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
   const reloj = mock.clock(on, { now: AHORA })
   mock.env(on, { USERPROFILE: HOME, ...(opciones.env ?? {}) })
-  const estado: Estado = { id: 's1', exitCode: 0, stdout: SALIDA, stderr: '', retener: false, falla: false, liberar: [] }
+  const estado: Estado = {
+    id: 's1',
+    exitCode: 0,
+    stdout: SALIDA,
+    stderr: '',
+    retener: false,
+    falla: false,
+    fallaDias: null,
+    liberar: [],
+  }
   const guardado: Record<string, { valor: unknown; version: number }> = {
     datos: { valor: undefined, version: 0 },
     aviso: { valor: undefined, version: 0 },
@@ -76,13 +86,35 @@ function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
   on('session.id', () => ({ value: estado.id }))
   on('process.run', async (_$, e) => {
     corridas.push({ argv: [...e.argv], timeoutMs: e.init?.timeoutMs })
+    const conDias = e.argv.at(-1) !== '0'
     if (estado.retener) await new Promise<void>(r => estado.liberar.push(r))
-    if (estado.falla) return { deny: 'proceso rechazado' }
+    if (estado.falla || (conDias && estado.fallaDias === 'rechazo')) return { deny: 'proceso rechazado' }
+    if (conDias && estado.fallaDias === 'codigo') {
+      return {
+        value: {
+          exitCode: 1,
+          stdout: estado.stdout,
+          stderr: estado.stderr,
+          isStdoutTruncated: false,
+          isStderrTruncated: false,
+        },
+      }
+    }
+    let stdout = estado.stdout
+    if (!conDias) {
+      try {
+        const crudo = JSON.parse(stdout) as Record<string, unknown>
+        delete crudo.porDia
+        stdout = JSON.stringify(crudo)
+      } catch {
+        // Una salida rota sigue rota sin historial.
+      }
+    }
 
     return {
       value: {
         exitCode: estado.exitCode,
-        stdout: estado.stdout,
+        stdout,
         stderr: estado.stderr,
         isStdoutTruncated: false,
         isStderrTruncated: false,
@@ -156,6 +188,85 @@ describe('panel-opencode', () => {
     expect(m.corridas.length).toBe(3)
     await m.reloj.advance(59_000)
     expect(m.corridas.length).toBe(3)
+  })
+
+  test('el historial por día se pide cada 10 minutos y se conserva entre lecturas sin él', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(1)
+    expect(m.corridas[0]?.argv.at(-1)).toBe('1')
+    expect(datos(m)).toEqual(DATOS)
+    for (let minuto = 1; minuto <= 9; minuto++) {
+      await m.reloj.advance(60_000)
+      expect(m.corridas.length).toBe(1 + minuto)
+      expect(m.corridas[minuto]?.argv.at(-1)).toBe('0')
+      expect(datos(m)).toEqual(DATOS)
+    }
+    await m.reloj.advance(60_000)
+    expect(m.corridas.length).toBe(11)
+    expect(m.corridas[10]?.argv.at(-1)).toBe('1')
+    expect(datos(m)).toEqual(DATOS)
+  })
+
+  test('si el historial falla con exitCode, repite sin él y deja registro, sesión y agentes', async ($, on) => {
+    const m = motor(on)
+    m.estado.fallaDias = 'codigo'
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.map(c => c.argv.at(-1))).toEqual(['1', '0'])
+    const esperado = { registro: DATOS.registro, sesion: DATOS.sesion, agentes: DATOS.agentes, horas: HORAS_REGISTRO }
+    expect(datos(m)).toEqual(esperado)
+    expect('porDia' in (datos(m) ?? {})).toBe(false)
+    expect(aviso(m)).toBeNull()
+    expect(m.avisos).toEqual([])
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(m.corridas.map(c => c.argv.at(-1))).toEqual(['1', '0', '0'])
+    expect(datos(m)).toEqual(esperado)
+  })
+
+  test('si el historial falla rechazado, repite sin él y deja registro, sesión y agentes', async ($, on) => {
+    const m = motor(on)
+    m.estado.fallaDias = 'rechazo'
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.map(c => c.argv.at(-1))).toEqual(['1', '0'])
+    expect(datos(m)).toEqual({ registro: DATOS.registro, sesion: DATOS.sesion, agentes: DATOS.agentes, horas: HORAS_REGISTRO })
+    expect('porDia' in (datos(m) ?? {})).toBe(false)
+    expect(aviso(m)).toBeNull()
+    expect(m.avisos).toEqual([])
+  })
+
+  test('si fallan historial y repetición, la lectura siguiente vuelve a pedir el historial', async ($, on) => {
+    const m = motor(on)
+    m.estado.exitCode = 1
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.map(c => c.argv.at(-1))).toEqual(['1', '0'])
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    expect(m.avisos).toEqual([])
+    m.estado.exitCode = 0
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(m.corridas.map(c => c.argv.at(-1))).toEqual(['1', '0', '1'])
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBeNull()
+  })
+
+  test('tras /clear dentro de los 10 minutos relee sin historial y conserva el último porDia', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas[0]?.argv.at(-1)).toBe('1')
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    expect(datos(m)).toBeNull()
+    await m.reloj.advance(1_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+    expect(m.corridas[1]?.argv.at(-1)).toBe('0')
+    expect(datos(m)).toEqual(DATOS)
   })
 
   test('una sola lectura a la vez: la de 60 s se salta si la anterior sigue en vuelo', async ($, on) => {

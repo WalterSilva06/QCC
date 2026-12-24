@@ -55,17 +55,18 @@ export function rutaVinculos(home: string, flujos?: string): string | null {
 
 /**
  * Código que corre `node -e`: recibe por argumentos (`process.argv.slice(1)`) la ruta de la base,
- * la del archivo de vínculos, el id de la sesión de Claude y las horas del registro; abre la base
+ * la del archivo de vínculos, el id de la sesión de Claude, las horas del registro y `dias`
+ * (`'0'` para omitir el historial por día); abre la base
  * solo para leer e imprime un JSON `{ registro, sesion, agentes, porDia }` (filas planas
  * `[hora, modelo, variante, entrada, salida, leida, escrita]` y agentes crudos; `porDia` es todo
- * el historial por día local). El estado de un agente es `corriendo` si su sesión sigue abierta
+ * el historial por día local y con `dias` en `'0'` la salida sale sin `porDia`). El estado de un agente es `corriendo` si su sesión sigue abierta
  * (sin resultado, o con un turno nuevo empezado) y
  * ella o una descendiente escribió en los últimos 15 min, `listo` si terminó bien y `fallo` en el
  * resto. Los valores nunca van pegados al código.
  */
 export const CODIGO = String.raw`const { DatabaseSync } = require('node:sqlite')
 const fs = require('node:fs')
-const [base, vinculos, claude, horas] = process.argv.slice(1)
+const [base, vinculos, claude, horas, dias] = process.argv.slice(1)
 const ahora = Date.now()
 const db = new DatabaseSync(base, { readOnly: true })
 // El desfase horario cambia durante el año: el inicio del día local se calcula por mensaje.
@@ -102,7 +103,7 @@ const AGENTES = [
 ].join(' ')
 const fila = r => [r.hora, r.modelo, r.variante, r.entrada, r.salida, r.leida, r.escrita]
 const registro = db.prepare(POR_HORA + FILAS + ' AND time_created >= ?' + AGRUPAR).all(ahora - Number(horas) * 3600000).map(fila)
-const porDia = db.prepare(POR_DIA + FILAS + AGRUPAR).all().map(fila)
+const porDia = dias === '0' ? undefined : db.prepare(POR_DIA + FILAS + AGRUPAR).all().map(fila)
 const ids = new Set()
 try {
   for (const linea of fs.readFileSync(vinculos, 'utf8').split(/\r?\n/)) {
@@ -140,9 +141,12 @@ if (ids.size > 0) {
 process.stdout.write(JSON.stringify({ registro, sesion, agentes, porDia }))
 `
 
-/** Argumentos de `node -e` que leen la base de opencode con el código de `CODIGO`. */
-export function comando(base: string, vinculos: string, claude: string, horas: number): string[] {
-  return ['node', '-e', CODIGO, base, vinculos, claude, String(horas)]
+/**
+ * Argumentos de `node -e` que leen la base de opencode con el código de `CODIGO`; con `conDias`
+ * en `false` no pide el historial por día.
+ */
+export function comando(base: string, vinculos: string, claude: string, horas: number, conDias = true): string[] {
+  return ['node', '-e', CODIGO, base, vinculos, claude, String(horas), conDias ? '1' : '0']
 }
 
 type AgenteCrudo = {

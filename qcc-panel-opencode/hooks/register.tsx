@@ -3,11 +3,13 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { DatosOpencode } from '../types'
+import type { DatosOpencode, RegistroOpencode } from '../types'
 import { causaDeFallo, comando, FALLO_LECTURA, HORAS_REGISTRO, leerDatos, rutaBase, rutaVinculos } from './opencode'
 
 /** Cada cuánto se relee la base de opencode. */
 const REFRESCO_MS = 60_000
+/** Cada cuánto se pide el historial por día de opencode. */
+const REFRESCO_DIAS_MS = 600_000
 /** Tras `/clear` corre ya la lectura de la sesión nueva, como en qcc-panel. */
 const ESPERA_CLEAR_MS = 1_000
 /** Tope del proceso que lee la base de opencode. */
@@ -24,16 +26,28 @@ let epoca = 0
 let enVuelo = 0
 /** Hay un `/clear` esperando su lectura. */
 let limpiando = false
+/** Último historial por día bueno; es de toda la base, así que `/clear` no lo borra. */
+let dias: RegistroOpencode | null = null
+/** Hora del último intento de historial que cuenta; `/clear` no la borra. */
+let diasEn: number | null = null
+
+/** Copia de los datos sin `porDia`, para no pasar un historial ausente por uno vacío. */
+function sinPorDia(datos: DatosOpencode): DatosOpencode {
+  const copia = { ...datos }
+  delete copia.porDia
+
+  return copia
+}
 
 /** Lee la base local de opencode y devuelve los datos validados o el aviso de por qué no se pudo leer. */
-async function pedir($: EngineInterface, claude: string): Promise<{ datos: DatosOpencode | null; aviso: string | null }> {
+async function pedir($: EngineInterface, claude: string, conDias: boolean): Promise<{ datos: DatosOpencode | null; aviso: string | null }> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
   const flujos = await $.env.get('FLUJOS_REGISTROS')
   const base = rutaBase(home)
   const vinculos = rutaVinculos(home, flujos)
   if (base === null || vinculos === null) return { datos: null, aviso: SIN_CARPETA }
 
-  const r = await $.process.run(comando(base, vinculos, claude, HORAS_REGISTRO), { timeoutMs: TIMEOUT_MS })
+  const r = await $.process.run(comando(base, vinculos, claude, HORAS_REGISTRO, conDias), { timeoutMs: TIMEOUT_MS })
   if (r.exitCode !== 0) return { datos: null, aviso: causaDeFallo(r.stderr ?? '') }
 
   const leidos = leerDatos(r.stdout)
@@ -44,8 +58,9 @@ async function pedir($: EngineInterface, claude: string): Promise<{ datos: Datos
 
 /**
  * Una sola lectura a la vez (la de `/clear` no espera a otra: la sesión nueva no puede quedar
- * con datos de la anterior); nunca rechaza ni muestra toasts: ante cualquier error deja los
- * datos en null y el aviso correspondiente.
+ * con datos de la anterior). El historial por día se pide cada 10 min; si esa lectura falla, se
+ * repite sin él y se conserva el último bueno. Nunca rechaza ni muestra toasts: si fallan las
+ * dos, deja los datos en null y el aviso correspondiente.
  */
 async function leer($: EngineInterface, trasLimpiar = false) {
   if (!trasLimpiar && (enVuelo > 0 || limpiando)) return
@@ -53,11 +68,50 @@ async function leer($: EngineInterface, trasLimpiar = false) {
   const mia = epoca
   enVuelo++
   try {
-    const nuevos = await pedir($, await $.session.id())
-    if (mia === epoca) {
-      await update($, datos, () => nuevos.datos)
+    const t = await $.clock.now()
+    const conDias = diasEn === null || t - diasEn >= REFRESCO_DIAS_MS
+    const claude = await $.session.id()
+    let conHistorial = conDias
+    let nuevos: { datos: DatosOpencode | null; aviso: string | null } | null = null
+    try {
+      nuevos = await pedir($, claude, conDias)
+    } catch {
+      nuevos = null
+    }
+    if ((nuevos === null || nuevos.datos === null) && conDias && mia === epoca) {
+      conHistorial = false
+      try {
+        nuevos = await pedir($, claude, false)
+      } catch {
+        nuevos = null
+      }
+    }
+    if (nuevos === null || nuevos.datos === null) {
+      if (mia === epoca) {
+        try {
+          await update($, datos, () => null)
+        } catch {
+          // Sin estado no hay nada que corregir.
+        }
+        try {
+          await update($, aviso, () => nuevos?.aviso ?? FALLO_LECTURA)
+        } catch {
+          // Sin estado no hay nada que corregir.
+        }
+      }
+      return
     }
     if (mia === epoca) {
+      if (conHistorial) {
+        dias = nuevos.datos.porDia ?? {}
+        diasEn = t
+      } else if (conDias) {
+        diasEn = t
+      }
+      const valor = conHistorial
+        ? nuevos.datos
+        : dias === null ? sinPorDia(nuevos.datos) : { ...nuevos.datos, porDia: dias }
+      await update($, datos, () => valor)
       try {
         await update($, aviso, () => nuevos.aviso)
       } catch {

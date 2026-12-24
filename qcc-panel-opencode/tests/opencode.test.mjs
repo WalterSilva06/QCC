@@ -57,7 +57,8 @@ test('rutaVinculos prefiere FLUJOS_REGISTROS y si no usa home', () => {
 })
 
 test('comando pasa los valores como argumentos y no los pega al código', () => {
-  assert.deepEqual(comando('b', 'v', 'c', 360), ['node', '-e', CODIGO, 'b', 'v', 'c', '360'])
+  assert.deepEqual(comando('b', 'v', 'c', 360), ['node', '-e', CODIGO, 'b', 'v', 'c', '360', '1'])
+  assert.equal(comando('b', 'v', 'c', 360, false).at(-1), '0')
   assert.equal(CODIGO.includes('process.argv.slice(1)'), true)
   assert.equal(CODIGO.includes('readOnly: true'), true)
   assert.equal(CODIGO.includes('"b"'), false)
