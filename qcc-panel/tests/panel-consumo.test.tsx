@@ -674,9 +674,22 @@ describe('pestaña Consumo con opencode', () => {
     })
   }
 
+  test('con datos y aviso de vínculos ilegibles, sale la nota y también las filas de opencode', async ($, on) => {
+    const AVISO = 'opencode: no se pudo leer opencode-sesiones.jsonl; faltan sus agentes en esta sesión; revisa los permisos del archivo'
+    const { extension } = preparar(on, USO, datos({ registro: OPENCODE }))
+    extension.aviso = AVISO
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    const nodos = tarjetaConsumo(await nodosDe(ui))
+    await ui.unmount()
+
+    const nota = nodos.find(n => n.type === 'Box' && n.key === 'nota-opencode')
+    expect(nota?.text).toContain(AVISO)
+    expect(filasModelos(nodos).some(f => f.includes('DeepSeek'))).toBe(true)
+  })
+
   const AVISO_OCULTO = 'opencode: no se pudo leer su base; se reintenta cada minuto'
   for (const [nombre, valor, aviso] of [
-    ['datos válidos', datos({ registro: OPENCODE }), AVISO_OCULTO],
     ['sin extensión', undefined, undefined],
     ['aviso que no es string', null, { texto: AVISO_OCULTO }],
   ] as [string, unknown, unknown][]) {

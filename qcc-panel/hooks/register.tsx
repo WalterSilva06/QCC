@@ -140,7 +140,7 @@ const archivos = atom({ plugin: 'panel', key: 'archivos' } as const, [])
 const fase = atom({ plugin: 'panel', key: 'fase' } as const, 0)
 // Solo se lee: lo escribe la extensión opcional panel-opencode.
 const datosOpencode = atom({ plugin: 'panel-opencode', key: 'datos' } as const, null)
-// Solo se lee: la causa del último fallo de la extensión opcional panel-opencode.
+// Solo se lee: el aviso de la última lectura de la extensión opcional panel-opencode, haya o no datos.
 const avisoOpencode = atom({ plugin: 'panel-opencode', key: 'aviso' } as const, null)
 
 /** Color de cada ■ de «Esta sesión» según el estado de su origen (el del principal y el del subagente pueden diferir). */
@@ -1989,7 +1989,7 @@ export const register: Register = on => {
         filasPestanasExtra -
         lineasTitulos -
         (conDatos ? filasColores.length + (hayOpencode ? 1 : 0) : 0) -
-        (datos === null && aviso !== null ? 1 + Math.ceil(aviso.length / Math.max(1, interior)) : 0)
+        (aviso !== null ? 1 + Math.ceil(aviso.length / Math.max(1, interior)) : 0)
       const N = Math.min(10, Math.max(3, filasLibres))
       const ev = conDatos && vista !== null && vista.tramos.length > 0
         ? evolucion(vista.tramos, vista.unidad, Math.max(1, ancho - ANCHO_MAXIMO), 4, t)
@@ -2167,7 +2167,7 @@ export const register: Register = on => {
                   )}
                 </Box>
               )}
-              {datos === null && aviso !== null && (
+              {aviso !== null && (
                 <Box key="nota-opencode" marginTop={1}>
                   <Text dimColor wrap="wrap">
                     {aviso}
