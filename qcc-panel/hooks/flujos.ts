@@ -161,6 +161,8 @@ export type ResumenFlujo = {
   revisadas: number
   commits: number
   errores: number
+  /** Hora en ms de la corrida más reciente del periodo. */
+  ultima: number
 }
 
 /** Suma las corridas desde `desde` por flujo, ordenado por tokens desc y luego corridas desc. */
@@ -168,7 +170,8 @@ export function resumenFlujos(corridas: readonly CorridaFlujo[], desde: number):
   const porFlujo = new Map<string, ResumenFlujo>()
   for (const c of corridas) {
     if (c.t < desde) continue
-    const r = porFlujo.get(c.flujo) ?? { flujo: c.flujo, corridas: 0, tokens: 0, minutos: 0, aprobadas: 0, revisadas: 0, commits: 0, errores: 0 }
+    const r = porFlujo.get(c.flujo) ?? { flujo: c.flujo, corridas: 0, tokens: 0, minutos: 0, aprobadas: 0, revisadas: 0, commits: 0, errores: 0, ultima: c.t }
+    r.ultima = Math.max(r.ultima, c.t)
     r.corridas += 1
     r.tokens += c.tokens
     r.minutos += c.minutos
@@ -190,7 +193,7 @@ function recortar(texto: string, interior: number): string {
 }
 
 /** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, su tiempo, su resultado y, en impl, las corridas detenidas. */
-export function lineasFlujo(f: ResumenFlujo, interior: number): [string, string] {
+export function lineasFlujo(f: Omit<ResumenFlujo, 'ultima'>, interior: number): [string, string] {
   const corrida = f.corridas === 1 ? 'corrida' : 'corridas'
   const primera = f.tokens > 0 ? `${f.flujo} · ${f.corridas} ${corrida} · ${tokens(f.tokens)}` : `${f.flujo} · ${f.corridas} ${corrida}`
   const minutos = Math.round(f.minutos)
@@ -211,6 +214,16 @@ export function lineasFlujo(f: ResumenFlujo, interior: number): [string, string]
   if (f.flujo !== 'commit' && f.flujo !== 'auditar' && segunda.length > interior) segunda = segunda.replace('aprobadas', 'aprob.')
 
   return [recortar(primera, interior), recortar(segunda, interior)]
+}
+
+/** Cuánto hace de `t` hasta `ahora`, en una sola unidad. */
+export function haceCuanto(t: number, ahora: number): string {
+  const ms = ahora - t
+  if (ms < 60_000) return 'ahora'
+  if (ms < 3_600_000) return `hace ${Math.floor(ms / 60_000)} min`
+  if (ms < 86_400_000) return `hace ${Math.floor(ms / 3_600_000)} h`
+
+  return `hace ${Math.floor(ms / 86_400_000)} d`
 }
 
 /** Separa de la segunda línea la parte que anuncia corridas detenidas o con error, sin cambiar el texto; sin fallo visible devuelve la línea entera y `''`. */

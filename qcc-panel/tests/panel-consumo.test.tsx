@@ -2307,13 +2307,29 @@ describe('pestaña Flujos', () => {
     const lineas = nodos.slice(inicio).filter(n => n.type === 'Text')
     expect(lineas.map(n => n.text)).toEqual([
       'impl-n · 1 corrida · 120M',
+      ' hace 1 min',
       '45 min · 100 % aprobadas',
       'commit · 1 corrida',
+      ' ahora',
       '2 commits · 0 con error',
     ])
     expect(lineas[0]?.props.bold).toBe(true)
-    expect(lineas[1]?.props.dimColor).toBe(true)
+    expect(lineas.find(n => n.text === '45 min · 100 % aprobadas')?.props.dimColor).toBe(true)
     expect(nodos.find(n => n.type === 'Box' && n.key === 'flujo-commit')?.props.marginTop).toBe(1)
+    await ui.unmount()
+  })
+
+  test('en un panel angosto la hora se omite si no cabe y nunca recorta la primera línea', async ($, on) => {
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    motorFlujos(on)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { columnas: 32, pulsar: false })
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, 'impl-n · 1 corrida · 120M')
+
+    expect(nodos.some(n => n.type === 'Text' && n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
+    expect(nodos.some(n => n.type === 'Text' && n.text === ' hace 1 min')).toBe(false)
+    expect(nodos.some(n => n.type === 'Text' && n.text === ' ahora')).toBe(true)
     await ui.unmount()
   })
 

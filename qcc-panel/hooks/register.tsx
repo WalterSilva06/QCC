@@ -91,7 +91,7 @@ import {
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
 import { evolucion } from './evolucion'
 import { cabeceraConsumo, composicion, origenes, partesDeOrigen, resumenPeriodo } from './graficos'
-import { comando as comandoFlujos, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from './flujos'
+import { comando as comandoFlujos, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from './flujos'
 import {
   PREFIJO_META,
   anotarLimites,
@@ -1936,12 +1936,21 @@ export const register: Register = on => {
                   {lista.map((f, i) => {
                     const [primera, segunda] = lineasFlujo(f, ancho)
                     const [resto, fallo] = partirFallo(segunda, f.errores)
+                    const cuando = haceCuanto(f.ultima, t)
+                    const cabe = primera.length + 1 + cuando.length <= ancho
 
                     return (
                       <Box key={`flujo-${f.flujo}`} flexDirection="column" marginTop={i === 0 && fallaLeida === null ? 0 : 1}>
-                        <Text key={`flujo-${f.flujo}-1`} bold wrap="truncate-end">
-                          {primera}
-                        </Text>
+                        <Box key={`flujo-${f.flujo}-primera`}>
+                          <Box flexGrow={1}>
+                            <Text key={`flujo-${f.flujo}-1`} bold wrap="truncate-end">
+                              {primera}
+                            </Text>
+                          </Box>
+                          {cabe && (
+                            <Text key={`flujo-${f.flujo}-cuando`} dimColor>{` ${cuando}`}</Text>
+                          )}
+                        </Box>
                         {fallo === '' ? (
                           <Text key={`flujo-${f.flujo}-2`} dimColor wrap="truncate-end">
                             {segunda}

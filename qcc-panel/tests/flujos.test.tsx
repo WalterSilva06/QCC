@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { CODIGO, comando, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
+import { CODIGO, comando, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
 import type { CorridaFlujo } from '../types'
 
 function corrida(parcial: Partial<CorridaFlujo> = {}): CorridaFlujo {
@@ -77,12 +77,25 @@ describe('resumen de corridas de los flujos', () => {
       corrida({ flujo: 'impl-n', t: 50, tokens: 9999, aprobado: true, minutos: 99 }),
     ]
     expect(resumenFlujos(lista, 100)).toEqual([
-      { flujo: 'impl-o', corridas: 1, tokens: 2000, minutos: 40, aprobadas: 1, revisadas: 1, commits: 0, errores: 0 },
-      { flujo: 'impl-n', corridas: 3, tokens: 1500, minutos: 60, aprobadas: 1, revisadas: 2, commits: 0, errores: 0 },
-      { flujo: 'commit', corridas: 2, tokens: 300, minutos: 0, aprobadas: 0, revisadas: 0, commits: 2, errores: 1 },
-      { flujo: 'auditar', corridas: 1, tokens: 300, minutos: 45, aprobadas: 0, revisadas: 0, commits: 0, errores: 1 },
+      { flujo: 'impl-o', corridas: 1, tokens: 2000, minutos: 40, aprobadas: 1, revisadas: 1, commits: 0, errores: 0, ultima: 150 },
+      { flujo: 'impl-n', corridas: 3, tokens: 1500, minutos: 60, aprobadas: 1, revisadas: 2, commits: 0, errores: 0, ultima: 300 },
+      { flujo: 'commit', corridas: 2, tokens: 300, minutos: 0, aprobadas: 0, revisadas: 0, commits: 2, errores: 1, ultima: 130 },
+      { flujo: 'auditar', corridas: 1, tokens: 300, minutos: 45, aprobadas: 0, revisadas: 0, commits: 0, errores: 1, ultima: 110 },
     ])
     expect(resumenFlujos(lista, 1000)).toEqual([])
+  })
+
+  test('haceCuanto expresa la antigüedad en una sola unidad', () => {
+    const ahora = 10 * 86_400_000 + 1
+    expect(haceCuanto(ahora, ahora)).toBe('ahora')
+    expect(haceCuanto(ahora + 5_000, ahora)).toBe('ahora')
+    expect(haceCuanto(ahora - 59_000, ahora)).toBe('ahora')
+    expect(haceCuanto(ahora - 60_000, ahora)).toBe('hace 1 min')
+    expect(haceCuanto(ahora - 59 * 60_000, ahora)).toBe('hace 59 min')
+    expect(haceCuanto(ahora - 60 * 60_000, ahora)).toBe('hace 1 h')
+    expect(haceCuanto(ahora - 23 * 3_600_000, ahora)).toBe('hace 23 h')
+    expect(haceCuanto(ahora - 24 * 3_600_000, ahora)).toBe('hace 1 d')
+    expect(haceCuanto(ahora - 10 * 86_400_000, ahora)).toBe('hace 10 d')
   })
 
   test('lineasFlujo arma las dos líneas exactas de impl, auditar y commit', () => {
