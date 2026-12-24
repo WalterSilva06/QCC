@@ -1866,6 +1866,62 @@ describe('/panel recuperar', () => {
     expect(guardados.get('uso:segunda')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [500_000, 0, 0, 0] } })
   })
 
+  test('si una sesión falla siempre, recupera las demás y al repetir completa solo la que faltó', async ($, on) => {
+    let falloPendiente = true
+    const { guardados, estado } = preparar(
+      on,
+      {},
+      undefined,
+      { home: HOME, consumo: null },
+      clave => falloPendiente && clave === 'uso:segunda',
+    )
+    const salida = JSON.stringify({
+      primera: { [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } },
+      segunda: { [HORA_ACTUAL]: { [K_HAIKU]: [500_000, 0, 0, 0] } },
+      tercera: { [HORA_ACTUAL]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+    motorRecuperar(on, salida)
+
+    const parcial = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(parcial.text).toBe('Recuperadas 2 sesiones · 400k tokens. Falló al guardar otra sesión: repite /panel recuperar para completar; no duplica nada.')
+    expect(guardados.has('uso:primera')).toBe(true)
+    expect(guardados.has('uso:segunda')).toBe(false)
+    expect(guardados.has('uso:tercera')).toBe(true)
+    expect(guardados.get('recuperando:segunda')).toBe(true)
+    expect((estado.get('consumo')?.value as { total?: number } | undefined)?.total).toBe(400_000)
+    const primeraAntes = guardados.get('uso:primera')
+    const terceraAntes = guardados.get('uso:tercera')
+
+    falloPendiente = false
+    const reintento = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(reintento.text).toBe('Recuperada 1 sesión · 500k tokens.')
+    expect(guardados.has('recuperando:segunda')).toBe(false)
+    expect(guardados.get('uso:primera')).toEqual(primeraAntes)
+    expect(guardados.get('uso:tercera')).toEqual(terceraAntes)
+  })
+
+  test('si fallan las dos primeras y se guarda la tercera, informa cuántas faltaron en plural', async ($, on) => {
+    const { guardados } = preparar(
+      on,
+      {},
+      undefined,
+      { home: HOME },
+      clave => clave === 'uso:primera' || clave === 'uso:segunda',
+    )
+    const salida = JSON.stringify({
+      primera: { [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } },
+      segunda: { [HORA_ACTUAL]: { [K_HAIKU]: [500_000, 0, 0, 0] } },
+      tercera: { [HORA_ACTUAL]: { [K_HAIKU]: [100_000, 0, 0, 0] } },
+    })
+    motorRecuperar(on, salida)
+
+    const parcial = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(parcial.text).toBe('Recuperada 1 sesión · 100k tokens. Falló al guardar otras 2 sesiones: repite /panel recuperar para completar; no duplica nada.')
+    expect(guardados.has('uso:primera')).toBe(false)
+    expect(guardados.has('uso:segunda')).toBe(false)
+    expect(guardados.get('uso:tercera')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [100_000, 0, 0, 0] } })
+  })
+
   test('si fs.write rechaza da la ruta y no corre el proceso', async ($, on) => {
     const { guardados } = preparar(on, {}, undefined, { home: HOME })
     const { corridas } = motorRecuperar(on, '{}', 0, undefined, { escribirRechaza: true })

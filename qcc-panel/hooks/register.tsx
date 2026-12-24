@@ -843,7 +843,9 @@ async function sesionesConocidas($: EngineInterface, idPropia: string, claves?: 
  * archivando por día lo anterior a la retención y anotando el resto en `uso:<sesión>`.
  * Una sesión con marca `recuperando:<id>` se rehace: sus `archivo:` se fusionan por día
  * sin duplicar y a `uso:<id>` se le suman solo las horas anteriores a la más vieja que ya
- * tiene; al terminar bien se borra la marca. El total informado cuenta solo lo escrito.
+ * tiene; al terminar bien se borra la marca. Si una sesión falla, conserva su marca, sigue
+ * con las demás y al final informa lo recuperado y cuántas faltaron. El total informado
+ * cuenta solo lo escrito.
  * Nunca rechaza: un fallo devuelve su causa y el siguiente paso; si falla a mitad,
  * conserva lo guardado y relee Consumo.
  */
@@ -880,6 +882,7 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
     if (recuperado === null) return textoNode
 
     let recuperadas = 0
+    let fallidas = 0
     let total = 0
     const resumen = () =>
       recuperadas === 1
@@ -948,10 +951,8 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
         }
       })
       if (estado === 'error') {
-        await releerConsumo($)
-        if (recuperadas === 0) return 'No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.'
-
-        return `${resumen()} Falló al guardar otra sesión: repite /panel recuperar para completar; no duplica nada.`
+        fallidas += 1
+        continue
       }
       if (estado === 'saltada') continue
       recuperadas += 1
@@ -961,6 +962,10 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
     }
     await releerConsumo($)
 
+    if (fallidas > 0 && recuperadas === 0) return 'No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.'
+    if (fallidas > 0) {
+      return `${resumen()} Falló al guardar ${fallidas === 1 ? 'otra sesión' : `otras ${fallidas} sesiones`}: repite /panel recuperar para completar; no duplica nada.`
+    }
     if (recuperadas === 0) return 'No hay consumo por recuperar.'
 
     return resumen()
