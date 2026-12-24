@@ -214,6 +214,23 @@ describe('resumenPeriodo', () => {
     ])
   })
 
+  test('HOY: el ritmo cuenta desde el primer dato si el registro empezó hoy', () => {
+    const ahora = new Date(2026, 5, 11, 16, 0).getTime()
+    const base = {
+      desde: new Date(2026, 5, 11, 0, 0).getTime(),
+      total: 2_000_000,
+      unidad: 'hora' as const,
+      tramos: [
+        { inicio: new Date(2026, 5, 11, 14, 0).getTime(), total: 1_500_000 },
+        { inicio: new Date(2026, 5, 11, 15, 0).getTime(), total: 500_000 },
+      ],
+    }
+    const conRegistroHoy = consumo({ ...base, registroDesde: new Date(2026, 5, 11, 14, 0).getTime() })
+    expect(resumenPeriodo(conRegistroHoy, 'hoy', ahora, 60)).toEqual(['pico 14h 1,5M · 1M/h'])
+    const conRegistroAnterior = consumo({ ...base, registroDesde: new Date(2026, 5, 10, 9, 0).getTime() })
+    expect(resumenPeriodo(conRegistroAnterior, 'hoy', ahora, 60)).toEqual(['pico 14h 1,5M · 125k/h'])
+  })
+
   test('SEMANA: pico con día corto, promedio diario desde el inicio y otra cuenta aparte', () => {
     const ahora = new Date(2026, 5, 11, 12, 0).getTime()
     const c = consumo({

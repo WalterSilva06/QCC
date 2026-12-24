@@ -473,8 +473,8 @@ describe('pestaña Consumo', () => {
     const resumenIdx = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-resumen')
     expect(resumenIdx).toBeGreaterThan(cabeceraIdx)
     expect(nodos[resumenIdx]?.props.marginTop).toBe(1)
-    const lineas = nodos.filter(n => n.type === 'Text' && ['pico 14h 300k · 20,7k/h', '1 sesión'].includes(n.text))
-    expect(lineas.map(n => n.text)).toEqual(['pico 14h 300k · 20,7k/h', '1 sesión'])
+    const lineas = nodos.filter(n => n.type === 'Text' && ['pico 14h 300k · 300k/h', '1 sesión'].includes(n.text))
+    expect(lineas.map(n => n.text)).toEqual(['pico 14h 300k · 300k/h', '1 sesión'])
     for (const linea of lineas) {
       expect(linea.props.dimColor).toBe(true)
       expect(linea.props.wrap).toBe('truncate-end')

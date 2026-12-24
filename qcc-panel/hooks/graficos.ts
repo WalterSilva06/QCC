@@ -120,7 +120,7 @@ export function resumenPeriodo(c: Consumo, periodo: Periodo, ahora: number, inte
     const pico = conUso.reduce((mayor, t) => (t.total > mayor.total ? t : mayor))
     const f = new Date(pico.inicio)
     if (periodo === 'hoy') {
-      const ritmo = c.total / Math.max(1, (ahora - c.desde) / 3_600_000)
+      const ritmo = c.total / Math.max(1, (ahora - inicio) / 3_600_000)
       lineas.push(`pico ${f.getHours()}h ${tokens(pico.total)} · ${tokens(ritmo)}/h`)
     } else if (periodo === 'semana' || periodo === 'mes') {
       lineas.push(`pico ${etiquetaDia(pico.inicio)} ${tokens(pico.total)} · ${tokens(c.total / dias)}/día`)
