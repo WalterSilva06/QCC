@@ -373,9 +373,10 @@ describe('pestaña Consumo', () => {
     preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } })
     await $.session.measure(MEDIDA)
 
-    // 40 filas de cuerpo: 40 - 10 de arriba - 17 fijas - 3 del resumen = 10, con tope 10; 30 y sin scroll, 3.
-    // A 32 los títulos van en su propia línea (+1) y el tope baja a 9.
-    for (const [bodyRows, n40, n32] of [[40, 10, 9], [30, 3, 3], [null, 3, 3]] as const) {
+    // 40 filas de cuerpo: 40 - 10 de arriba - 17 fijas - 3 del resumen = 10; la leyenda de colores
+    // resta 1 fila a 40 columnas (9 modelos) y 2 a 32, más la línea propia de los títulos (+1, 7 modelos).
+    // Con 30 filas o sin scroll se queda en el mínimo de 3.
+    for (const [bodyRows, n40, n32] of [[40, 9, 7], [30, 3, 3], [null, 3, 3]] as const) {
       for (const [columnas, n] of [[40, n40], [32, n32]] as const) {
         const ui = await montar($, { columnas, bodyRows })
         const nodos = tarjetaConsumo(await nodosDe(ui))
@@ -389,7 +390,7 @@ describe('pestaña Consumo', () => {
         const lineas = [
           ...nodos.filter(n => n.type === 'Text').map(n => n.text),
           ...nodos
-            .filter(n => n.type === 'Box' && /^(s-|composicion-)/.test(String(n.key)))
+            .filter(n => n.type === 'Box' && /^(s-|composicion-|colores-)/.test(String(n.key)))
             .map(n => n.text),
         ]
         for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(columnas)
@@ -427,7 +428,7 @@ describe('pestaña Consumo', () => {
     const lineas = [
       ...nodos32.filter(n => n.type === 'Text').map(n => n.text),
       ...nodos32
-        .filter(n => n.type === 'Box' && /^(s-|composicion-)/.test(String(n.key)))
+        .filter(n => n.type === 'Box' && /^(s-|composicion-|colores-)/.test(String(n.key)))
         .map(n => n.text),
     ]
     for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(32)
@@ -486,6 +487,97 @@ describe('pestaña Consumo', () => {
     for (const fila of filasEv) expect(fila.text.indexOf('█')).toBe(colActual)
     expect(filasEv[0]?.text).toBe(`${linea} máx 300k`)
     for (const fila of filasEv.slice(1)) expect(fila.text).toBe(linea)
+  })
+})
+
+describe('pestaña Consumo: leyenda de colores de la composición', () => {
+  const OPENCODE: RegistroOpencode = { [HORA_ACTUAL]: { 'DeepSeek 4.1|medium': [300_000, 100_000, 0, 0] } }
+  const datos = (extra: Partial<DatosOpencode> = {}): DatosOpencode => ({ registro: {}, sesion: {}, agentes: [], ...extra })
+
+  /** Los Text hijos de la fila de leyenda `key`, en su orden. */
+  const textosDeFila = (nodos: Nodo[], key: string) => {
+    const i = nodos.findIndex(n => n.type === 'Box' && n.key === key)
+    expect(i).toBeGreaterThan(-1)
+    const fin = nodos.findIndex((n, j) => j > i && n.type === 'Box')
+
+    return nodos.slice(i + 1, fin < 0 ? undefined : fin).filter(n => n.type === 'Text')
+  }
+
+  test('a 40 columnas la leyenda de tokens cabe en una fila con los cuatro nombres y sus colores', async ($, on) => {
+    preparar(on, USO)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { columnas: 40 })
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+
+    expect(nodos.some(n => n.type === 'Box' && n.key === 'colores-tokens-0')).toBe(true)
+    expect(nodos.some(n => n.type === 'Box' && n.key === 'colores-tokens-1')).toBe(false)
+    const fila = textosDeFila(nodos, 'colores-tokens-0')
+    const nombres = fila.filter(n => n.text !== '■' && n.text.trim() !== '').map(n => n.text.trim())
+    expect(nombres).toEqual(['entrada', 'salida', 'leída', 'escrita'])
+    expect(fila.filter(n => n.text === '■').map(n => n.props.color)).toEqual(['claude', 'success', 'subtle', 'warning'])
+  })
+
+  test('a 32 columnas la leyenda de tokens se parte en dos filas y ninguna pasa del ancho', async ($, on) => {
+    preparar(on, USO)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { columnas: 32 })
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+
+    const filas = nodos.filter(n => n.type === 'Box' && /^colores-tokens-\d+$/.test(String(n.key)))
+    expect(filas.map(n => n.key)).toEqual(['colores-tokens-0', 'colores-tokens-1'])
+    for (const fila of filas) expect(fila.text.length).toBeLessThanOrEqual(32)
+  })
+
+  test('colores-origen sale con datos de opencode y no sale sin ellos', async ($, on) => {
+    const { extension } = preparar(on, USO, datos({ registro: OPENCODE }))
+    await $.session.measure(MEDIDA)
+    const con = await montar($, { columnas: 40 })
+    const nodosCon = await nodosDe(con)
+    await con.unmount()
+
+    expect(nodosCon.find(n => n.type === 'Box' && n.key === 'colores-origen')?.text).toBe('■ opencode')
+    const fila = textosDeFila(nodosCon, 'colores-origen')
+    expect(fila.find(n => n.text === '■')?.props.color).toBe('permission')
+    expect(fila.find(n => n.text.trim() === 'opencode')?.props.dimColor).toBe(true)
+
+    extension.valor = undefined
+    const sin = await montar($, { columnas: 40 })
+    const nodosSin = await nodosDe(sin)
+    await sin.unmount()
+    expect(nodosSin.some(n => n.type === 'Box' && n.key === 'colores-origen')).toBe(false)
+  })
+
+  test('sin datos no hay leyenda de colores de tokens ni de origen', async ($, on) => {
+    preparar(on, {})
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { columnas: 40 })
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+
+    expect(nodos.some(n => n.type === 'Box' && /^colores-/.test(String(n.key)))).toBe(false)
+  })
+
+  test('con 15 modelos y opencode, bodyRows 40 deja 8 filas de modelos a 40 columnas y 6 a 32', async ($, on) => {
+    const modelos = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+    const esfuerzos = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+    const porClave = Object.fromEntries(
+      modelos.flatMap((m, i) => esfuerzos.map((e, j) => [clave(m, e), [100_000 * (i * 5 + j + 1), 0, 0, 0]])),
+    )
+    preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } }, datos({ registro: OPENCODE }))
+    await $.session.measure(MEDIDA)
+
+    for (const [columnas, n] of [[40, 8], [32, 6]] as const) {
+      const ui = await montar($, { columnas, bodyRows: 40 })
+      const nodos = tarjetaConsumo(await nodosDe(ui))
+      await ui.unmount()
+
+      const filas = filasModelos(nodos)
+      expect(filas).toHaveLength(n)
+      expect(filas[n - 1]).toMatch(/^otros/)
+      expect(filas.slice(0, n - 1).some(f => f.startsWith('otros'))).toBe(false)
+    }
   })
 })
 
@@ -632,7 +724,7 @@ describe('pestaña Consumo con opencode', () => {
       const lineas = [
         ...nodos.filter(x => x.type === 'Text').map(x => x.text),
         ...nodos
-          .filter(x => x.type === 'Box' && /^(s-|composicion-)/.test(String(x.key)))
+          .filter(x => x.type === 'Box' && /^(s-|composicion-|colores-)/.test(String(x.key)))
           .map(x => x.text),
       ]
       for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(40)
@@ -657,7 +749,7 @@ describe('pestaña Consumo con opencode', () => {
     const lineas = [
       ...textos.map(n => n.text),
       ...nodos
-        .filter(n => n.type === 'Box' && /^(s-|composicion-|leyenda-)/.test(String(n.key)))
+        .filter(n => n.type === 'Box' && /^(s-|composicion-|colores-|leyenda-)/.test(String(n.key)))
         .map(n => n.text),
     ]
     for (const linea of lineas) expect(linea.length).toBeLessThanOrEqual(40)

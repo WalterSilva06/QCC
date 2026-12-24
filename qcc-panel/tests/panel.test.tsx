@@ -2571,7 +2571,7 @@ describe('actividad en el panel', () => {
     await ui.unmount()
   })
 
-  test('Consumo no lleva cuadrados; «Esta sesión» lleva un solo ■ con « x0» en su única fila unida', async ($, on) => {
+  test('Consumo no lleva « ■» con espacio delante; «Esta sesión» lleva un solo ■ con « x0» en su única fila unida', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -2584,7 +2584,7 @@ describe('actividad en el panel', () => {
     expect(inicio.filter(t => t === ' x0')).toHaveLength(1)
     expect(await coloresDe(ui, 'Opus 5.5 high')).toEqual(['subtle'])
 
-    // Pestaña Consumo: la lista de modelos no lleva cuadrados.
+    // Pestaña Consumo: los ■ de la leyenda de colores van sin espacio delante, nunca « ■».
     await ui.press({ key: 'pestana-consumo' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.findIndex(t => t.startsWith('SEMANA '))

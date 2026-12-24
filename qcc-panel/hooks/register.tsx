@@ -152,6 +152,9 @@ const PREF_PERIODO = 'prefs:periodo'
 /** Color del tramo de subagentes en las tablas («Esta sesión» y «Consumo»). */
 const COLOR_SUB = 'purple_FOR_SUBAGENTS_ONLY'
 
+/** Nombre y color de cada tramo de la barra de tokens, en su orden. */
+const COLORES_TOKENS = [['entrada', 'claude'], ['salida', 'success'], ['leída', 'subtle'], ['escrita', 'warning']] as const
+
 /** Fondo de lo vacío de las barras: un relleno liso, porque cada terminal dibuja `░` a su manera. */
 const FONDO_VACIO = 'userMessageBackground'
 
@@ -162,8 +165,8 @@ const COLUMNAS_CIFRAS = 14
 const LINEAS_ARRIBA = 10
 /**
  * Líneas fijas de la tarjeta de Consumo: botones 1, cabecera 2, evolución 5, leyenda 1,
- * composición 2, separaciones y borde 6; el resumen y las filas de más de las pestañas se
- * descuentan aparte.
+ * composición 2, separaciones y borde 6; el resumen, las filas de más de las pestañas y las
+ * filas de leyenda de colores se descuentan aparte.
  */
 const LINEAS_FIJAS = 17
 /** Columnas que reserva la evolución para ` máx ` más el número más largo de `tokens`. */
@@ -1811,14 +1814,37 @@ export const register: Register = on => {
           return s + (entrada === undefined ? 0 : 2 + entrada.nombre.length)
         }, 0) + Math.max(0, primeraFilaLeyenda.length - 1) * 2
       const lineasTitulos = interior >= 10 && interior < 40 && anchoPrimeraLeyenda + 10 > interior ? 1 : 0
+      const conDatos = vista !== null && vista.filas.length > 0
+      const claudeParaOrigen: Consumo = claudeSolo ?? {
+        desde: vista?.desde ?? rango.desde,
+        filas: [],
+        total: 0,
+        salida: 0,
+        cuentas: [0, 0, 0, 0],
+        registroDesde: null,
+        unidad: vista?.unidad ?? rango.unidad,
+        tramos: [],
+      }
+      const filasComposicion = conDatos && vista !== null
+        ? composicion(origenes(claudeParaOrigen, vista), vista.cuentas, ancho)
+        : []
       const filasBase =
         typeof e.props.scroll?.bodyRows === 'number' ? e.props.scroll.bodyRows - LINEAS_ARRIBA - LINEAS_FIJAS : 6
-      const filasLibres =
-        filasBase - (resumenLineas.length > 0 ? resumenLineas.length + 1 : 0) - filasPestanasExtra - lineasTitulos
-      const N = Math.min(10, Math.max(3, filasLibres))
       const clavesPeriodo = clavesDeOpencode(registroOp)
       const cabecera = vista === null ? null : cabeceraConsumo(vista, per, ancho)
-      const conDatos = vista !== null && vista.filas.length > 0
+      const filasColores = repartir(
+        COLORES_TOKENS.map(([nombre]) => 2 + nombre.length),
+        Math.min(interior, COLUMNAS),
+        2,
+      )
+      const hayOpencode = (filasComposicion[0]?.barra[2] ?? '').length > 0
+      const filasLibres =
+        filasBase -
+        (resumenLineas.length > 0 ? resumenLineas.length + 1 : 0) -
+        filasPestanasExtra -
+        lineasTitulos -
+        (conDatos ? filasColores.length + (hayOpencode ? 1 : 0) : 0)
+      const N = Math.min(10, Math.max(3, filasLibres))
       const ev = conDatos && vista !== null && vista.tramos.length > 0
         ? evolucion(vista.tramos, vista.unidad, Math.max(1, ancho - ANCHO_MAXIMO), 4, t)
         : null
@@ -1837,19 +1863,6 @@ export const register: Register = on => {
       const etiquetasModelos = etiquetasAlineadas(filasModelos, topeEtiqueta)
       const anchoEtiqueta = Math.max(0, ...etiquetasModelos.map(e => e.length))
       const anchoBarraModelos = Math.max(4, ancho - anchoEtiqueta - sufijo - 1 - 6 - (conSal ? 6 : 0) - 4)
-      const claudeParaOrigen: Consumo = claudeSolo ?? {
-        desde: vista?.desde ?? rango.desde,
-        filas: [],
-        total: 0,
-        salida: 0,
-        cuentas: [0, 0, 0, 0],
-        registroDesde: null,
-        unidad: vista?.unidad ?? rango.unidad,
-        tramos: [],
-      }
-      const filasComposicion = conDatos && vista !== null
-        ? composicion(origenes(claudeParaOrigen, vista), vista.cuentas, ancho)
-        : []
 
       return (
         <Box flexDirection="column">
@@ -1944,21 +1957,57 @@ export const register: Register = on => {
                     </Box>
                   </Box>
                   <Box key="consumo-composicion" flexDirection="column" marginTop={1}>
-                    {filasComposicion.map(fila => {
+                    {filasComposicion.flatMap(fila => {
                       const colores =
                         fila.etiqueta === 'origen'
                           ? ['claude', COLOR_SUB, 'permission']
-                          : ['claude', 'success', 'subtle', 'warning']
-
-                      return (
+                          : COLORES_TOKENS.map(([, color]) => color)
+                      const lineas = [
                         <Box key={`composicion-${fila.etiqueta}`}>
                           <Text dimColor>{fila.etiqueta}</Text>
                           <Text>{'  '}</Text>
                           {fila.barra.flatMap((parte, i) => pintarBarra(`parte-${i}`, parte, colores[i]))}
                           <Text>{' '}</Text>
                           <Text dimColor>{fila.leyenda}</Text>
-                        </Box>
-                      )
+                        </Box>,
+                      ]
+                      if (fila.etiqueta === 'origen' && hayOpencode) {
+                        lineas.push(
+                          <Box key="colores-origen">
+                            <Text key="color-opencode" color="permission">
+                              ■
+                            </Text>
+                            <Text key="nombre-opencode" dimColor wrap="truncate-end">
+                              {' opencode'}
+                            </Text>
+                          </Box>,
+                        )
+                      }
+                      if (fila.etiqueta === 'tokens') {
+                        lineas.push(
+                          ...filasColores.map((filaColores, indice) => (
+                            <Box key={`colores-tokens-${indice}`}>
+                              {filaColores.flatMap((indiceColor, i) => {
+                                const entrada = COLORES_TOKENS[indiceColor]
+                                if (entrada === undefined) return []
+                                const [nombre, color] = entrada
+
+                                return [
+                                  ...(i === 0 ? [] : [<Text key={`separador-${nombre}`}>{'  '}</Text>]),
+                                  <Text key={`color-${nombre}`} color={color}>
+                                    ■
+                                  </Text>,
+                                  <Text key={`nombre-${nombre}`} dimColor wrap="truncate-end">
+                                    {' ' + nombre}
+                                  </Text>,
+                                ]
+                              })}
+                            </Box>
+                          )),
+                        )
+                      }
+
+                      return lineas
                     })}
                   </Box>
                   {sinHistorialOpencode && (
