@@ -70,7 +70,7 @@ describe('evolución en el tiempo', () => {
     expect(ev.actual).toEqual({ ini: 17, fin: 20 })
   })
 
-  test('más tramos que ancho: agrupa sumando y cada fila mide el ancho', () => {
+  test('más tramos que ancho: cada columna es el mayor de su grupo y cada fila mide el ancho', () => {
     const fechas = Array.from({ length: 100 }, (_, h) => new Date(2026, 5, 17, h))
     const totales = fechas.map((_, h) => h + 1)
     const ev = evolucion(tramosDe(fechas, totales), 'hora', 40, 3, new Date(2026, 5, 17, 24).getTime())
@@ -78,13 +78,19 @@ describe('evolución en el tiempo', () => {
     expect(ev.filas).toHaveLength(3)
     for (const fila of ev.filas) expect(fila).toHaveLength(40)
     expect(ev.eje).toHaveLength(40)
-    const grupos = Array.from({ length: 40 }, () => 0)
-    totales.forEach((total, i) => {
-      const g = Math.floor((i * 40) / 100)
-      grupos[g] = (grupos[g] ?? 0) + total
-    })
-    expect(ev.maximo).toBe(Math.max(...grupos))
+    expect(ev.maximo).toBe(100)
     expect(ev.actual).not.toBeNull()
+  })
+
+  test('31 días en 28 columnas: dos días en la misma columna dejan el mayor como máximo', () => {
+    const fechas = Array.from({ length: 31 }, (_, d) => new Date(2026, 5, 1 + d, 12))
+    const totales = fechas.map((_, d) => (d === 10 ? 3_000_000 : d === 11 ? 4_000_000 : 0))
+    const ev = evolucion(tramosDe(fechas, totales), 'dia', 28, 4, new Date(2026, 5, 20).getTime())
+
+    expect(ev.maximo).toBe(4_000_000)
+    expect(ev.filas).toHaveLength(4)
+    for (const fila of ev.filas) expect(fila).toHaveLength(28)
+    expect(ev.eje).toHaveLength(28)
   })
 
   test('sin tramos: filas y eje en blanco, maximo 0 y actual null', () => {

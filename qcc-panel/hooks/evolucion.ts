@@ -26,13 +26,14 @@ function columnaDe(i: number, n: number, ancho: number): number {
   return Math.floor((i * ancho) / n)
 }
 
-/** Totales por columna: los tramos tal cual, o agrupados en `ancho` grupos consecutivos si sobran. */
+/** Totales por columna: los tramos tal cual o, si sobran, el mayor de cada uno de los `ancho` grupos consecutivos. */
 function valoresDe(tramos: readonly Tramo[], ancho: number): number[] {
   const n = tramos.length
   if (n <= ancho) return tramos.map(t => t.total)
   const grupos = Array.from({ length: ancho }, () => 0)
   tramos.forEach((t, i) => {
-    grupos[Math.floor((i * ancho) / n)] += t.total
+    const g = Math.floor((i * ancho) / n)
+    grupos[g] = Math.max(grupos[g] ?? 0, t.total)
   })
 
   return grupos
@@ -91,8 +92,9 @@ function marcasDe(tramos: readonly Tramo[], unidad: Unidad, grosor: number): Mar
 
 /**
  * Gráfico de evolución del periodo: `alto` filas de columnas y un eje de marcas, ambos de exactamente
- * `ancho` caracteres. Agrupa los tramos en `ancho` columnas si son más que el ancho; `actual` marca
- * las columnas del último tramo cuyo `inicio` es anterior o igual a `ahora`.
+ * `ancho` caracteres. Agrupa los tramos en `ancho` columnas si son más que el ancho, y cada columna
+ * agrupada muestra el mayor de sus tramos; `actual` marca las columnas del último tramo cuyo `inicio`
+ * es anterior o igual a `ahora`.
  */
 export function evolucion(
   tramos: readonly Tramo[],
