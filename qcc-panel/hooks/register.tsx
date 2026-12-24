@@ -1570,19 +1570,28 @@ export const register: Register = on => {
     const nivel = esf === null ? '—' : esf.nivel
 
     if (e.props.placement === 'inline') {
-      const partes = [
-        `ctx ${m?.porcentaje === undefined ? '—' : `${m.porcentaje}%`}`,
-        ...limites.map(l => {
-          const hasta = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)
-          if (yaReinicio(hasta, t)) return `${nombreCorto(l.kind)} — (ya reinició)`
-          const reinicio = Number.isNaN(hasta) ? '' : ` (${falta(t, hasta)})`
+      return (
+        <Text wrap="truncate-end">
+          {'ctx '}
+          <Text key="linea-ctx" color={m?.porcentaje === undefined ? 'subtle' : tono(m.porcentaje)}>
+            {m?.porcentaje === undefined ? '—' : `${m.porcentaje}%`}
+          </Text>
+          {limites.flatMap(l => {
+            const hasta = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)
+            const vencido = yaReinicio(hasta, t)
+            const reinicio = Number.isNaN(hasta) ? '' : ` (${falta(t, hasta)})`
 
-          return `${nombreCorto(l.kind)} ${l.percentUsed}%${reinicio}`
-        }),
-        `esfuerzo ${nivel}`,
-      ]
-
-      return <Text wrap="truncate-end">{partes.join(' · ')}</Text>
+            return [
+              ` · ${nombreCorto(l.kind)} `,
+              <Text key={`linea-${l.kind}`} color={vencido ? 'subtle' : tono(l.percentUsed)}>
+                {vencido ? '—' : `${l.percentUsed}%`}
+              </Text>,
+              reinicio,
+            ]
+          })}
+          {` · esfuerzo ${nivel}`}
+        </Text>
+      )
     }
 
     /**

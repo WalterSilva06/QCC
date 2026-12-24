@@ -207,6 +207,7 @@ export function duracion(ms: number): string {
 export function nombreCorto(kind: string): string {
   if (kind === 'five_hour') return '5h'
   if (kind === 'seven_day') return 'sem'
+  if (kind === 'spend_limit') return 'gasto'
 
   return kind
 }
@@ -217,7 +218,7 @@ export function nombreCorto(kind: string): string {
  * La barra mide entre 3 y 12; si con 3 no cabe, la cola se suelta.
  */
 export function lineaLimite(kind: string, porcentaje: number, reinicio: number | undefined, ahora: number, ancho: number): { etiqueta: string, barra: string, cifra: string, cola: string } {
-  const etiqueta = (kind === 'spend_limit' ? 'gasto' : nombreCorto(kind)).padEnd(5)
+  const etiqueta = nombreCorto(kind).padEnd(5)
   const vencido = yaReinicio(reinicio, ahora)
   const cifra = vencido ? '—'.padStart(4) : `${porcentaje}%`.padStart(4)
   let cola = reinicio === undefined || Number.isNaN(reinicio) ? '' : ` ${falta(ahora, reinicio).replace(/^en /, '')}`

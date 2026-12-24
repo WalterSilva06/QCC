@@ -643,6 +643,34 @@ describe('panel', () => {
     await ui.unmount()
   })
 
+  test('en línea: cada límite colorea su %, el gasto se llama gasto y no spend_limit', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    await $.session.measure({
+      ...MEDIDA,
+      rateLimits: [
+        { kind: 'five_hour', percentUsed: 90, resetsAt: '2026-10-09T17:10:00Z' },
+        { kind: 'seven_day', percentUsed: 61, resetsAt: '2026-10-11T12:00:00Z' },
+        { kind: 'spend_limit', percentUsed: 5, resetsAt: '2026-10-09T20:00:00Z' },
+      ],
+    })
+
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
+    const fila = await ui.find({ type: 'Text', text: /ctx 48%/ })
+
+    expect(fila?.text).toContain('gasto 5%')
+    expect(fila?.text).not.toContain('spend_limit')
+
+    const arbol = await ui.findAll({})
+    const colorDe = (texto: string) => arbol.find(n => n.type === 'Text' && n.text === texto)?.props.color
+
+    expect(colorDe('90%')).toBe('error')
+    expect(colorDe('61%')).toBe('warning')
+    expect(colorDe('5%')).toBe('success')
+    await ui.unmount()
+  })
+
   test('en línea: un reinicio inválido o vacío no agrega «(en …)» ni «NaN»; uno válido sigue mostrando su cuenta', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -4149,6 +4177,11 @@ describe('límites', () => {
     expect(fila?.text).toContain('5h — (ya reinició)')
     expect(fila?.text).not.toContain('100%')
     expect(fila?.text).toContain('sem 20% (en 1 d 21 h)')
+
+    const arbol = await ui.findAll({})
+    const guion = arbol.find(n => n.type === 'Text' && n.text === '—')
+
+    expect(guion?.props.color).toBe('subtle')
     await ui.unmount()
   })
 })
