@@ -10,9 +10,9 @@ export const TOPE_AGENTES = 40
 /** Cuántos archivos distintos se guardan: se cae el que se tocó hace más. */
 export const TOPE_ARCHIVOS = 10
 
-/** Una línea de agente de la pestaña: glifo y color de su estado, rol, descripción, la cola con el tiempo y las herramientas, y el detalle con los tokens y el modelo ('' si no hay). */
+/** Una línea de agente de la pestaña: glifo y color de su estado (`▸` en curso, `◐` espera su tarea de fondo, `✓` listo, `✗` fallo), rol, descripción, la cola con el tiempo y las herramientas, y el detalle con los tokens y el modelo ('' si no hay). */
 export type LineaAgente = {
-  glifo: '▸' | '✓' | '✗'
+  glifo: '▸' | '◐' | '✓' | '✗'
   color: 'warning' | 'success' | 'error'
   rol: string
   descripcion: string
@@ -174,6 +174,16 @@ export function quitarFondo(lista: readonly AgenteVisto[] | undefined, id: strin
   })
 }
 
+/** Quita la marca `espera` del agente `id` (su petición lo reanuda). Sin marca o desconocido, deja la lista como estaba. Nunca muta `lista`. */
+export function reanudarAgente(lista: readonly AgenteVisto[] | undefined, id: string): AgenteVisto[] {
+  return (lista ?? []).map(a => {
+    if (a.id !== id || a.espera === undefined) return a
+    const { espera: _espera, ...resto } = a
+
+    return resto
+  })
+}
+
 /** Si el agente `id` espera una tarea suya en segundo plano. */
 export function esperaFondo(lista: readonly AgenteVisto[] | undefined, id: string): boolean {
   return (lista ?? []).some(a => a.id === id && a.estado === 'corriendo' && a.fondo === true)
@@ -289,7 +299,7 @@ function detalleOpencode(a: AgenteOpencode, ancho: number): string {
   return `${detalle.slice(0, limite - 1).trimEnd()}…`
 }
 
-/** Los glifos y colores de estado, comunes a los agentes de Claude y de opencode. */
+/** Los glifos y colores de estado, comunes a los agentes de Claude y de opencode (`▸` en curso, `✓` listo, `✗` fallo); el `◐` en `warning` del que espera su tarea de fondo se pone en `resumenAgentes`. */
 function glifoDe(estado: 'corriendo' | 'listo' | 'fallo'): Pick<LineaAgente, 'glifo' | 'color'> {
   return {
     glifo: estado === 'corriendo' ? '▸' : estado === 'listo' ? '✓' : '✗',
@@ -297,20 +307,22 @@ function glifoDe(estado: 'corriendo' | 'listo' | 'fallo'): Pick<LineaAgente, 'gl
   }
 }
 
-/** Una entrada de la mezcla de agentes, con su hora y si terminó, para ordenar y aplicar el tope. */
+/** Una entrada de la mezcla de agentes, con su hora, si terminó y si espera su tarea de fondo, para ordenar, contar y aplicar el tope. */
 type EntradaAgente = {
   orden: number
   desde: number
   hora: number
   terminado: boolean
+  esperando: boolean
   esClaude: boolean
   herramientas: number
   linea: LineaAgente
 }
 
 /**
- * Lo que dibuja la pestaña, en la hora `t` y con `ancho` columnas: el resumen («3 agentes · 1 corriendo · 12 herramientas»), una línea por
- * agente y una por archivo, el más reciente primero. El tiempo de un agente en curso corre hasta `t`; el de uno terminado queda fijo.
+ * Lo que dibuja la pestaña, en la hora `t` y con `ancho` columnas: el resumen («3 agentes · 1 corriendo · 1 esperando · 12 herramientas»; «esperando»
+ * sale solo si hay alguno y no cuenta en «corriendo»), una línea por agente y una por archivo, el más reciente primero. El tiempo de un agente en
+ * curso corre hasta `t`; el de uno terminado queda fijo.
  * Con `opencode`, sus agentes se mezclan con los de Claude por su hora de inicio; el tope `TOPE_AGENTES` vale para los dos juntos.
  * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet high»), con lo que se sepa de sus tokens y su modelo; '' si no se sabe nada.
  * El de opencode trae solo el total y su modelo con esfuerzo, y nunca cuenta herramientas.
@@ -329,16 +341,18 @@ export function resumenAgentes(
   const entradasClaude: EntradaAgente[] = [...vistos].reverse().map((a, i) => {
     const estado = a.estado
     const fin = estado === 'corriendo' ? t : (a.fin ?? t)
+    const esperando = estado === 'corriendo' && a.espera !== undefined
 
     return {
       orden: i,
       desde: a.desde,
       hora: estado === 'corriendo' ? a.desde : (a.fin ?? a.desde),
       terminado: estado !== 'corriendo',
+      esperando,
       esClaude: true,
       herramientas: a.herramientas,
       linea: {
-        ...glifoDe(estado),
+        ...(esperando ? { glifo: '◐' as const, color: 'warning' as const } : glifoDe(estado)),
         rol: rolDeAgente(a.tipo) || 'agente',
         descripcion: a.descripcion,
         cola: ` ${duracion(fin - a.desde)} · ${a.herramientas} herr.`,
@@ -355,6 +369,7 @@ export function resumenAgentes(
       desde: a.desde,
       hora: estado === 'corriendo' ? a.desde : (a.fin ?? a.desde),
       terminado: estado !== 'corriendo',
+      esperando: false,
       esClaude: false,
       herramientas: 0,
       linea: {
@@ -379,13 +394,15 @@ export function resumenAgentes(
     }
     entradas = entradas.filter(e => e !== fuera)
   }
-  const corriendo = entradas.filter(e => !e.terminado).length
+  const corriendo = entradas.filter(e => !e.terminado && !e.esperando).length
+  const esperando = entradas.filter(e => e.esperando).length
   const herramientas = entradas.reduce((suma, e) => suma + e.herramientas, 0)
   const hayClaude = entradas.some(e => e.esClaude)
   const mostrarHerramientas = opencode.length === 0 || hayClaude
   const resumen = [
     `${entradas.length} ${entradas.length === 1 ? 'agente' : 'agentes'}`,
     `${corriendo} corriendo`,
+    ...(esperando > 0 ? [`${esperando} esperando`] : []),
     ...(mostrarHerramientas ? [`${herramientas} ${herramientas === 1 ? 'herramienta' : 'herramientas'}`] : []),
   ].join(' · ')
 

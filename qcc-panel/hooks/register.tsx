@@ -15,6 +15,7 @@ import {
   nombreModelo,
   pasarAEspera,
   quitarFondo,
+  reanudarAgente,
   filasEnEspera,
   resumenAgentes,
   rolDeAgente,
@@ -1146,6 +1147,15 @@ export const register: Register = on => {
     let pideHerramienta = false
     // Un subagente sin herramientas que espera una tarea suya en segundo plano no terminó: sigue en curso, esperando (amarillo).
     let esperando = false
+    if (e.agentId !== undefined) {
+      const reanudado = e.agentId
+      // La petición reanuda al agente: deja de esperar; un fallo al escribir no puede frenarla
+      try {
+        await update($, agentes, antes => reanudarAgente(antes ?? [], reanudado))
+      } catch {
+        // Sin quitar la marca, su línea seguiría saliendo en espera.
+      }
+    }
     let r: TurnStepResult
     try {
       r = yield* next(e)

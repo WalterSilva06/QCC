@@ -15,6 +15,7 @@ import {
   nombreModelo,
   pasarAEspera,
   quitarFondo,
+  reanudarAgente,
   resumenAgentes,
   rolDeAgente,
   rutaRelativa,
@@ -4377,6 +4378,30 @@ describe('agentes (puro)', () => {
     expect(quitarFondo(undefined, 'a1')).toEqual([])
   })
 
+  test('reanudarAgente quita la marca de espera y no muta', () => {
+    const agente = (id: string, extra: Partial<AgenteVisto> = {}): AgenteVisto => ({
+      id,
+      tipo: 'impl-o:qcc-trabajador',
+      descripcion: 'trabajo',
+      desde: 1_000,
+      estado: 'corriendo',
+      herramientas: 0,
+      ...extra,
+    })
+    const base = congelar([agente('a1', { espera: 'fil-1' }), agente('a2', { desde: 2_000 })])
+    expect(base[0]?.espera).toBe('fil-1')
+
+    const reanudado = reanudarAgente(base, 'a1')
+    expect(reanudado[0]).not.toHaveProperty('espera')
+    expect(reanudado[1]).toEqual(base[1])
+    expect(base[0]?.espera).toBe('fil-1')
+    expect(reanudado).not.toBe(base)
+    // Sin marca o desconocido: copia sin cambios; sin lista, vacía.
+    expect(reanudarAgente(base, 'a2')).toEqual(base)
+    expect(reanudarAgente(base, 'zzz')).toEqual(base)
+    expect(reanudarAgente(undefined, 'a1')).toEqual([])
+  })
+
   test('anotarArchivo: ×N por archivo, el último tocado al final, tope de 10 y rutas inválidas ignoradas', () => {
     expect(TOPE_ARCHIVOS).toBe(10)
     let l: ArchivoTocado[] = []
@@ -4425,6 +4450,23 @@ describe('agentes (puro)', () => {
 
     expect(resumenAgentes([agentes[1] as AgenteVisto], [], 12_000, 30).resumen).toBe('1 agente · 1 corriendo · 0 herramientas')
     expect(resumenAgentes(undefined, undefined, 12_000, 30)).toEqual({ resumen: '0 agentes · 0 corriendo · 0 herramientas', agentes: [], archivos: [] })
+  })
+
+  test('resumenAgentes: el que espera su tarea de fondo sale con ◐ en warning y suma «esperando»; listo con espera no cuenta', () => {
+    const base = { tipo: 'impl-o:qcc-trabajador', descripcion: 'trabajo', desde: 1_000, herramientas: 2 }
+    const agentes: AgenteVisto[] = [
+      { ...base, id: 'a1', estado: 'corriendo' },
+      { ...base, id: 'a2', estado: 'corriendo', espera: 'fil-1' },
+      { ...base, id: 'a3', estado: 'listo', fin: 2_000, espera: 'fil-2' },
+    ]
+
+    const r = resumenAgentes(congelar(agentes), [], 5_000, 80)
+    expect(r.resumen).toBe('3 agentes · 1 corriendo · 1 esperando · 6 herramientas')
+    expect(r.agentes.map(a => [a.glifo, a.color])).toEqual([
+      ['✓', 'success'],
+      ['◐', 'warning'],
+      ['▸', 'warning'],
+    ])
   })
 
   test('rutaRelativa: quita la raíz si la ruta está dentro, sin distinguir barras y con mayúsculas solo en Windows', () => {
@@ -4746,11 +4788,20 @@ describe('agentes en el panel', () => {
     await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 10, isAborted: false, turnId: 't' })
     expect(await coloresDe(ui, 'Haiku 5.5 low')).toEqual(['warning'])
 
-    // Al despertar, su respuesta sin herramientas sí es la final.
-    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
-    expect(await textosDe(ui)).toContain(' x0')
+    // En «Agentes» sale esperando su tarea, no trabajando.
     await ui.press({ key: 'pestana-agentes' })
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 esperando · 1 herramienta', '◐ '])
+
+    // Al reanudarse deja de esperar; su respuesta sin herramientas sí es la final.
+    const abrir = modelo.detener('ag-1')
+    const vuelo = paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    await esperar()
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 1 herramienta', '▸ '])
+    abrir()
+    await vuelo
     expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 herramienta', '✓ '])
+    await ui.press({ key: 'pestana-inicio' })
+    expect(await textosDe(ui)).toContain(' x0')
     await ui.unmount()
   })
 

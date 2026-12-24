@@ -169,7 +169,7 @@ export type AgenteVisto = {
   modelo?: string
   /** Lanzó una tarea en segundo plano (`run_in_background`): su próximo turno sin herramientas es una espera, no su respuesta final. Falta si no. */
   fondo?: true
-  /** Terminó su turno esperando esa tarea: el id de fila de su última petición (`idFila`). Su ■ sigue en espera aunque termine el turno del hilo principal. Falta si no. */
+  /** Terminó su turno esperando esa tarea: el id de fila de su última petición (`idFila`). Su ■ sigue en espera aunque termine el turno del hilo principal; la siguiente petición del agente la quita (`reanudarAgente`). Falta si no. */
   espera?: string
 }
 
