@@ -460,15 +460,20 @@ async function archivarStore($: EngineInterface) {
 /**
  * `summary` responde con el uso de la última respuesta y estimaciones locales, sin
  * llamadas de conteo. `full` cuenta cada categoría con la API de conteo de tokens,
- * solo a pedido.
+ * solo a pedido. Devuelve `true` si guardó un desglose y `false` si la respuesta vino
+ * sin `breakdown` o hubo un error; nunca rechaza.
  */
-async function medirDesglose($: EngineInterface, detalle: 'summary' | 'full') {
+async function medirDesglose($: EngineInterface, detalle: 'summary' | 'full'): Promise<boolean> {
   try {
     const uso = await $.session.usage({ breakdown: detalle })
     const b = uso.context.breakdown
-    if (b !== undefined) await update($, desglose, () => aDesglose(b, detalle === 'full'))
+    if (b === undefined) return false
+    await update($, desglose, () => aDesglose(b, detalle === 'full'))
+
+    return true
   } catch {
     // Sin desglose el panel sigue con la barra simple.
+    return false
   }
 }
 
@@ -684,12 +689,14 @@ async function precisar($: EngineInterface) {
     return true
   })
   if (yaEstaba) return
+  let medido = false
 
   try {
-    await medirDesglose($, 'full')
+    medido = await medirDesglose($, 'full')
   } finally {
     await update($, precisando, () => false)
   }
+  if (!medido) avisar($, 'No se pudo precisar el contexto: sigue la última medición.')
 }
 
 /** Un aviso que nunca rompe: si el toast falla, no pasa nada. */
@@ -699,7 +706,7 @@ function avisar($: EngineInterface, texto: string) {
     const r: unknown = $.ui.toast(texto)
     if (r instanceof Promise) r.catch(() => undefined)
   } catch {
-    // Sin aviso, /panel carpeta y los avisos de contexto siguen sin romper nada.
+    // Sin aviso, /panel carpeta, los avisos de contexto y Precisar siguen sin romper nada.
   }
 }
 
