@@ -432,12 +432,13 @@ function releerEnFondo($: EngineInterface): void {
 /** Lee los registros de los flujos y anota sus corridas en `flujos`; un fallo conserva las corridas leídas y anota el motivo en `fallaFlujos`. Nunca rechaza. */
 async function releerFlujos($: EngineInterface) {
   let corridas: CorridaFlujo[] | null = null
-  let motivo = 'no se encontró la carpeta personal'
+  let carpeta: string | null = null
+  let motivo = 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
   try {
     const config = ((await $.env.get('FLUJOS_REGISTROS')) ?? '').trim()
-    const carpeta = rutaRegistros((await carpetaPersonal($)).trim(), config)
+    carpeta = rutaRegistros((await carpetaPersonal($)).trim(), config)
     if (carpeta === null) {
-      motivo = 'no se encontró la carpeta personal'
+      motivo = 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
     } else {
       let r: { exitCode: number; stdout?: string } | null = null
       try {
@@ -448,14 +449,14 @@ async function releerFlujos($: EngineInterface) {
       if (r !== null) {
         if (r.exitCode === 0) {
           corridas = leerCorridas(r.stdout ?? '')
-          motivo = corridas === null ? 'revisa los .jsonl de ~/.claude/flujos/registros' : ''
+          motivo = corridas === null ? `revisa los .jsonl de ${carpeta}` : ''
         } else {
-          motivo = 'revisa los .jsonl de ~/.claude/flujos/registros'
+          motivo = `revisa los .jsonl de ${carpeta}`
         }
       }
     }
   } catch {
-    motivo = 'no se encontró la carpeta personal'
+    motivo = carpeta !== null ? `revisa los .jsonl de ${carpeta}` : 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
   }
   try {
     if (corridas !== null) {
@@ -549,12 +550,19 @@ async function mostrarPestanas($: EngineInterface) {
 
 /** El pedido de la carpeta personal en vuelo, compartido: dos escrituras del snapshot de límites no abren dos `node -p`. */
 let lecturaCasa: Promise<string> | null = null
+/** Hora del último fallo al pedir la carpeta personal; no se reinicia en el `.finally` de `lecturaCasa` porque borraría la espera. */
+let falloCasa: number | null = null
 
-/** Pide la carpeta personal a `node` si aún no se conoce (`''` si falla y no se repite). Nunca rechaza. */
+/** Pide la carpeta personal a `node` si aún no se conoce: un fallo no se guarda y se reintenta en la siguiente petición pasados 30 s. Nunca rechaza. */
 async function pedirCarpetaPersonal($: EngineInterface): Promise<string> {
   try {
     const guardada = (await read($, home)) ?? null
     if (guardada !== null) return guardada
+
+    if (falloCasa !== null) {
+      const t = await $.clock.now()
+      if (t - falloCasa < 30_000) return ''
+    }
 
     let pedida = ''
     try {
@@ -563,6 +571,11 @@ async function pedirCarpetaPersonal($: EngineInterface): Promise<string> {
     } catch {
       // Sin la carpeta personal el snapshot solo se escribe con `CLAUDE_CONFIG_DIR`.
     }
+    if (pedida === '') {
+      falloCasa = await $.clock.now()
+      return ''
+    }
+    falloCasa = null
     await update($, home, () => pedida)
 
     return pedida
@@ -1030,6 +1043,7 @@ function abrir($: EngineInterface) {
 }
 
 export const register: Register = on => {
+  falloCasa = null
   on('session.start', async ($, e, next) => {
     // Cada paso va aparte: si uno falla, el consumo, el tick y el panel igual arrancan.
     try {

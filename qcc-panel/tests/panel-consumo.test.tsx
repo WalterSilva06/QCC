@@ -2181,8 +2181,9 @@ describe('pestaña Flujos', () => {
     await ui.unmount()
   })
 
-  const MOTIVO_JSONL = 'revisa los .jsonl de ~/.claude/flujos/registros'
+  const MOTIVO_JSONL = `revisa los .jsonl de ${REGISTROS}`
   const MOTIVO_NODE = 'node no arrancó; prueba «node -v» en la terminal'
+  const MOTIVO_CASA = 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
   const FALLOS: [string, { exitCode?: number; stdout?: string; lanza?: boolean }, string][] = [
     ['un proceso con código de error', { exitCode: 1 }, MOTIVO_JSONL],
     ['una salida que no es JSON', { stdout: 'no es json' }, MOTIVO_JSONL],
@@ -2232,8 +2233,49 @@ describe('pestaña Flujos', () => {
     await ui.press({ key: 'pestana-flujos' })
     const nodos = await conTexto(ui, 'no se pudieron leer los registros')
     expect(nodos.some(n => n.type === 'Text' && n.text === 'no se pudieron leer los registros')).toBe(true)
-    expect(nodos.some(n => n.type === 'Text' && n.text === 'no se encontró la carpeta personal')).toBe(true)
+    expect(nodos.some(n => n.type === 'Text' && n.text === MOTIVO_CASA)).toBe(true)
     expect(procesos).toEqual([])
+    await ui.unmount()
+  })
+
+  test('si falla la carpeta personal se reintenta pasados 30 s y entonces salen las corridas', async ($, on) => {
+    const { estado, reloj } = preparar(on, USO, undefined, { home: null })
+    on('env.get', () => ({ value: '' }))
+    let pedidas = 0
+    on('process.run', (_$, e) => {
+      if (e.argv[0] === 'node' && e.argv[1] === '-p') {
+        pedidas += 1
+        if (pedidas === 1) {
+          return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+        }
+
+        return { value: { exitCode: 0, stdout: 'C:\\Users\\prueba', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+      }
+
+      return { value: { exitCode: 0, stdout: JSON.stringify(CORRIDAS), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, MOTIVO_CASA)
+    expect(nodos.some(n => n.type === 'Text' && n.text === MOTIVO_CASA)).toBe(true)
+    expect(pedidas).toBe(1)
+    expect(estado.get('home')?.value).toBeNull()
+
+    await ui.press({ key: 'pestana-inicio' })
+    await ui.press({ key: 'pestana-flujos' })
+    const otra = await conTexto(ui, MOTIVO_CASA)
+    expect(otra.some(n => n.type === 'Text' && n.text === MOTIVO_CASA)).toBe(true)
+    expect(pedidas).toBe(1)
+
+    await reloj.advance(31_000)
+    await reloj.settle()
+    const despues = await conTexto(ui, 'impl-n · 1 corrida · 120M')
+    expect(despues.some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
+    expect(pedidas).toBe(2)
+    expect(estado.get('home')?.value).toBe('C:\\Users\\prueba')
     await ui.unmount()
   })
 
@@ -2252,9 +2294,10 @@ describe('pestaña Flujos', () => {
     estado.exitCode = 1
     await reloj.advance(30_000)
     await reloj.settle()
-    const fallidas = await conTexto(ui, 'sin actualizar: revisa los .jsonl de ~/.claude/flujos/registros')
+    const avisoTexto = `sin actualizar: ${MOTIVO_JSONL}`
+    const fallidas = await conTexto(ui, avisoTexto)
     expect(fallidas.some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
-    const aviso = fallidas.find(n => n.type === 'Text' && n.text === 'sin actualizar: revisa los .jsonl de ~/.claude/flujos/registros')
+    const aviso = fallidas.find(n => n.type === 'Text' && n.text === avisoTexto)
     expect(aviso?.props.color).toBe('warning')
     expect(aviso?.props.wrap).toBe('wrap')
     expect(fallidas.some(n => n.text === 'no se pudieron leer los registros')).toBe(false)

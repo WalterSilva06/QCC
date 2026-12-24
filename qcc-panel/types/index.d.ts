@@ -269,7 +269,7 @@ declare module 'claude-code' {
       pestana?: Pestana
       /** Qué filas de «Esta sesión» tienen una petición en curso o esperan a otra; solo de esta terminal. */
       actividad: Actividad
-      /** La carpeta personal, pedida a `node` una vez por sesión: `null` si aún no se pidió, `''` si falló (y no se vuelve a pedir). Si falta, `null`. */
+      /** La carpeta personal, pedida a `node`: `null` si aún no se pidió o si la última petición falló, y la siguiente petición la reintenta pasados 30 s. Si falta, `null`. */
       home?: string | null
       /** El caché del prompt del hilo principal; `null` hasta la primera respuesta o tras un `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `null`. */
       cache?: Cache | null
