@@ -35,6 +35,16 @@ test('deducir omite scripts peligrosos por texto y por llamar a otro peligroso',
   assert.deepEqual(deducir({ scripts: { build: 'node --env-file=.env.local build.mjs', test: 'vitest run --env-file=.env' } }, LOCK).omitidos, ['test: «--env-file»', 'build: «--env-file»'])
 })
 
+test('deducir sigue los scripts llamados con opciones del gestor', () => {
+  for (const test of ['pnpm --silent db', 'npm run -s db', 'pnpm run --silent db', 'pnpm -C . db', 'yarn --silent db']) {
+    const r = deducir({ scripts: { test, db: 'prisma migrate dev' } }, LOCK)
+    assert.deepEqual([r.pasos, r.omitidos], [[], ['db: «migrate»']], test)
+  }
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'pnpm --silent unit', unit: 'vitest' } }, LOCK)), ['pnpm test --run'])
+  const conPaquete = deducir({ scripts: { test: 'pnpm --filter db build', db: 'prisma migrate dev', build: 'vite build' } }, LOCK)
+  assert.deepEqual([cmds(conPaquete), conPaquete.omitidos], [['pnpm test', 'pnpm build'], []])
+})
+
 test('deducir conserva rutas y argumentos con dev o start y descarta llamadas a dev, start o preview', () => {
   const seguro = deducir({ scripts: { test: 'node --test test/dev.test.mjs', lint: 'eslint src/start', build: 'vitest run --project dev' } }, LOCK)
   assert.deepEqual([cmds(seguro), seguro.omitidos], [['pnpm lint', 'pnpm test', 'pnpm build'], []])

@@ -8,10 +8,19 @@ const PELIGROSO = /(--watch\b|--watchAll\b(?!=false)|\s-w\b|\bwatch\b|\bserve\b|
 const ARCHIVO_TEST = /[\w./*-]+\.(?:test|spec)\.[cm]?[jt]sx?\b/g
 
 /**
- * Scripts que nunca se llaman: servidores de desarrollo y previsualización, también con opciones delante (`pnpm -r dev`,
- * `pnpm --filter x dev`). Las que llevan su valor tras un espacio van primero: en `pnpm --filter dev build`, `dev` es un paquete.
+ * Opciones de `pnpm`, `npm` o `yarn` antes del script o del comando. Las que llevan su valor tras un espacio van
+ * primero: en `pnpm --filter dev build`, `dev` es un paquete.
  */
-const PROHIBIDO_LLAMAR = /\b(?:pnpm|npm|yarn)(?:\s+(?:run|(?:-F|-C|--(?:filter(?:-prod)?|dir|prefix|workspace(?:-concurrency)?|cwd))\s+\S+|(?!(?:-F|-C|--(?:filter(?:-prod)?|dir|prefix|workspace(?:-concurrency)?|cwd))\s)-\S+))*\s+(dev|start|preview)\b/
+const OPCIONES_GESTOR = /(?:\s+(?:run|(?:-F|-C|--(?:filter(?:-prod)?|dir|prefix|workspace(?:-concurrency)?|cwd))\s+\S+|(?!(?:-F|-C|--(?:filter(?:-prod)?|dir|prefix|workspace(?:-concurrency)?|cwd))\s)-\S+))*/.source
+
+/**
+ * Scripts que nunca se llaman: servidores de desarrollo y previsualización, también con opciones delante (`pnpm -r dev`,
+ * `pnpm --filter x dev`).
+ */
+const PROHIBIDO_LLAMAR = new RegExp(`\\b(?:pnpm|npm|yarn)${OPCIONES_GESTOR}\\s+(dev|start|preview)\\b`)
+
+/** Una llamada a un script con `pnpm|npm|yarn`, con sus opciones, capturando su nombre. */
+const LLAMADA = new RegExp(`\\b(?:pnpm|npm|yarn)${OPCIONES_GESTOR}\\s+([\\w:.-]+)`, 'g')
 
 /** vitest o vp test sin run ni watch explícito: quedarían en watch. */
 const VITEST_WATCH = /\b(vitest|vp test)\b(?![^&|;]*(\brun\b|--run\b|--watch\b|\bwatch\b|\bdev\b))/
@@ -19,8 +28,8 @@ const VITEST_WATCH = /\b(vitest|vp test)\b(?![^&|;]*(\brun\b|--run\b|--watch\b|\
 /** Lockfiles de otros gestores: junto a pnpm-lock.yaml avisan, sin él bloquean la deducción. */
 const LOCK_AJENO = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lockb', 'bun.lock']
 
-/** Los scripts que `cmd` llama con `pnpm|npm|yarn [run] <nombre>` y existen en `scripts`. */
-const llamados = (cmd, scripts) => [...cmd.matchAll(/\b(?:pnpm|npm|yarn)(?:\s+run)?\s+([\w:.-]+)/g)].map((m) => m[1]).filter((n) => n in scripts)
+/** Los scripts que `cmd` llama con `pnpm|npm|yarn [run] [opciones] <nombre>` y existen en `scripts`. */
+const llamados = (cmd, scripts) => [...cmd.matchAll(LLAMADA)].map((m) => m[1]).filter((n) => n in scripts)
 
 /** El motivo por el que `nombre` no se corre, siguiendo los scripts que llama; `null` si es seguro. */
 function peligro(nombre, scripts, vistos = new Set()) {
