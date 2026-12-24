@@ -196,6 +196,9 @@ function enFila<T>(trabajo: () => Promise<T>): Promise<T> {
 let releyendo = false
 let otraRelectura = false
 
+/** Si la última respuesta no se pudo anotar: una racha de fallos avisa una sola vez. */
+let fallaAnotar = false
+
 /** Las claves «modelo|esfuerzo» de las filas que vienen de un registro de opencode; ignora el tramo `sub`. */
 function clavesDeOpencode(registro: RegistroOpencode | null | undefined): Set<string> {
   const claves = new Set<string>()
@@ -797,7 +800,7 @@ function avisar($: EngineInterface, texto: string) {
     const r: unknown = $.ui.toast(texto)
     if (r instanceof Promise) r.catch(() => undefined)
   } catch {
-    // Sin aviso, /panel carpeta, /panel recuperar, los avisos de contexto y Precisar siguen sin romper nada.
+    // Sin aviso, /panel carpeta, /panel recuperar, los avisos de contexto, el consumo sin anotar y Precisar siguen sin romper nada.
   }
 }
 
@@ -1064,6 +1067,7 @@ function abrir($: EngineInterface) {
 
 export const register: Register = on => {
   falloCasa = null
+  fallaAnotar = false
   on('session.start', async ($, e, next) => {
     // Cada paso va aparte: si uno falla, el consumo, el tick y el panel igual arrancan.
     try {
@@ -1297,8 +1301,11 @@ export const register: Register = on => {
       const uso = r.usage
       try {
         await anotarUso($, r.usage.model || e.model, e.effort, e.agentId !== undefined, r.usage)
+        fallaAnotar = false
       } catch {
         // Perder una cuenta es mejor que frenar la respuesta.
+        if (!fallaAnotar) avisar($, 'No se pudo anotar el consumo de esta respuesta: Consumo mostrará de menos.')
+        fallaAnotar = true
       }
       // El caché del prompt es del hilo principal; las respuestas de los subagentes no lo mueven.
       if (e.agentId === undefined) {

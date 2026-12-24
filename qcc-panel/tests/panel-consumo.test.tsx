@@ -1584,6 +1584,44 @@ describe('metadatos por sesión del consumo', () => {
     })
   })
 
+  test('si falla la escritura del consumo, avisa una vez por racha y la respuesta sigue igual', async ($, on) => {
+    const falla = { si: true }
+    const { guardados } = preparar(on, USO, undefined, {}, k => falla.si && k === 'uso:s1')
+    motorResponde(on, 'claude-opus-5-5')
+    const avisos: string[] = []
+    on('ui.toast', (_$, e) => {
+      avisos.push(e.text)
+
+      return { value: undefined }
+    })
+    const responde = async () => {
+      const s = $.turn.step({ turnId: 't', index: 0, model: 'claude-opus-5-5', messageCount: 1, effort: 'high' })
+      const it = s[Symbol.asyncIterator]()
+      let t = await it.next()
+      while (!t.done) t = await it.next()
+      await esperar()
+
+      return t.value
+    }
+
+    expect((await responde())?.answer).toBe('ok')
+    expect((await responde())?.answer).toBe('ok')
+    expect(guardados.get('uso:s1')).toEqual(USO['uso:s1'])
+    expect(avisos).toEqual(['No se pudo anotar el consumo de esta respuesta: Consumo mostrará de menos.'])
+
+    falla.si = false
+    await responde()
+    expect(guardados.get('uso:s1')).not.toEqual(USO['uso:s1'])
+    expect(avisos).toHaveLength(1)
+
+    falla.si = true
+    await responde()
+    expect(avisos).toEqual([
+      'No se pudo anotar el consumo de esta respuesta: Consumo mostrará de menos.',
+      'No se pudo anotar el consumo de esta respuesta: Consumo mostrará de menos.',
+    ])
+  })
+
   test('session.measure anota en meta los límites cuando cambian y no repite los mismos', async ($, on) => {
     const { guardados } = preparar(on, {})
     on('env.get', () => ({ value: 'C:\\Users\\x\\.claude' }))

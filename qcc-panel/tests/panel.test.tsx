@@ -1503,6 +1503,53 @@ describe('consumo', () => {
     await ui.unmount()
   })
 
+  test('si falla la lectura de uso:s1, avisa una vez y conserva lo guardado y la respuesta', async ($, on) => {
+    const h = String(inicioDeHora(AHORA))
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const inicial = { [h]: { [clave('claude-opus-5-5', 'high')]: [100_000, 0, 0, 0] } }
+    const guardados = new Map<string, unknown>([['uso:s1', inicial]])
+    const escritas: string[] = []
+    const falla = { si: true }
+    on('store.get', (_$, e) => {
+      if (e.key === 'uso:s1' && falla.si) throw new Error('fallo simulado del store')
+
+      return { value: guardados.get(e.key) }
+    })
+    on('store.set', (_$, e) => {
+      escritas.push(e.key)
+      guardados.set(e.key, e.value)
+
+      return { value: undefined }
+    })
+    on('store.delete', (_$, e) => {
+      guardados.delete(e.key)
+
+      return { value: undefined }
+    })
+    on('store.keys', () => ({ value: [...guardados.keys()] }))
+    const avisos: string[] = []
+    on('ui.toast', (_$, e) => {
+      avisos.push(e.text)
+
+      return { value: undefined }
+    })
+    on('session.id', () => ({ value: 's1' }))
+    motorResponde(on, 'claude-opus-5-5')
+    await $.session.measure(MEDIDA)
+
+    const s = $.turn.step({ turnId: 't', index: 0, model: 'claude-opus-5-5', messageCount: 1, effort: 'high' })
+    const it = s[Symbol.asyncIterator]()
+    let t = await it.next()
+    while (!t.done) t = await it.next()
+    await esperar()
+    expect(guardados.get('uso:s1')).toEqual(inicial)
+    expect(escritas).not.toContain('uso:s1')
+    expect(t.value?.answer).toBe('ok')
+    expect(avisos).toEqual(['No se pudo anotar el consumo de esta respuesta: Consumo mostrará de menos.'])
+  })
+
   test('la barra de una fila con subagente lleva su tramo sub en otro color, en la semana y en la sesión unida', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
