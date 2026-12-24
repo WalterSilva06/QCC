@@ -1086,8 +1086,11 @@ export const register: Register = on => {
     })
 
     // El pulso solo avanza (y redibuja) mientras alguna fila o agente de opencode está en curso; en reposo no redibuja.
+    // En Consumo y Flujos no corre porque no lo muestran.
     $.clock.every(PULSO_MS, () => {
       void (async () => {
+        const abierta = await read($, pestana)
+        if (abierta === 'consumo' || abierta === 'flujos') return
         const act = (await read($, actividad)) ?? {}
         let corriendo = 0
         try {

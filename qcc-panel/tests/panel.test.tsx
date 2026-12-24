@@ -5114,7 +5114,7 @@ describe('opencode en el panel', () => {
   const lanzar = ($: Engine, description: string) =>
     $.agent.spawn({ tool_use_id: description, prompt: 'prueba', description, subagentType: 'impl-o:qcc-trabajador' })
 
-  type Vista = 'inicio' | 'consumo' | 'agentes'
+  type Vista = 'inicio' | 'consumo' | 'flujos' | 'agentes'
   type Nodo = { type: string; key: unknown; text: string; props: Record<string, unknown> }
 
   /** Todos los nodos de una pestaña recién montada, con su texto y sus props (colores incluidos). */
@@ -5368,6 +5368,8 @@ describe('opencode en el panel', () => {
 
   test('un agente de opencode corriendo pone la cabecera en curso y mueve el pulso; en reposo nada se redibuja', async ($, on) => {
     const { reloj, extension, escritos } = preparar(on, datos({ sesion: REGISTRO, agentes: [deOpencode()] }), USO_CLAUDE)
+    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude' }))
+    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
     await abrirSesion($, on)
     await reloj.settle()
     expect(cabecera(await dibujar($, 'inicio'))).toBe('◆ QCC · panel● trabajando')
@@ -5390,6 +5392,14 @@ describe('opencode en el panel', () => {
     // Lo vacío de la fila que destella conserva su fondo.
     const enCurso = enPulso.slice(enPulso.findIndex(n => String(n.key).startsWith('n-DeepSeek 4.1-medium-')))
     expect(enCurso.filter(esBarraDeFila).slice(0, 2).map(n => tramoDeBarra(n)[0])).toEqual(['#d8cfc6', FONDO_VACIO])
+
+    // Consumo y Flujos no muestran el pulso: el timer no sube `fase`.
+    expect(cabecera(await dibujar($, 'consumo'))).toBe('◆ QCC · panel● trabajando')
+    expect(await avanzar(4)).toEqual([])
+    await dibujar($, 'flujos')
+    expect((await avanzar(4)).filter(([clave]) => clave === 'fase')).toEqual([])
+    await dibujar($, 'inicio')
+    expect(await avanzar(2)).toEqual([['fase', 5], ['fase', 6]])
 
     // En reposo el timer corre y no escribe estado, así que no hay redibujo.
     for (const valor of [datos({ sesion: REGISTRO, agentes: [deOpencode({ estado: 'listo', fin: AHORA })] }), null]) {
