@@ -80,6 +80,18 @@ describe('agentes de opencode (puro)', () => {
     expect(resumenAgentes(claude, archivos, 10_000, 40, [])).toEqual(resumenAgentes(claude, archivos, 10_000, 40))
   })
 
+  test('resumenAgentes: un agente de opencode en curso sale antes que uno de Claude ya listo aunque haya empezado antes', () => {
+    const claude: AgenteVisto[] = [
+      { id: 'c1', tipo: 'Explore', descripcion: 'Listo', desde: 5_000, estado: 'listo', fin: 6_000, herramientas: 1 },
+    ]
+    const resultado = resumenAgentes(claude, [], 10_000, 40, [
+      opencode({ id: 'o1', titulo: 'Largo', desde: 1_000, estado: 'corriendo' }),
+    ])
+
+    expect(resultado.agentes.map(a => a.rol)).toEqual(['Largo', 'Explore'])
+    expect(resultado.agentes.map(a => a.glifo)).toEqual(['▸', '✓'])
+  })
+
   test('resumenAgentes: con solo agentes de opencode no dice «0 herramientas»', () => {
     const solo = resumenAgentes([], [], 10_000, 40, [opencode({ titulo: '', estado: 'listo', fin: 5_000, total: 950 })])
 

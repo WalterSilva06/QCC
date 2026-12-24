@@ -321,9 +321,10 @@ type EntradaAgente = {
 
 /**
  * Lo que dibuja la pestaña, en la hora `t` y con `ancho` columnas: el resumen («3 agentes · 1 corriendo · 1 esperando · 12 herramientas»; «esperando»
- * sale solo si hay alguno y no cuenta en «corriendo»), una línea por agente y una por archivo de los últimos `TOPE_ARCHIVOS`, el más reciente primero. El tiempo de un agente en
- * curso corre hasta `t`; el de uno terminado queda fijo.
- * Con `opencode`, sus agentes se mezclan con los de Claude por su hora de inicio; el tope `TOPE_AGENTES` vale para los dos juntos.
+ * sale solo si hay alguno y no cuenta en «corriendo»), una línea por agente —primero los que están en curso o esperando y después los terminados,
+ * y dentro de cada grupo el más reciente primero; los de opencode se mezclan con los de Claude por su hora de inicio dentro de cada grupo— y una
+ * por archivo de los últimos `TOPE_ARCHIVOS`, el más reciente primero. El tiempo de un agente en curso corre hasta `t`; el de uno terminado queda fijo.
+ * Con `opencode`, el tope `TOPE_AGENTES` vale para los dos juntos.
  * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet high»), con lo que se sepa de sus tokens y su modelo; '' si no se sabe nada.
  * El de opencode trae solo el total y su modelo con esfuerzo, y nunca cuenta herramientas.
  * Cada archivo va relativo a `raiz` (`rutaRelativa`), con la ruta cortada por delante en un separador si no cabe, y el rol se recorta por el final
@@ -394,6 +395,7 @@ export function resumenAgentes(
     }
     entradas = entradas.filter(e => e !== fuera)
   }
+  entradas = [...entradas.filter(e => !e.terminado), ...entradas.filter(e => e.terminado)]
   const corriendo = entradas.filter(e => !e.terminado && !e.esperando).length
   const esperando = entradas.filter(e => e.esperando).length
   const herramientas = entradas.reduce((suma, e) => suma + e.herramientas, 0)

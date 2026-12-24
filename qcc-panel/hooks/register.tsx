@@ -1688,7 +1688,8 @@ export const register: Register = on => {
 
     /**
      * La pestaña «Agentes»: el resumen, por subagente una línea con el glifo de su estado, el rol, el tiempo y las herramientas y debajo su
-     * descripción, y los archivos tocados, de lo más reciente a lo más viejo.
+     * descripción (primero los que están en curso o esperando y después los terminados, y dentro de cada grupo el más reciente primero), y los
+     * archivos tocados, de lo más reciente a lo más viejo.
      */
     const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [], raiz)
     const bloqueAgentes = (

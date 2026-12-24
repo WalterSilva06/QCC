@@ -4494,7 +4494,7 @@ describe('agentes (puro)', () => {
     expect(tras[0]).toEqual({ ruta: 'a.ts', cola: ' ×4 · principal' })
   })
 
-  test('resumenAgentes: resumen, líneas del más reciente al más viejo, tiempos y rutas recortadas', () => {
+  test('resumenAgentes: resumen, líneas con los agentes en curso primero y luego los terminados, cada grupo del más reciente al más viejo, tiempos y rutas recortadas', () => {
     const agentes: AgenteVisto[] = [
       { id: 'a1', tipo: 'impl-o:qcc-trabajador', descripcion: 'Editar API', desde: 1_000, estado: 'listo', fin: 66_000, herramientas: 7 },
       { id: 'a2', tipo: '', descripcion: '', desde: 2_000, estado: 'corriendo', herramientas: 0 },
@@ -4508,8 +4508,8 @@ describe('agentes (puro)', () => {
     expect(resumenAgentes(agentes, archivos, 12_000, 30)).toEqual({
       resumen: '3 agentes · 1 corriendo · 12 herramientas',
       agentes: [
-        { glifo: '✗', color: 'error', rol: 'Explore', descripcion: 'Buscar', cola: ' 0 s · 5 herr.', detalle: '' },
         { glifo: '▸', color: 'warning', rol: 'agente', descripcion: '', cola: ' 10 s · 0 herr.', detalle: '' },
+        { glifo: '✗', color: 'error', rol: 'Explore', descripcion: 'Buscar', cola: ' 0 s · 5 herr.', detalle: '' },
         { glifo: '✓', color: 'success', rol: 'trabajador', descripcion: 'Editar API', cola: ' 1 min 5 s · 7 herr.', detalle: '' },
       ],
       archivos: [
@@ -4533,9 +4533,9 @@ describe('agentes (puro)', () => {
     const r = resumenAgentes(congelar(agentes), [], 5_000, 80)
     expect(r.resumen).toBe('3 agentes · 1 corriendo · 1 esperando · 6 herramientas')
     expect(r.agentes.map(a => [a.glifo, a.color])).toEqual([
-      ['✓', 'success'],
       ['◐', 'warning'],
       ['▸', 'warning'],
+      ['✓', 'success'],
     ])
   })
 
@@ -4803,7 +4803,17 @@ describe('agentes en el panel', () => {
     m.reloj.t += 3_000
     abrir()
     expect(await vuelo).toBeInstanceOf(Error)
-    expect((await deAgentes(ui)).slice(0, 5)).toEqual(['2 agentes · 1 corriendo · 0 herramientas', '✗ ', 'revisor', ' 3 s · 0 herr.', '  Falla'])
+    expect((await deAgentes(ui)).slice(0, 9)).toEqual([
+      '2 agentes · 1 corriendo · 0 herramientas',
+      '▸ ',
+      'revisor',
+      ' 3 s · 0 herr.',
+      '  Sin id',
+      '✗ ',
+      'revisor',
+      ' 3 s · 0 herr.',
+      '  Falla',
+    ])
     await ui.unmount()
   })
 
@@ -5420,7 +5430,7 @@ describe('opencode en el panel', () => {
     }
   })
 
-  test('«Agentes» mezcla los de Claude y opencode, el más reciente primero, sin herramientas en los de opencode', async ($, on) => {
+  test('«Agentes» mezcla los de Claude y opencode, los en curso primero y dentro de cada grupo el más reciente, sin herramientas en los de opencode', async ($, on) => {
     const { reloj } = preparar(
       on,
       datos({
