@@ -279,8 +279,10 @@ declare module 'claude-code' {
       agentes?: AgenteVisto[]
       /** Todos los archivos distintos editados en la sesión (el más viejo primero; el panel muestra los últimos 10); se vacía con `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
       archivos?: ArchivoTocado[]
-      /** Las corridas de flujos de `/impl` y `/auditar`; `null` si aún no se leyeron y `'error'` si la última lectura falló. Si falta (estado de una versión anterior), `null`. */
+      /** Las corridas de flujos de `/impl` y `/auditar`; `null` si aún no se leyeron y `'error'` si la última lectura falló y no había corridas leídas antes. Si falta (estado de una versión anterior), `null`. */
       flujos?: CorridaFlujo[] | 'error' | null
+      /** Por qué falló la última lectura de los registros; null si fue buena. */
+      fallaFlujos?: string | null
     }
   }
 }

@@ -130,6 +130,7 @@ const sesion = atom({ plugin: 'panel', key: 'sesion' } as const, null)
 const pestana = atom({ plugin: 'panel', key: 'pestana' } as const, 'inicio')
 const periodo = atom({ plugin: 'panel', key: 'periodo' } as const, 'semana')
 const flujos = atom({ plugin: 'panel', key: 'flujos' } as const, null)
+const fallaFlujos = atom({ plugin: 'panel', key: 'fallaFlujos' } as const, null)
 const actividad = atom({ plugin: 'panel', key: 'actividad' } as const, {})
 const home = atom({ plugin: 'panel', key: 'home' } as const, null)
 const cache = atom({ plugin: 'panel', key: 'cache' } as const, null)
@@ -428,21 +429,44 @@ function releerEnFondo($: EngineInterface): void {
   })().catch(() => undefined)
 }
 
-/** Lee los registros de los flujos y anota sus corridas en `flujos`; ante fallo deja `'error'`. Nunca rechaza. */
+/** Lee los registros de los flujos y anota sus corridas en `flujos`; un fallo conserva las corridas leídas y anota el motivo en `fallaFlujos`. Nunca rechaza. */
 async function releerFlujos($: EngineInterface) {
-  let corridas: CorridaFlujo[] | 'error' = 'error'
+  let corridas: CorridaFlujo[] | null = null
+  let motivo = 'no se encontró la carpeta personal'
   try {
     const config = ((await $.env.get('FLUJOS_REGISTROS')) ?? '').trim()
     const carpeta = rutaRegistros((await carpetaPersonal($)).trim(), config)
-    if (carpeta !== null) {
-      const r = await $.process.run(comandoFlujos(carpeta), { timeoutMs: 20_000 })
-      if (r.exitCode === 0) corridas = leerCorridas(r.stdout ?? '') ?? 'error'
+    if (carpeta === null) {
+      motivo = 'no se encontró la carpeta personal'
+    } else {
+      let r: { exitCode: number; stdout?: string } | null = null
+      try {
+        r = await $.process.run(comandoFlujos(carpeta), { timeoutMs: 20_000 })
+      } catch {
+        motivo = 'node no arrancó; prueba «node -v» en la terminal'
+      }
+      if (r !== null) {
+        if (r.exitCode === 0) {
+          corridas = leerCorridas(r.stdout ?? '')
+          motivo = corridas === null ? 'revisa los .jsonl de ~/.claude/flujos/registros' : ''
+        } else {
+          motivo = 'revisa los .jsonl de ~/.claude/flujos/registros'
+        }
+      }
     }
   } catch {
-    // Sin lectura, la tarjeta dice que no se pudieron leer los registros.
+    motivo = 'no se encontró la carpeta personal'
   }
   try {
-    await update($, flujos, () => corridas)
+    if (corridas !== null) {
+      const leidas = corridas
+      await update($, fallaFlujos, () => null)
+      await update($, flujos, () => leidas)
+    } else {
+      const actual = await read($, flujos)
+      await update($, fallaFlujos, () => motivo)
+      if (!Array.isArray(actual)) await update($, flujos, () => 'error')
+    }
   } catch {
     // Sin estado, la tarjeta sigue con lo anterior.
   }
@@ -1302,6 +1326,7 @@ export const register: Register = on => {
     // Atoms nuevos: tras un `/reload-plugins` el estado anterior puede no traerlos.
     const pestGuardada = (await read($, pestana)) ?? 'inicio'
     const corridasFlujos = (await read($, flujos)) ?? null
+    const fallaLeida = (await read($, fallaFlujos)) ?? null
     const cac = (await read($, cache)) ?? null
     const ags = (await read($, agentes)) ?? []
     const arcs = (await read($, archivos)) ?? []
@@ -1814,21 +1839,36 @@ export const register: Register = on => {
                   <Text dimColor>leyendo registros…</Text>
                 </Box>
               ) : corridasFlujos === 'error' ? (
-                <Box key="flujos-vacio" marginTop={1}>
+                <Box key="flujos-vacio" flexDirection="column" marginTop={1}>
                   <Text dimColor>no se pudieron leer los registros</Text>
+                  {fallaLeida !== null && (
+                    <Text key="flujos-motivo" dimColor wrap="wrap">
+                      {fallaLeida}
+                    </Text>
+                  )}
                 </Box>
               ) : lista.length === 0 ? (
-                <Box key="flujos-vacio" marginTop={1}>
+                <Box key="flujos-vacio" flexDirection="column" marginTop={1}>
+                  {fallaLeida !== null && (
+                    <Text key="flujos-sin-actualizar" color="warning" wrap="wrap">
+                      {`sin actualizar: ${fallaLeida}`}
+                    </Text>
+                  )}
                   <Text dimColor>sin corridas en este periodo</Text>
                 </Box>
               ) : (
                 <Box key="flujos-lista" flexDirection="column" marginTop={1}>
+                  {fallaLeida !== null && (
+                    <Text key="flujos-sin-actualizar" color="warning" wrap="wrap">
+                      {`sin actualizar: ${fallaLeida}`}
+                    </Text>
+                  )}
                   {lista.map((f, i) => {
                     const [primera, segunda] = lineasFlujo(f, ancho)
                     const [resto, fallo] = partirFallo(segunda, f.errores)
 
                     return (
-                      <Box key={`flujo-${f.flujo}`} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
+                      <Box key={`flujo-${f.flujo}`} flexDirection="column" marginTop={i === 0 && fallaLeida === null ? 0 : 1}>
                         <Text key={`flujo-${f.flujo}-1`} bold wrap="truncate-end">
                           {primera}
                         </Text>

@@ -2015,12 +2015,14 @@ describe('pestaña Flujos', () => {
     await ui.unmount()
   })
 
-  const FALLOS: [string, { exitCode?: number; stdout?: string; lanza?: boolean }][] = [
-    ['un proceso con código de error', { exitCode: 1 }],
-    ['una salida que no es JSON', { stdout: 'no es json' }],
-    ['un proceso que no arranca', { lanza: true }],
+  const MOTIVO_JSONL = 'revisa los .jsonl de ~/.claude/flujos/registros'
+  const MOTIVO_NODE = 'node no arrancó; prueba «node -v» en la terminal'
+  const FALLOS: [string, { exitCode?: number; stdout?: string; lanza?: boolean }, string][] = [
+    ['un proceso con código de error', { exitCode: 1 }, MOTIVO_JSONL],
+    ['una salida que no es JSON', { stdout: 'no es json' }, MOTIVO_JSONL],
+    ['un proceso que no arranca', { lanza: true }, MOTIVO_NODE],
   ]
-  for (const [nombre, fallo] of FALLOS) {
+  for (const [nombre, fallo, motivo] of FALLOS) {
     test(`${nombre} deja «no se pudieron leer los registros» y la lectura siguiente lo quita`, async ($, on) => {
       const { reloj } = preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
       const { procesos, estado } = motorFlujos(on)
@@ -2032,6 +2034,10 @@ describe('pestaña Flujos', () => {
       await ui.press({ key: 'pestana-flujos' })
       const nodos = await conTexto(ui, 'no se pudieron leer los registros')
       expect(nodos.some(n => n.type === 'Text' && n.text === 'no se pudieron leer los registros')).toBe(true)
+      const lineaMotivo = nodos.find(n => n.type === 'Text' && n.text === motivo)
+      expect(lineaMotivo).toBeDefined()
+      expect(lineaMotivo?.props.dimColor).toBe(true)
+      expect(lineaMotivo?.props.wrap).toBe('wrap')
       expect(nodos.some(n => n.text === 'sin corridas en este periodo')).toBe(false)
       expect(procesos).toEqual([comando(REGISTROS)])
 
@@ -2041,9 +2047,60 @@ describe('pestaña Flujos', () => {
       const despues = await conTexto(ui, 'impl-n · 1 corrida · 120M')
       expect(despues.some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
       expect(despues.some(n => n.text === 'no se pudieron leer los registros')).toBe(false)
+      expect(despues.some(n => n.text === motivo)).toBe(false)
       await ui.unmount()
     })
   }
+
+  test('sin carpeta personal deja «no se pudieron leer los registros» con su motivo', async ($, on) => {
+    preparar(on, USO, undefined, { home: '' })
+    on('env.get', () => ({ value: '' }))
+    const procesos: string[][] = []
+    on('process.run', (_$, e) => {
+      procesos.push([...e.argv])
+      throw new Error('no debe correr')
+    })
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, 'no se pudieron leer los registros')
+    expect(nodos.some(n => n.type === 'Text' && n.text === 'no se pudieron leer los registros')).toBe(true)
+    expect(nodos.some(n => n.type === 'Text' && n.text === 'no se encontró la carpeta personal')).toBe(true)
+    expect(procesos).toEqual([])
+    await ui.unmount()
+  })
+
+  test('un fallo tras una lectura buena conserva las corridas con «sin actualizar» y la buena quita el aviso', async ($, on) => {
+    const { reloj } = preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    const { estado } = motorFlujos(on)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+
+    await ui.press({ key: 'pestana-flujos' })
+    const primeras = await conTexto(ui, 'impl-n · 1 corrida · 120M')
+    expect(primeras.some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
+    expect(primeras.some(n => n.text.startsWith('sin actualizar:'))).toBe(false)
+
+    estado.exitCode = 1
+    await reloj.advance(30_000)
+    await reloj.settle()
+    const fallidas = await conTexto(ui, 'sin actualizar: revisa los .jsonl de ~/.claude/flujos/registros')
+    expect(fallidas.some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
+    const aviso = fallidas.find(n => n.type === 'Text' && n.text === 'sin actualizar: revisa los .jsonl de ~/.claude/flujos/registros')
+    expect(aviso?.props.color).toBe('warning')
+    expect(aviso?.props.wrap).toBe('wrap')
+    expect(fallidas.some(n => n.text === 'no se pudieron leer los registros')).toBe(false)
+
+    estado.exitCode = 0
+    await reloj.advance(30_000)
+    await reloj.settle()
+    const despues = await conTexto(ui, 'impl-n · 1 corrida · 120M')
+    expect(despues.some(n => n.text === 'impl-n · 1 corrida · 120M')).toBe(true)
+    expect(despues.some(n => n.text.startsWith('sin actualizar:'))).toBe(false)
+    await ui.unmount()
+  })
 
   test('en Inicio y otras pestañas no se lanza el proceso; en el tick solo con Flujos abierta', async ($, on) => {
     const { reloj } = preparar(on, { ...USO, 'prefs:pestana': 'inicio' }, undefined, { home: 'C:\\Users\\x' })
