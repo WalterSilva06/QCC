@@ -296,7 +296,7 @@ async function anotarMetadatosLimites($: EngineInterface, limites: readonly Sess
  * archivo mensual del rango; hoy y semana no lo tocan. En Semana aparta las sesiones
  * cuyo `meta:` dice otra cuenta (su total va a `otraCuenta`), suma las respuestas de
  * las incluidas y nunca excluye la propia. Un fallo conserva las cifras y anota
- * `fallaConsumo`.
+ * `fallaConsumo`. Una lectura de un periodo que ya no está abierto no se escribe.
  */
 async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
   try {
@@ -405,8 +405,7 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
       ...(respuestas > 0 ? { respuestas } : {}),
       ...(otraCuenta > 0 ? { otraCuenta } : {}),
     }
-    let escribir = true
-    if (periodoElegido === undefined) escribir = ((await read($, periodo)) ?? 'semana') === p
+    const escribir = ((await read($, periodo)) ?? 'semana') === p
     if (escribir) {
       await update($, consumo, () => (anterior === null ? base : { ...base, anterior }))
       try {

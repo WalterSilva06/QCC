@@ -1179,6 +1179,34 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
     await ui.unmount()
   })
 
+  test('una lectura de Mes que termina después de pulsar Hoy no pisa el consumo de Hoy', async ($, on) => {
+    const { lecturas } = preparar(on, USO)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
+
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
+    const antes = lecturas.claves
+    const lenta = ui.press({ key: 'periodo-mes' })
+    for (let i = 0; i < 100 && lecturas.claves === antes; i++) await new Promise(r => setTimeout(r, 0))
+    expect(lecturas.claves).toBe(antes + 1)
+
+    await ui.press({ key: 'periodo-hoy' })
+    expect(await cabecera(ui)).toMatch(/^HOY 300k · sal 100k/)
+
+    soltar()
+    await lenta
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^HOY 300k · sal 100k/)
+    const textos = (await nodosDe(ui)).map(n => n.text)
+    expect(textos).not.toContain('leyendo consumo…')
+    await ui.unmount()
+  })
+
   test('al cambiar de periodo la relectura pendiente dice leyendo consumo… y no sin respuestas anotadas todavía', async ($, on) => {
     const { lecturas } = preparar(on, USO)
     await $.session.measure(MEDIDA)
