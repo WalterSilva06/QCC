@@ -2188,8 +2188,8 @@ export const register: Register = on => {
             {'SESIÓN  '}
           </Text>
         </Box>
-        <Box flexShrink={0}>
-          <Text dimColor>
+        <Box>
+          <Text dimColor wrap="truncate-end">
             {esf === null ? '—' : `${familia(esf.modelo)} · ${nivel}`}
           </Text>
         </Box>

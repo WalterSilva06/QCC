@@ -1917,7 +1917,7 @@ describe('consumo', () => {
           // El total no comparte fila con la cabecera (modelo y esfuerzo): va en la nota, que se trunca al ancho.
           const sesion = (await ui.find({ type: 'Box', key: 'sesion-cabecera' }))?.text ?? ''
           expect(sesion).not.toContain(' · sal ')
-          if (ancho >= 40) expect(sesion.length).toBeLessThanOrEqual(ancho)
+          expect(sesion.length).toBeLessThanOrEqual(ancho)
           expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('100k · sal 2k · total incluye caché')
           continue
         }
@@ -1935,6 +1935,21 @@ describe('consumo', () => {
       }
       await ui.unmount()
     }
+  })
+
+  test('la cabecera SESIÓN recorta el modelo y el esfuerzo si no caben', async ($, on) => {
+    motorConsumo(on)
+    motorResponde(on, 'claude-sonnet-5-5')
+    await $.session.measure(MEDIDA)
+    await paso($, 'claude-sonnet-5-5')
+
+    const ui = await $.ui.mount({ ...conColumnas(28), surface: 'terminal' })
+    const fila = await ui.find({ type: 'Box', key: 'sesion-cabecera' })
+    const textos = await ui.findAll({ type: 'Text' })
+
+    expect(fila?.text).toBe('SESIÓN  Sonnet 5.5 · sin esfuerzo')
+    expect(textos.find(t => t.text === 'Sonnet 5.5 · sin esfuerzo')?.props.wrap).toBe('truncate-end')
+    await ui.unmount()
   })
 
   test('Inicio: con desglose la fila ctx es solo etiqueta y barra con tramos a todo el ancho, sin cifra ni cola; el desglose va debajo y solo los grupos se separan', async ($, on) => {
