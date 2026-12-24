@@ -530,7 +530,7 @@ async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = []) {
  * texto, si llega, reemplaza al parcial, y a la vez corre ese comando con `probar` (por `shell`), con su resultado en la
  * línea `TESTS` del reporte. Un rol cortado sigue la suya con `CIERRE_ROL`: si responde con su bloque, es su respuesta, con
  * `CORTE`; si no, `SIN RESPUESTA` con su texto parcial. Un frente o un rol nuevo anota su sesión de opencode con
- * `vinculoDe`; una corrección no.
+ * `vinculoDe`; una corrección no. Un frente o un rol nuevo que no llega a abrir sesión queda sin ella.
  */
 export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell = correr) {
   const frente = valor(argv, '--frente')
@@ -572,7 +572,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({
     frente,
     rol: rol || 'frente',
-    sesion: r.sesion || previo.sesion,
+    sesion: r.sesion || (corregir ? previo.sesion : ''),
     archivos,
     correcciones: previo.correcciones + (corregir ? 1 : 0),
     pedidos: previo.pedidos + r.pedidos,

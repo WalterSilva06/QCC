@@ -372,6 +372,24 @@ test('un frente nuevo que repite número no hereda los ARCHIVOS previos, pero su
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-r.opencode-1.json'), 'utf8')).archivos, ['b.mjs'])
 })
 
+test('un frente nuevo que falla al arrancar no hereda la sesión previa', async () => {
+  const tmp = temporal('sesion-repetida')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-s'
+  const estado = () => JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-s.opencode-1.json'), 'utf8'))
+  const correcto = async () => ({ salida: jsonl(texto(BLOQUE), paso(1, 1, 0, 0, 0, 0)), error: '', codigo: 0, vencida: false })
+  const fallido = async () => ({ salida: '', error: 'boom', codigo: 1, vencida: false })
+  const encargo = 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y'
+  await trabajar(['--frente', '1'], encargo, correcto)
+  assert.equal(estado().sesion, 'ses_abc')
+  await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: falta x', fallido)
+  assert.equal(estado().sesion, 'ses_abc')
+  await trabajar(['--frente', '1'], encargo, fallido)
+  assert.equal(estado().sesion, '')
+  assert.equal(estado().pedidos, 1)
+  await assert.rejects(trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: falta x', fallido), /sin sesión de opencode de 1/)
+})
+
 test('trabajar corre los TESTS de un frente cortado por tiempo, también en una corrección, y deja el resultado en su línea TESTS', async () => {
   const tmp = temporal('corte')
   process.env.QCC_IMPL_TMP = tmp
