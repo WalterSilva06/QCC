@@ -969,7 +969,7 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'panel',
-        description: 'Abre el panel de contexto, límites de uso y esfuerzo; con recuperar recupera el consumo de los transcripts',
+        description: 'Abre el panel de contexto, límites de uso y esfuerzo; «carpeta» abre la carpeta del proyecto y «recuperar» importa el consumo de los transcripts',
       })
     } catch {
       // Sin el comando el panel se abre igual.
@@ -1062,8 +1062,10 @@ export const register: Register = on => {
   on('command.run', { command: 'panel' }, async ($, e) => {
     // `/panel carpeta` abre la carpeta sin depender del foco del panel ni del ratón.
     const args = e.args.trim()
-    if (args === 'carpeta') return { text: await abrirCarpeta($) }
-    if (args === 'recuperar') return { text: await recuperarConsumo($) }
+    const orden = args.toLowerCase()
+    if (orden === 'carpeta') return { text: await abrirCarpeta($) }
+    if (orden === 'recuperar') return { text: await recuperarConsumo($) }
+    if (orden !== '') return { text: `No conozco «${args}». Usa /panel, /panel carpeta o /panel recuperar.` }
 
     const { isPlaced } = await abrir($)
 

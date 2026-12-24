@@ -1023,6 +1023,76 @@ describe('carpeta', () => {
     expect(negado.text).toBe('No se pudo abrir la carpeta.')
     expect(avisos).toHaveLength(3)
   })
+
+  test('/panel con un argumento desconocido no abre el panel y lista las opciones', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const abiertos: unknown[] = []
+    on('ui.open', (_$, e) => {
+      abiertos.push(e.id)
+
+      return { value: { isPlaced: true } }
+    })
+    const { corridas } = motorCarpeta(on, 'D:\\GitHub-Personal\\mods-claude')
+
+    const r = await $.command.run({ command: 'panel', args: 'recupera' })
+    expect(r.text).toBe('No conozco «recupera». Usa /panel, /panel carpeta o /panel recuperar.')
+    expect(abiertos).toEqual([])
+    expect(corridas).toEqual([])
+  })
+
+  test('/panel Carpeta abre la carpeta igual que /panel carpeta', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const root = 'D:\\GitHub-Personal\\mods-claude'
+    const { corridas, avisos } = motorCarpeta(on, root)
+
+    const r = await $.command.run({ command: 'panel', args: ' Carpeta ' })
+    expect(r.text).toBe(`Carpeta abierta: ${root}`)
+    expect(corridas).toEqual([{ argv: WINDOWS, cwd: root }])
+    expect(avisos).toEqual([])
+  })
+
+  test('/panel sin argumento abre el panel', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const abiertos: unknown[] = []
+    on('ui.open', (_$, e) => {
+      abiertos.push(e.id)
+
+      return { value: { isPlaced: true } }
+    })
+    motorCarpeta(on, 'D:\\GitHub-Personal\\mods-claude')
+
+    const r = await $.command.run({ command: 'panel', args: '' })
+    expect(abiertos).toEqual(['qcc-panel'])
+    expect(r.text).toBe('Panel de uso abierto.')
+  })
+
+  test('/panel RECUPERAR toma la rama de recuperar sin abrir el panel', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    const abiertos: unknown[] = []
+    on('ui.open', (_$, e) => {
+      abiertos.push(e.id)
+
+      return { value: { isPlaced: true } }
+    })
+    mock.store(on)
+    on('session.id', () => ({ value: 's1' }))
+    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude' }))
+    on('fs.write', () => ({ value: undefined }))
+    const { corridas } = motorCarpeta(on, 'D:\\GitHub-Personal\\mods-claude')
+
+    const r = await $.command.run({ command: 'panel', args: 'RECUPERAR' })
+    expect(r.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
+    expect(abiertos).toEqual([])
+    expect(corridas).toEqual([])
+  })
 })
 
 const USO = { input_tokens: 1_000, output_tokens: 2_000, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 7_000 }
