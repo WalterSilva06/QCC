@@ -144,7 +144,7 @@ const avisoOpencode = atom({ plugin: 'panel-opencode', key: 'aviso' } as const, 
 /** Color de cada ■ de «Esta sesión» según el estado de su origen (el del principal y el del subagente pueden diferir). */
 const COLOR_ACTIVIDAD = { activo: 'success', espera: 'warning', inactivo: 'subtle' } as const
 
-/** El estado de toda la sesión en la cabecera del panel: el de la fila más activa de «Esta sesión». */
+/** El estado de toda la sesión en la cabecera del panel: el de la petición más activa de la sesión, tenga o no fila. */
 const TEXTO_ACTIVIDAD = { activo: '● trabajando', espera: '◐ esperando', inactivo: '○ en reposo' } as const
 
 /** La pestaña abierta. Fuera del prefijo `uso:`: el archivado y la suma del consumo no la tocan. */
@@ -1551,14 +1551,14 @@ export const register: Register = on => {
       </Box>
     )
 
-    // La sesión unida por modelo·esfuerzo: la tabla de Inicio y el estado de la cabecera.
+    // La sesión unida por modelo·esfuerzo: la tabla de Inicio.
     const sesionUnida = ses === null ? null : unirOrigenes(ses)
     const sesionCon = conOpencode(sesionUnida, datos?.sesion, 'sub', 0, t)
     const sesionVista = sesionCon.semana
     const clavesSesion = clavesDeOpencode(datos?.sesion)
-    const estadoSesion = corriendoOpencode > 0 ? 'activo' : estadoDeFila(act, (sesionUnida?.filas ?? []).flatMap(idsDeActividad), t)
+    const estadoSesion = corriendoOpencode > 0 ? 'activo' : estadoDeFila(act ?? {}, Object.keys(act ?? {}), t)
 
-    /** La cabecera del panel, en todas las vistas: el nombre y el estado de la sesión (el de su fila más activa). */
+    /** La cabecera del panel, en todas las vistas: el nombre y el estado de la sesión (el de su petición más activa, tenga o no fila). */
     const cabeceraPanel = (
       <Box key="cabecera-panel">
         <Box flexGrow={1}>

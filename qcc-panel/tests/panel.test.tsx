@@ -2700,6 +2700,33 @@ describe('actividad en el panel', () => {
     await ui.unmount()
   })
 
+  test('la primera petición, aún sin fila, ya pone la cabecera en curso', async ($, on) => {
+    const motor = preparar(on)
+    await $.session.measure(MEDIDA)
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel○ en reposo')
+
+    const abrir = motor.detener('principal')
+    const enCurso = paso($, 'claude-opus-5-5', 'high')
+    await esperar()
+    expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel● trabajando')
+
+    abrir()
+    await enCurso
+    expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel○ en reposo')
+
+    const abrirLow = motor.detener('principal')
+    const enCursoLow = paso($, 'claude-opus-5-5', 'low')
+    await esperar()
+    expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel● trabajando')
+
+    abrirLow()
+    await enCursoLow
+    expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel○ en reposo')
+    await ui.unmount()
+  })
+
   test('el principal pide herramienta mientras un subagente sigue en curso: el ■ único va en success y luego en warning', async ($, on) => {
     const motor = preparar(on)
     await $.session.measure(MEDIDA)
