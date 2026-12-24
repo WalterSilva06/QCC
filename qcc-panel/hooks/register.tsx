@@ -187,6 +187,10 @@ function enFila<T>(trabajo: () => Promise<T>): Promise<T> {
   return hecho
 }
 
+// La relectura del consumo corre en segundo plano: una en curso y como mucho una pendiente.
+let releyendo = false
+let otraRelectura = false
+
 /** Las claves «modelo|esfuerzo» de las filas que vienen de un registro de opencode; ignora el tramo `sub`. */
 function clavesDeOpencode(registro: RegistroOpencode | null | undefined): Set<string> {
   const claves = new Set<string>()
@@ -254,7 +258,7 @@ async function anotarUso(
       // Sin metadatos el consumo sigue igual.
     }
   })
-  await releerConsumo($)
+  releerEnFondo($)
 }
 
 /** Anota los límites medidos en los metadatos de la sesión cuando cambian. Nunca rechaza. */
@@ -392,11 +396,36 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
       ...(respuestas > 0 ? { respuestas } : {}),
       ...(otraCuenta > 0 ? { otraCuenta } : {}),
     }
-    await update($, consumo, () => (anterior === null ? base : { ...base, anterior }))
+    let escribir = true
+    if (periodoElegido === undefined) escribir = ((await read($, periodo)) ?? 'semana') === p
+    if (escribir) await update($, consumo, () => (anterior === null ? base : { ...base, anterior }))
     await update($, sesion, () => resumir([deEsta], 0))
   } catch {
     // Sin store la sección queda como estaba.
   }
+}
+
+/**
+ * Lanza la relectura del consumo sin esperarla: si ya hay una en curso marca otra pendiente,
+ * y al terminar la actual se repite una vez para contar lo que llegó mientras tanto.
+ */
+function releerEnFondo($: EngineInterface): void {
+  if (releyendo) {
+    otraRelectura = true
+
+    return
+  }
+  releyendo = true
+  void (async () => {
+    try {
+      do {
+        otraRelectura = false
+        await releerConsumo($)
+      } while (otraRelectura)
+    } finally {
+      releyendo = false
+    }
+  })().catch(() => undefined)
 }
 
 /** Lee los registros de los flujos y anota sus corridas en `flujos`; ante fallo deja `'error'`. Nunca rechaza. */

@@ -1140,6 +1140,7 @@ async function paso($: Engine, modelo: string, effort?: 'low' | 'medium' | 'high
   for await (const _ of s) {
     // sin chunks
   }
+  await esperar()
 
   return s.result
 }

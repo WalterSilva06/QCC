@@ -64,7 +64,10 @@ function motorUsa(on: On) {
 /**
  * El store de prueba con su contenido a la vista: `guardados` es el mapa, `escrituras` cada clave
  * escrita y `lecturas.claves` cuántas veces se pidió la lista de claves (una por relectura del consumo).
- * `lecturas.get` cuenta las lecturas de una clave. Con `lecturas.retener` puesto, el próximo pedido de claves espera a esa promesa (una relectura lenta).
+ * `lecturas.get` cuenta las lecturas de una clave y `lecturas.porClave` las de cada una. Con
+ * `lecturas.retener` puesto, el próximo pedido de claves espera a esa promesa (una relectura lenta);
+ * con `lecturas.retenerPrimera[clave]`, la primera lectura de esa clave espera a su promesa y las
+ * siguientes pasan.
  */
 function motorStore(
   on: On,
@@ -75,9 +78,21 @@ function motorStore(
 ) {
   const guardados = new Map<string, unknown>(Object.entries(inicial))
   const escrituras: string[] = []
-  const lecturas: { get: number; claves: number; retener: Promise<void> | null } = { get: 0, claves: 0, retener: null }
-  on('store.get', (_$, e) => {
+  const lecturas: {
+    get: number
+    claves: number
+    porClave: Record<string, number>
+    retener: Promise<void> | null
+    retenerPrimera: Record<string, Promise<void>>
+  } = { get: 0, claves: 0, porClave: {}, retener: null, retenerPrimera: {} }
+  on('store.get', async (_$, e) => {
     lecturas.get += 1
+    lecturas.porClave[e.key] = (lecturas.porClave[e.key] ?? 0) + 1
+    const espera = lecturas.retenerPrimera[e.key]
+    if (espera !== undefined) {
+      delete lecturas.retenerPrimera[e.key]
+      await espera
+    }
 
     return { value: guardados.get(e.key) }
   })
@@ -198,11 +213,15 @@ function motorResponde(on: On, modelo: string) {
   })
 }
 
+/** Deja correr las promesas pendientes del motor de prueba (la petición en curso avanza hasta su compuerta). */
+const esperar = () => new Promise<void>(r => setTimeout(r, 25))
+
 async function paso($: Engine, modelo: string, effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max', agentId?: string) {
   const s = $.turn.step({ turnId: 't', index: 0, model: modelo, messageCount: 1, ...(effort ? { effort } : {}), ...(agentId ? { agentId } : {}) })
   for await (const _ of s) {
     // sin chunks
   }
+  await esperar()
 
   return s.result
 }
@@ -1244,6 +1263,88 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
     const ui = await montar($)
     expect(await cabecera(ui)).toMatch(/^HOY 182k · sal 0/)
     expect(filasModelos(await nodosDe(ui)).some(f => f.includes('DeepSeek'))).toBe(true)
+    await ui.unmount()
+  })
+})
+
+describe('pestaña Consumo: relectura en segundo plano', () => {
+  test('una respuesta termina con la relectura retenida y al soltarla Consumo muestra el total nuevo', async ($, on) => {
+    const { guardados, lecturas } = preparar(on, { 'uso:s1': {}, 'uso:otra': USO['uso:s1'] })
+    motorResponde(on, 'claude-opus-5-5')
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
+
+    let soltar = () => {}
+    lecturas.retenerPrimera['uso:otra'] = new Promise<void>(r => {
+      soltar = r
+    })
+    const antes = lecturas.porClave['uso:otra'] ?? 0
+    try {
+      await paso($, 'claude-opus-5-5', 'high')
+      expect(lecturas.porClave['uso:otra']).toBe(antes + 1)
+      expect(guardados.get('uso:s1')).toEqual({ [HORA_ACTUAL]: { [K_OPUS]: [1_000, 2_000, 90_000, 7_000] } })
+      expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
+    } finally {
+      soltar()
+    }
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^SEMANA 400k · sal 102k/)
+    await ui.unmount()
+  })
+
+  test('tres respuestas con la relectura retenida se juntan en como mucho dos lecturas y el total incluye las tres', async ($, on) => {
+    const { guardados, lecturas } = preparar(on, { 'uso:otra': USO['uso:s1'] })
+    motorResponde(on, 'claude-opus-5-5')
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
+
+    let soltar = () => {}
+    lecturas.retenerPrimera['uso:otra'] = new Promise<void>(r => {
+      soltar = r
+    })
+    const antes = lecturas.porClave['uso:otra'] ?? 0
+    try {
+      await paso($, 'claude-opus-5-5', 'high')
+      await paso($, 'claude-opus-5-5', 'high')
+      await paso($, 'claude-opus-5-5', 'high')
+      expect(guardados.get('uso:s1')).toEqual({ [HORA_ACTUAL]: { [K_OPUS]: [3_000, 6_000, 270_000, 21_000] } })
+    } finally {
+      soltar()
+    }
+    await esperar()
+    expect((lecturas.porClave['uso:otra'] ?? 0) - antes).toBeLessThanOrEqual(2)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 600k · sal 106k/)
+    await ui.unmount()
+  })
+
+  test('una relectura de Semana retenida no pisa el consumo de Hoy elegido después', async ($, on) => {
+    const { estado, lecturas } = preparar(
+      on,
+      { 'uso:s1': {}, 'uso:otra': USO['uso:s1'] },
+      undefined,
+      { consumo: consumoGrande('semana', new Date(2026, 5, 12).getTime()) },
+    )
+    motorResponde(on, 'claude-opus-5-5')
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
+
+    let soltar = () => {}
+    lecturas.retenerPrimera['uso:otra'] = new Promise<void>(r => {
+      soltar = r
+    })
+    const antes = lecturas.porClave['uso:otra'] ?? 0
+    try {
+      await paso($, 'claude-opus-5-5', 'high')
+      expect(lecturas.porClave['uso:otra']).toBe(antes + 1)
+      await ui.press({ key: 'periodo-hoy' })
+    } finally {
+      soltar()
+    }
+    await esperar()
+    expect((estado.get('consumo')?.value as { periodo?: string } | undefined)?.periodo).toBe('hoy')
     await ui.unmount()
   })
 })
