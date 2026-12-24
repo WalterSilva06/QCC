@@ -78,8 +78,8 @@
   <text x="468" y="324" class="dim fin">faltan 76,9k</text>
   <text x="32" y="344" class="ok">caché ⏱  en 3 min · aciertos 92 %</text>
 
-  <text x="32" y="380"><tspan class="claude">■</tspan><tspan> Mensajes</tspan></text>
-  <text x="377" y="380" class="fin">51,4k</text><text x="430" y="380" class="dim fin">25,7%</text><text x="468" y="380" class="dim fin">◀57%</text>
+  <text x="32" y="380"><tspan class="claude">■</tspan><tspan> Mensajes</tspan><tspan class="dim"> ◀57%</tspan></text>
+  <text x="415" y="380" class="fin">51,4k</text><text x="468" y="380" class="dim fin">25,7%</text>
   <text x="32" y="400"><tspan style="fill:#e9a07f">■</tspan><tspan> Memoria</tspan></text>
   <text x="415" y="400" class="fin">21,4k</text><text x="468" y="400" class="dim fin">10,7%</text>
   <text x="32" y="420"><tspan class="inactive">■</tspan><tspan> Herramientas</tspan></text>

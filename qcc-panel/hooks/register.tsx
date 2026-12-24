@@ -2305,14 +2305,14 @@ export const register: Register = on => {
                     <Text color={p.color}>{marcador(p.tipo)} </Text>
                     <Box flexGrow={1}>
                       <Text wrap="truncate-end">{p.nombre}</Text>
+                      {i === 0 && p.tipo === 'usado' && resumen !== null && (
+                        <Box marginLeft={1} flexShrink={0}>
+                          <Text dimColor>{cuotaUsado(p.tokens, resumen.usados)}</Text>
+                        </Box>
+                      )}
                     </Box>
                     <Text>{tokens(p.tokens).padStart(6)}</Text>
                     <Text dimColor>{pctParte(p).padStart(7)}</Text>
-                    {i === 0 && p.tipo === 'usado' && resumen !== null && (
-                      <Box marginLeft={1}>
-                        <Text dimColor>{cuotaUsado(p.tokens, resumen.usados)}</Text>
-                      </Box>
-                    )}
                   </Box>
                 ))}
                 {m !== null && d.ventana !== m.ventana && (

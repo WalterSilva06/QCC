@@ -2028,7 +2028,9 @@ describe('consumo', () => {
     ])
     expect(bloque?.text?.startsWith('■ Mensajes')).toBe(true)
     expect(cuota).toHaveLength(1)
-    expect(cajas.find(b => b.key === 'p-Mensajes')?.text).toContain('◀57%')
+    const mensajes = cajas.find(b => b.key === 'p-Mensajes')?.text ?? ''
+    expect(mensajes.startsWith('■ Mensajes◀57%')).toBe(true)
+    expect(mensajes).toMatch(/51,4k\s+25,7%$/)
     expect(libre?.text).not.toContain('%')
     expect(reserva?.text).not.toContain('%')
     expect(sistema?.text).toContain('%')
