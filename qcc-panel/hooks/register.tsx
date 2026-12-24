@@ -1699,7 +1699,11 @@ export const register: Register = on => {
       <Box key="limites" flexDirection="column">
         {tituloTarjeta('LÍMITES', colorLimites)}
         {limites.length === 0 ? (
-          <Text dimColor>límites tras la 1.ª respuesta</Text>
+          <Text dimColor wrap="wrap">
+            {m?.tokens !== undefined
+              ? 'sin datos de límites: solo llegan con un plan de suscripción'
+              : 'límites tras la 1.ª respuesta'}
+          </Text>
         ) : (
           limites.map(l => {
             const reinicio = l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt)

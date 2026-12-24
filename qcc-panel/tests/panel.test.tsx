@@ -603,6 +603,32 @@ describe('panel', () => {
     await ui.unmount()
   })
 
+  test('sin límites después de responder: solo llegan con un plan de suscripción', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    await $.session.measure({ ...MEDIDA, rateLimits: [] })
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    expect(await ui.find({ type: 'Text', text: /solo llegan con un plan de suscripción/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /límites tras la 1\.ª respuesta/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('con límites presentes no anuncia falta de datos ni espera a la primera respuesta', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    await $.session.measure(MEDIDA)
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    expect(await ui.find({ type: 'Text', text: /solo llegan con un plan de suscripción/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /límites tras la 1\.ª respuesta/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
   test('en línea sobre el prompt: una sola fila resumida', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
