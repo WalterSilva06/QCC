@@ -273,6 +273,15 @@ test('prohibido ve escrituras dentro de bloques, bucles, condiciones y sustituci
   }
 })
 
+test('prohibido marca los comandos de cmd y los alias de PowerShell que crean o modifican archivos', () => {
+  for (const cmd of ['del a.txt', 'DEL a.txt', 'del/q a.txt', 'erase a.txt', 'rd /s /q dist', 'rmdir dist', 'ren a b', 'move a b', 'copy a b', 'ri a.txt', 'ni a.txt', 'sc a.txt hola', 'ac a.txt hola', 'mi a b', 'cpi a b', 'clc a.txt', 'cd src && del a.txt', 'cmd /c "del a.txt"', 'powershell -Command "ri a.txt"']) {
+    assert.equal(prohibido(cmd), true, cmd)
+  }
+  for (const cmd of ['git diff -- copy.ts', 'node --test tests/move.test.mjs', 'pnpm test del', 'echo "del a.txt"', 'grep -n copy a.mjs', 'delta a b', 'copy-check a']) {
+    assert.equal(prohibido(cmd), false, cmd)
+  }
+})
+
 test('prohibido marca git branch que borra o renombra, git tag que crea o borra y git worktree que escribe', () => {
   for (const cmd of ['git branch -D x', 'git branch -d x', 'git branch -m a b', 'git branch -f -D x', 'git branch -dr x', 'git branch --delete x', 'git branch --move a b', 'git branch --merged main -D x', 'git branch --column -D x', 'git branch --abbrev -D x', 'git tag v1', 'git tag -d v1', 'git worktree add ../w', 'git worktree remove x']) {
     assert.equal(prohibido(cmd), true, cmd)

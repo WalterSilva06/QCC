@@ -98,6 +98,8 @@ const PROHIBIDOS = [
   /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,
   /^sed\b.*\s(-i|--in-place)/,
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
+  // Comandos de cmd y alias de PowerShell que crean, borran, mueven o copian; admite opciones pegadas como del/q.
+  /^(del|erase|rd|rmdir|ren|move|copy|ri|ni|sc|ac|mi|cpi|clc)(?=[\s/]|$)/i,
 ]
 
 /** `node -e` y `node -p`: escriben archivos sin pasar por la herramienta de edición. */
