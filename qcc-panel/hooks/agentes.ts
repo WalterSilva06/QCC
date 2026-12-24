@@ -7,7 +7,7 @@ import { familia, nombreEsfuerzo } from './consumo'
 /** Cuántos agentes se guardan: al pasarse se cae el terminado más viejo o, si ninguno terminó, el más viejo de todos. */
 export const TOPE_AGENTES = 40
 
-/** Cuántos archivos distintos se guardan: se cae el que se tocó hace más. */
+/** Cuántos archivos distintos se muestran: los más recientes. */
 export const TOPE_ARCHIVOS = 10
 
 /** Una línea de agente de la pestaña: glifo y color de su estado (`▸` en curso, `◐` espera su tarea de fondo, `✓` listo, `✗` fallo), rol, descripción, la cola con el tiempo y las herramientas, y el detalle con los tokens y el modelo ('' si no hay). */
@@ -226,8 +226,8 @@ export function totalEnCursoOpencode(agentes: AgenteOpencode[] | null | undefine
 
 /**
  * Anota una edición de `ruta` por el agente de rol `agente` (`principal` para el hilo principal) a la hora `t`. El archivo pasa a ser el más
- * reciente y suma una edición. Una `ruta` que no es un texto no vacío deja la lista como estaba. Con más de `TOPE_ARCHIVOS` se cae el más viejo.
- * Nunca muta `lista`.
+ * reciente y suma una edición. Una `ruta` que no es un texto no vacío deja la lista como estaba. Guarda todos los archivos distintos
+ * editados en la sesión. Nunca muta `lista`.
  */
 export function anotarArchivo(lista: readonly ArchivoTocado[] | undefined, ruta: unknown, agente: string, t: number): ArchivoTocado[] {
   const actual = lista ?? []
@@ -237,7 +237,7 @@ export function anotarArchivo(lista: readonly ArchivoTocado[] | undefined, ruta:
   const previo = actual.find(a => a.ruta === ruta)
   const nuevo: ArchivoTocado = { ruta, veces: (previo?.veces ?? 0) + 1, agente, t }
 
-  return [...actual.filter(a => a.ruta !== ruta), nuevo].slice(-TOPE_ARCHIVOS)
+  return [...actual.filter(a => a.ruta !== ruta), nuevo]
 }
 
 /**
@@ -321,7 +321,7 @@ type EntradaAgente = {
 
 /**
  * Lo que dibuja la pestaña, en la hora `t` y con `ancho` columnas: el resumen («3 agentes · 1 corriendo · 1 esperando · 12 herramientas»; «esperando»
- * sale solo si hay alguno y no cuenta en «corriendo»), una línea por agente y una por archivo, el más reciente primero. El tiempo de un agente en
+ * sale solo si hay alguno y no cuenta en «corriendo»), una línea por agente y una por archivo de los últimos `TOPE_ARCHIVOS`, el más reciente primero. El tiempo de un agente en
  * curso corre hasta `t`; el de uno terminado queda fijo.
  * Con `opencode`, sus agentes se mezclan con los de Claude por su hora de inicio; el tope `TOPE_AGENTES` vale para los dos juntos.
  * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet high»), con lo que se sepa de sus tokens y su modelo; '' si no se sabe nada.
@@ -409,7 +409,7 @@ export function resumenAgentes(
   return {
     resumen,
     agentes: entradas.map(e => e.linea),
-    archivos: [...(archivos ?? [])].reverse().map(a => {
+    archivos: [...(archivos ?? [])].slice(-TOPE_ARCHIVOS).reverse().map(a => {
       const ruta = rutaRelativa(a.ruta, raiz)
       const prefijo = ` ×${a.veces} · `
       const sitio = Math.max(1, ancho - prefijo.length - a.agente.length, Math.min(ruta.length, Math.floor(ancho / 2)))

@@ -176,7 +176,7 @@ export type AgenteVisto = {
 /** Un archivo editado (`Edit`, `Write` o `NotebookEdit`) en la sesión. */
 export type ArchivoTocado = {
   ruta: string
-  /** Ediciones anotadas desde que entró en la lista. */
+  /** Ediciones anotadas en la sesión. */
   veces: number
   /** Rol del último agente que lo tocó, o `principal` si fue el hilo principal. */
   agente: string
@@ -275,7 +275,7 @@ declare module 'claude-code' {
       avisoContexto?: 0 | 80 | 95
       /** Los subagentes vistos en la sesión (el más viejo primero, con tope de 40); se vacía con `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
       agentes?: AgenteVisto[]
-      /** Los últimos archivos editados en la sesión (el más viejo primero, con tope de 10); se vacía con `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
+      /** Todos los archivos distintos editados en la sesión (el más viejo primero; el panel muestra los últimos 10); se vacía con `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
       archivos?: ArchivoTocado[]
       /** Las corridas de flujos de `/impl` y `/auditar`; `null` si aún no se leyeron y `'error'` si la última lectura falló. Si falta (estado de una versión anterior), `null`. */
       flujos?: CorridaFlujo[] | 'error' | null

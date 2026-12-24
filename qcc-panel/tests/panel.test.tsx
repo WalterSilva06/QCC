@@ -4403,7 +4403,7 @@ describe('agentes (puro)', () => {
     expect(reanudarAgente(undefined, 'a1')).toEqual([])
   })
 
-  test('anotarArchivo: ×N por archivo, el último tocado al final, tope de 10 y rutas inválidas ignoradas', () => {
+  test('anotarArchivo: ×N por archivo, el último tocado al final y rutas inválidas ignoradas', () => {
     expect(TOPE_ARCHIVOS).toBe(10)
     let l: ArchivoTocado[] = []
     l = anotarArchivo(l, 'a.ts', 'trabajador', 1)
@@ -4420,9 +4420,22 @@ describe('agentes (puro)', () => {
 
     let muchos: ArchivoTocado[] = []
     for (let i = 0; i < 11; i++) muchos = anotarArchivo(muchos, `f${i}.ts`, 'principal', i)
-    expect(muchos).toHaveLength(10)
-    expect(muchos[0]?.ruta).toBe('f1.ts')
+    expect(muchos).toHaveLength(11)
+    expect(muchos[0]?.ruta).toBe('f0.ts')
     expect(muchos.at(-1)?.ruta).toBe('f10.ts')
+    const diez = resumenAgentes([], muchos, 100, 40).archivos
+    expect(diez).toHaveLength(10)
+    expect(diez[0]?.ruta).toBe('f10.ts')
+    expect(diez.at(-1)?.ruta).toBe('f1.ts')
+
+    let lista: ArchivoTocado[] = []
+    for (let i = 0; i < 3; i++) lista = anotarArchivo(lista, 'a.ts', 'principal', i)
+    for (let i = 0; i < 10; i++) lista = anotarArchivo(lista, `b${i}.ts`, 'principal', 10 + i)
+    expect(resumenAgentes([], lista, 100, 40).archivos.map(a => a.ruta)).not.toContain('a.ts')
+    lista = anotarArchivo(lista, 'a.ts', 'principal', 30)
+    const tras = resumenAgentes([], lista, 100, 40).archivos
+    expect(tras).toHaveLength(10)
+    expect(tras[0]).toEqual({ ruta: 'a.ts', cola: ' ×4 · principal' })
   })
 
   test('resumenAgentes: resumen, líneas del más reciente al más viejo, tiempos y rutas recortadas', () => {
