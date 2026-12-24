@@ -17,6 +17,7 @@ import {
   quitarFondo,
   resumenAgentes,
   rolDeAgente,
+  rutaRelativa,
   TOPE_AGENTES,
   TOPE_ARCHIVOS,
 } from '../hooks/agentes'
@@ -4426,6 +4427,33 @@ describe('agentes (puro)', () => {
     expect(resumenAgentes(undefined, undefined, 12_000, 30)).toEqual({ resumen: '0 agentes · 0 corriendo · 0 herramientas', agentes: [], archivos: [] })
   })
 
+  test('rutaRelativa: quita la raíz si la ruta está dentro, sin distinguir barras y con mayúsculas solo en Windows', () => {
+    expect(rutaRelativa('d:/qcc/src/a.ts', 'D:\\QCC')).toBe('src/a.ts')
+    expect(rutaRelativa('D:\\QCC\\Src\\a.ts', 'd:/qcc')).toBe('Src\\a.ts')
+    expect(rutaRelativa('/home/u/Proy/a.ts', '/home/u/proy')).toBe('/home/u/Proy/a.ts')
+    expect(rutaRelativa('/home/u/proy/a.ts', '/home/u/proy')).toBe('a.ts')
+    expect(rutaRelativa('D:\\QCC\\a.ts', 'D:\\QCC\\')).toBe('a.ts')
+    expect(rutaRelativa('D:\\QCC-otro\\a.ts', 'D:\\QCC')).toBe('D:\\QCC-otro\\a.ts')
+    expect(rutaRelativa('D:\\QCC\\a.ts', '')).toBe('D:\\QCC\\a.ts')
+    expect(rutaRelativa('E:\\otro\\a.ts', 'D:\\QCC')).toBe('E:\\otro\\a.ts')
+  })
+
+  test('resumenAgentes: ruta relativa a la raíz, rol recortado si es largo y ruta por caracteres si no hay separador', () => {
+    const archivos: ArchivoTocado[] = [
+      { ruta: 'D:/QCC/qcc-panel/hooks/register.tsx', veces: 1, agente: 'caveman:cavecrew-builder', t: 2 },
+    ]
+    expect(resumenAgentes([], archivos, 12_000, 40, [], 'D:/QCC').archivos).toEqual([
+      { ruta: '…/hooks/register.tsx', cola: ' ×1 · caveman:cavec…' },
+    ])
+
+    const larguisimo: ArchivoTocado[] = [
+      { ruta: 'D:/x/un-nombre-de-archivo-larguisimo.ts', veces: 1, agente: 'principal', t: 2 },
+    ]
+    expect(resumenAgentes([], larguisimo, 12_000, 30).archivos).toEqual([
+      { ruta: '…-larguisimo.ts', cola: ' ×1 · principal' },
+    ])
+  })
+
   test('anotarGasto: suma salida y total en dos peticiones y se queda con el último modelo', () => {
     const base = congelar(anotarAgente(anotarAgente(undefined, nuevo('a1', 1)), nuevo('a2', 2)))
     const uno = anotarGasto(
@@ -4615,6 +4643,29 @@ describe('agentes en el panel', () => {
       ' 5 s · 3 herr.',
       '  Editar API',
     ])
+    await ui.unmount()
+  })
+
+  test('la pestaña Agentes muestra las rutas relativas a la raíz de la sesión', async ($, on) => {
+    const m = motor(on)
+    on('session.root', () => ({ value: 'D:\\QCC' }))
+    m.agentIds.set('Editar API', 'ag-1')
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+
+    const abrir = m.detener('Editar API')
+    const vuelo = lanzarAgente($, 'Editar API', 'impl-o:qcc-trabajador', 'tu-1')
+    await esperar()
+    await spawn($, 'Editar API', 'impl-o:qcc-trabajador', 'tu-1')
+    await editar($, 'D:\\QCC\\src\\a.ts', 'ag-1')
+    await ui.press({ key: 'pestana-agentes' })
+
+    const textos = await deAgentes(ui)
+    expect(textos).toContain('src\\a.ts')
+    expect(textos.join('\n')).not.toContain('D:\\QCC')
+
+    abrir()
+    await vuelo
     await ui.unmount()
   })
 

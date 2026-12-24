@@ -28,7 +28,10 @@ type UsoAgente = {
   cache_creation_input_tokens?: unknown
 }
 
-/** Una línea de archivo de la pestaña: su ruta (recortada por delante si no cabe) y la cola con las ediciones y el último agente. */
+/**
+ * Una línea de archivo de la pestaña: su ruta, relativa a la raíz de la sesión si está dentro de ella y cortada por delante si no cabe
+ * (`rutaRelativa` y `rutaCorta`), y la cola con las ediciones y el último agente, cuyo rol puede salir recortado con «…».
+ */
 export type LineaArchivo = { ruta: string; cola: string }
 
 /**
@@ -227,9 +230,36 @@ export function anotarArchivo(lista: readonly ArchivoTocado[] | undefined, ruta:
   return [...actual.filter(a => a.ruta !== ruta), nuevo].slice(-TOPE_ARCHIVOS)
 }
 
-/** `ruta` en `max` caracteres: si no cabe, se recorta por delante y empieza con «…» (el nombre del archivo es lo que importa). */
+/**
+ * `ruta` relativa a `raiz`: quita de `raiz` los separadores finales y, si `ruta` empieza por ella seguida de un separador y queda algo detrás,
+ * devuelve el resto con sus separadores originales. Compara `\` y `/` como iguales, y sin distinguir mayúsculas solo si `raiz` empieza por
+ * letra de unidad o por `\\`. Si no está dentro, devuelve `ruta` intacta.
+ */
+export function rutaRelativa(ruta: string, raiz: string): string {
+  const base = raiz.replace(/[\\/]+$/, '')
+  if (base === '') return ruta
+
+  const plegar = /^([a-z]:|\\\\)/i.test(raiz)
+  const norma = (s: string) => {
+    const t = s.replace(/\\/g, '/')
+
+    return plegar ? t.toLowerCase() : t
+  }
+  const prefijo = `${norma(base)}/`
+  if (!norma(ruta).startsWith(prefijo)) return ruta
+
+  const resto = ruta.slice(base.length + 1)
+
+  return resto === '' ? ruta : resto
+}
+
+/** `ruta` en `max` caracteres: si no cabe, corta por delante en el primer separador desde el que «…» y el resto caben; si no hay, por caracteres. */
 function rutaCorta(ruta: string, max: number): string {
   if (ruta.length <= max) return ruta
+
+  for (let i = 0; i < ruta.length; i++) {
+    if ((ruta[i] === '/' || ruta[i] === '\\') && ruta.length - i + 1 <= max) return `…${ruta.slice(i)}`
+  }
 
   return max <= 1 ? '…' : `…${ruta.slice(ruta.length - (max - 1))}`
 }
@@ -284,6 +314,8 @@ type EntradaAgente = {
  * Con `opencode`, sus agentes se mezclan con los de Claude por su hora de inicio; el tope `TOPE_AGENTES` vale para los dos juntos.
  * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet high»), con lo que se sepa de sus tokens y su modelo; '' si no se sabe nada.
  * El de opencode trae solo el total y su modelo con esfuerzo, y nunca cuenta herramientas.
+ * Cada archivo va relativo a `raiz` (`rutaRelativa`), con la ruta cortada por delante en un separador si no cabe, y el rol se recorta por el final
+ * para dejarle a la ruta hasta la mitad de la línea.
  */
 export function resumenAgentes(
   agentes: readonly AgenteVisto[] | undefined,
@@ -291,6 +323,7 @@ export function resumenAgentes(
   t: number,
   ancho: number,
   opencode: AgenteOpencode[] = [],
+  raiz = '',
 ): { resumen: string; agentes: LineaAgente[]; archivos: LineaArchivo[] } {
   const vistos = agentes ?? []
   const entradasClaude: EntradaAgente[] = [...vistos].reverse().map((a, i) => {
@@ -360,9 +393,13 @@ export function resumenAgentes(
     resumen,
     agentes: entradas.map(e => e.linea),
     archivos: [...(archivos ?? [])].reverse().map(a => {
-      const cola = ` ×${a.veces} · ${a.agente}`
+      const ruta = rutaRelativa(a.ruta, raiz)
+      const prefijo = ` ×${a.veces} · `
+      const sitio = Math.max(1, ancho - prefijo.length - a.agente.length, Math.min(ruta.length, Math.floor(ancho / 2)))
+      const maxRol = Math.max(1, ancho - sitio - prefijo.length)
+      const rol = a.agente.length <= maxRol ? a.agente : `${a.agente.slice(0, maxRol - 1)}…`
 
-      return { ruta: rutaCorta(a.ruta, Math.max(1, ancho - cola.length)), cola }
+      return { ruta: rutaCorta(ruta, sitio), cola: prefijo + rol }
     }),
   }
 }

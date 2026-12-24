@@ -1605,11 +1605,20 @@ export const register: Register = on => {
       </Box>,
     )
 
+    let raiz = ''
+    if (pest === 'agentes') {
+      try {
+        raiz = (await $.session.root()) ?? ''
+      } catch {
+        // Sin raíz, las rutas salen enteras.
+      }
+    }
+
     /**
      * La pestaña «Agentes»: el resumen, por subagente una línea con el glifo de su estado, el rol, el tiempo y las herramientas y debajo su
      * descripción, y los archivos tocados, de lo más reciente a lo más viejo.
      */
-    const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [])
+    const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [], raiz)
     const bloqueAgentes = (
       <Box key="agentes-bloque" flexDirection="column">
         {tarjeta(
@@ -1656,7 +1665,9 @@ export const register: Register = on => {
               {lineasAgentes.archivos.map((a, i) => (
                 <Box key={`archivo-${i}`}>
                   <Text wrap="truncate-end">{a.ruta}</Text>
-                  <Text dimColor>{a.cola}</Text>
+                  <Box flexShrink={0}>
+                    <Text dimColor>{a.cola}</Text>
+                  </Box>
                 </Box>
               ))}
             </Box>,
