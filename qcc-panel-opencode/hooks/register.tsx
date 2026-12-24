@@ -4,7 +4,7 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { DatosOpencode, RegistroOpencode } from '../types'
-import { causaDeFallo, comando, FALLO_LECTURA, FALLO_PROCESO, HORAS_REGISTRO, leerDatos, rutaBase, rutaVinculos } from './opencode'
+import { avisoDeVinculos, causaDeFallo, comando, FALLO_LECTURA, FALLO_PROCESO, HORAS_REGISTRO, leerDatos, rutaBase, rutaVinculos } from './opencode'
 
 /** Cada cuánto se relee la base de opencode. */
 const REFRESCO_MS = 60_000
@@ -39,7 +39,10 @@ function sinPorDia(datos: DatosOpencode): DatosOpencode {
   return copia
 }
 
-/** Lee la base local de opencode y devuelve los datos validados o el aviso de por qué no se pudo leer. */
+/**
+ * Lee la base local de opencode y devuelve los datos validados o el aviso de por qué no se pudo
+ * leer. Si no se pueden leer los vínculos, devuelve los datos y el aviso a la vez.
+ */
 async function pedir($: EngineInterface, claude: string, conDias: boolean): Promise<{ datos: DatosOpencode | null; aviso: string | null }> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
   const flujos = await $.env.get('FLUJOS_REGISTROS')
@@ -58,7 +61,7 @@ async function pedir($: EngineInterface, claude: string, conDias: boolean): Prom
   const leidos = leerDatos(r.stdout)
   if (leidos === null) return { datos: null, aviso: FALLO_LECTURA }
 
-  return { datos: leidos, aviso: null }
+  return { datos: leidos, aviso: avisoDeVinculos(r.stderr ?? '') }
 }
 
 /**

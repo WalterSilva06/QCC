@@ -47,7 +47,7 @@ declare module 'claude-code' {
     'panel-opencode': {
       /** La última lectura de la base de opencode; `null` si aún no se leyó o si no se pudo leer (sin base, sin node:sqlite, otra estructura o salida inválida). */
       datos: DatosOpencode | null
-      /** Por qué falló la última lectura; `null` si salió bien o aún no se leyó; falta con una extensión sin este dato. */
+      /** Por qué falló la última lectura; `null` si salió bien o aún no se leyó; también puede venir con `datos` presentes cuando no se pudo leer el archivo de vínculos; falta con una extensión sin este dato. */
       aviso?: string | null
     }
   }

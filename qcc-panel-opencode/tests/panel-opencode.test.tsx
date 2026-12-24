@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { comando, HORAS_REGISTRO } from '../hooks/opencode'
+import { comando, FALLO_VINCULOS, HORAS_REGISTRO } from '../hooks/opencode'
 import type { DatosOpencode } from '../types'
 
 const AHORA = Date.parse('2026-10-09T12:00:00Z')
@@ -386,6 +386,21 @@ describe('panel-opencode', () => {
     expect(datos(m)).toBeNull()
     expect(aviso(m)).toBe('opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal')
     expect(m.avisos).toEqual([])
+  })
+
+  test('vínculos ilegibles conserva los datos con aviso y la lectura buena siguiente lo quita', async ($, on) => {
+    const m = motor(on)
+    m.estado.exitCode = 0
+    m.estado.stderr = 'vinculos-ilegibles'
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe(FALLO_VINCULOS)
+    expect(m.corridas.length).toBe(1)
+    expect(m.avisos).toEqual([])
+    m.estado.stderr = ''
+    await m.reloj.advance(60_000)
+    expect(aviso(m)).toBeNull()
   })
 
   test('base con otro esquema deja FALLO_ESQUEMA y la lectura buena siguiente lo quita', async ($, on) => {

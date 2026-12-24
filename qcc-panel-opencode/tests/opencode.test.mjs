@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CODIGO, FALLO_ESQUEMA, FALLO_LECTURA, HORAS_REGISTRO, causaDeFallo, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
+import { CODIGO, FALLO_ESQUEMA, FALLO_LECTURA, FALLO_VINCULOS, HORAS_REGISTRO, avisoDeVinculos, causaDeFallo, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
 
 test('HORAS_REGISTRO vale 360', () => {
   assert.equal(HORAS_REGISTRO, 360)
@@ -28,6 +28,17 @@ test('causaDeFallo explica una base con otro esquema', () => {
 test('causaDeFallo usa FALLO_LECTURA para cualquier otro error', () => {
   assert.equal(causaDeFallo('otro error cualquiera'), FALLO_LECTURA)
   assert.equal(FALLO_LECTURA, 'opencode: no se pudo leer su base; se reintenta cada minuto')
+})
+
+test('avisoDeVinculos reconoce la marca y devuelve FALLO_VINCULOS', () => {
+  assert.equal(avisoDeVinculos('vinculos-ilegibles'), FALLO_VINCULOS)
+  assert.equal(avisoDeVinculos('(node:1) ExperimentalWarning: x\nvinculos-ilegibles\n'), FALLO_VINCULOS)
+  assert.equal(FALLO_VINCULOS, 'opencode: no se pudo leer opencode-sesiones.jsonl; faltan sus agentes en esta sesión; revisa los permisos del archivo')
+})
+
+test('avisoDeVinculos da null sin la marca', () => {
+  assert.equal(avisoDeVinculos(''), null)
+  assert.equal(avisoDeVinculos('(node:1) ExperimentalWarning: SQLite is an experimental feature'), null)
 })
 
 test('nombreModelo usa los nombres propios y deja el id en el resto', () => {

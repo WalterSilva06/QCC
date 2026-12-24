@@ -62,7 +62,8 @@ export function rutaVinculos(home: string, flujos?: string): string | null {
  * el historial por día local y con `dias` en `'0'` la salida sale sin `porDia`). El estado de un agente es `corriendo` si su sesión sigue abierta
  * (sin resultado, o con un turno nuevo empezado) y
  * ella o una descendiente escribió en los últimos 15 min, `listo` si terminó bien y `fallo` en el
- * resto. Los valores nunca van pegados al código.
+ * resto. Los valores nunca van pegados al código. Si existe el archivo de vínculos y no se
+ * puede leer, escribe `vinculos-ilegibles` en stderr y sale con código 0 y el mismo JSON.
  */
 export const CODIGO = String.raw`const { DatabaseSync } = require('node:sqlite')
 const fs = require('node:fs')
@@ -114,8 +115,9 @@ try {
       // Una línea rota se salta.
     }
   }
-} catch {
-  // Sin archivo no hay vínculos.
+} catch (e) {
+  // Sin archivo no hay vínculos; si existe y no se puede leer, se avisa y lo demás sale igual.
+  if (e.code !== 'ENOENT') process.stderr.write('vinculos-ilegibles')
 }
 let sesion = []
 let agentes = []
@@ -218,6 +220,16 @@ export const FALLO_PROCESO = 'opencode: node no arrancó o tardó más de 20 s; 
 
 /** Aviso cuando la base de opencode tiene otras tablas o columnas de las esperadas. */
 export const FALLO_ESQUEMA = 'opencode: su base no tiene el formato esperado; actualiza opencode y panel-opencode'
+
+/** Aviso cuando existe el archivo de vínculos de opencode pero no se puede leer. */
+export const FALLO_VINCULOS = 'opencode: no se pudo leer opencode-sesiones.jsonl; faltan sus agentes en esta sesión; revisa los permisos del archivo'
+
+/** Devuelve `FALLO_VINCULOS` si `stderr` trae la marca `vinculos-ilegibles`, aunque venga con otros avisos; si no, `null`. */
+export function avisoDeVinculos(stderr: string): string | null {
+  if (stderr.includes('vinculos-ilegibles')) return FALLO_VINCULOS
+
+  return null
+}
 
 /**
  * Explica por qué falló la lectura de la base de opencode según su `stderr`: un `node` sin

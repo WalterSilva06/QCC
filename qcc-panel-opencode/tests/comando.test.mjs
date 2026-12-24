@@ -438,6 +438,7 @@ test('sin archivo de vínculos o sin id de Claude: sesion {} y agentes []', () =
   const esperado = [[H0 - HORA, MODELO, 'low', 1, 5, 4, 5]]
   const sinArchivo = correr({ ruta, vinculos: path.join(dir, 'no-existe.jsonl'), claude: 'c1' })
   assert.equal(sinArchivo.estado, 0)
+  assert.ok(!sinArchivo.stderr.includes('vinculos-ilegibles'))
   assert.deepEqual(sinArchivo.datos.sesion, [])
   assert.deepEqual(sinArchivo.datos.agentes, [])
   assert.deepEqual(sinArchivo.datos.registro, esperado)
@@ -447,6 +448,25 @@ test('sin archivo de vínculos o sin id de Claude: sesion {} y agentes []', () =
   assert.deepEqual(sinClaude.datos.sesion, [])
   assert.deepEqual(sinClaude.datos.agentes, [])
   assert.deepEqual(sinClaude.datos.registro, esperado)
+})
+
+test('archivo de vínculos ilegible (una carpeta): sale igual pero avisa en stderr', () => {
+  const dir = carpeta('vinculos-carpeta')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's', time_created: H0 - 4 * HORA })
+  respuesta(db, 's', H0 - HORA, MODELO, 'low', [1, 2, 3, 4, 5])
+  db.close()
+  const vinculosCarpeta = path.join(dir, 'opencode-sesiones.jsonl')
+  fs.mkdirSync(vinculosCarpeta)
+  const esperado = [[H0 - HORA, MODELO, 'low', 1, 5, 4, 5]]
+  const esperadoDia = [[inicioDia(H0 - HORA), MODELO, 'low', 1, 5, 4, 5]]
+  const r = correr({ ruta, vinculos: vinculosCarpeta, claude: 'c1' })
+  assert.equal(r.estado, 0)
+  assert.deepEqual(r.datos.registro, esperado)
+  assert.deepEqual(r.datos.porDia, esperadoDia)
+  assert.deepEqual(r.datos.sesion, [])
+  assert.deepEqual(r.datos.agentes, [])
+  assert.ok(r.stderr.includes('vinculos-ilegibles'))
 })
 
 test('base ausente o sin tablas: sale con error y sin salida', () => {
