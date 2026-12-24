@@ -139,7 +139,7 @@ Implementa un cambio sin plan ni aprobación: explora, un asesor revisa el enfoq
 | Paso | `/impl-n:n` | `/impl-o:o` |
 |---|---|---|
 | Sesión | Opus, con el esfuerzo de `/effort` | Sonnet high: reparte y verifica, no edita |
-| Exploración | Haiku low, hasta 24 áreas de ~2.000 líneas | flash low, hasta 12 áreas de ~4.000 líneas |
+| Exploración | Haiku low, hasta 24 áreas de ~2.000 líneas | flash low, hasta 12 áreas de ~2.000 líneas |
 | Asesor | Opus high | Opus high |
 | Implementación | La sesión | flash high, hasta 12 frentes a la vez |
 | Escalada | — | Opus medium |
