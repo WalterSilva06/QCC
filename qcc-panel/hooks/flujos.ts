@@ -4,7 +4,7 @@
 
 import type { CorridaFlujo } from '../types'
 
-import { tokens } from './formato'
+import { duracion, tokens } from './formato'
 
 function unir(base: string, ...partes: string[]): string {
   return [base.replace(/[\\/]+$/, ''), ...partes].join(base.includes('\\') ? '\\' : '/')
@@ -189,21 +189,26 @@ function recortar(texto: string, interior: number): string {
   return `${texto.slice(0, interior - 1).trimEnd()}…`
 }
 
-/** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, sus minutos y resultado. */
+/** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, su tiempo, su resultado y, en impl, las corridas detenidas. */
 export function lineasFlujo(f: ResumenFlujo, interior: number): [string, string] {
   const corrida = f.corridas === 1 ? 'corrida' : 'corridas'
   const primera = f.tokens > 0 ? `${f.flujo} · ${f.corridas} ${corrida} · ${tokens(f.tokens)}` : `${f.flujo} · ${f.corridas} ${corrida}`
   const minutos = Math.round(f.minutos)
+  const tiempo = minutos === 0 ? '0 min' : duracion(minutos * 60_000)
   let segunda: string
   if (f.flujo === 'commit') {
     segunda = `${f.commits} ${f.commits === 1 ? 'commit' : 'commits'} · ${f.errores} con error`
   } else if (f.flujo === 'auditar') {
-    segunda = `${minutos} min · ${f.errores} ${f.errores === 1 ? 'detenida' : 'detenidas'}`
+    segunda = `${tiempo} · ${f.errores} ${f.errores === 1 ? 'detenida' : 'detenidas'}`
   } else if (f.revisadas === 0) {
-    segunda = `${minutos} min · aprobadas —`
+    const detenidas = f.errores > 0 ? ` · ${f.errores} ${f.errores === 1 ? 'detenida' : 'detenidas'}` : ''
+    segunda = `${tiempo} · aprobadas —${detenidas}`
   } else {
-    segunda = `${minutos} min · ${Math.round((f.aprobadas / f.revisadas) * 100)} % aprobadas`
+    const detenidas = f.errores > 0 ? ` · ${f.errores} ${f.errores === 1 ? 'detenida' : 'detenidas'}` : ''
+    segunda = `${tiempo} · ${Math.round((f.aprobadas / f.revisadas) * 100)} % aprobadas${detenidas}`
   }
+
+  if (f.flujo !== 'commit' && f.flujo !== 'auditar' && segunda.length > interior) segunda = segunda.replace('aprobadas', 'aprob.')
 
   return [recortar(primera, interior), recortar(segunda, interior)]
 }

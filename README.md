@@ -90,7 +90,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 
 - **Consumo:** botones de periodo `[ Hoy ][ Semana ][ Mes ][ Año ][ Todo ]` y, en una sola vista sin scroll, la cabecera con la comparación contra el periodo anterior, las líneas de resumen (pico y promedio o ritmo; en Mes, días activos y proyección; récord en Año y Todo; sesiones y respuestas), la evolución en columnas, la tabla por modelo y esfuerzo con total, salida y % de cada fila, y la composición (origen y tokens). En Semana, lo de otra cuenta de Claude va aparte, en su propia línea. Con `panel-opencode` suma también lo que corre en opencode. Las filas con menos del 0,5 % del total del periodo se juntan, si son 2 o más, en una fila «otros» (esfuerzo «—») al final de la tabla; una fila chica sola queda como está.
 - **Agentes:** los subagentes de la sesión (`▸` corriendo, `✓` listo, `✗` falló), con su tiempo, sus herramientas y su gasto, y los últimos 10 archivos editados. La pestaña sale cuando hay al menos un subagente, o un agente de opencode con `panel-opencode`.
-- **Flujos:** las corridas de `/impl`, `/auditar` y `/commit` por flujo y periodo: corridas, tokens, minutos y aprobadas; `/commit` muestra sus commits y errores, y `/auditar` sus detenidas.
+- **Flujos:** las corridas de `/impl`, `/auditar` y `/commit` por flujo y periodo: corridas, tokens, tiempo (en horas o días cuando es largo) y aprobadas; `/commit` muestra sus commits y errores, `/auditar` sus detenidas siempre y los flujos `/impl` las suyas cuando hay alguna (corridas que terminaron en DETENIDO).
 
 | Tecla | Qué hace |
 |---|---|

@@ -115,6 +115,33 @@ describe('resumen de corridas de los flujos', () => {
       { flujo: 'auditar', corridas: 1, tokens: 0, minutos: 30, aprobadas: 0, revisadas: 0, commits: 0, errores: 1 },
       40,
     )).toEqual(['auditar · 1 corrida', '30 min · 1 detenida'])
+
+    expect(lineasFlujo(
+      { flujo: 'impl', corridas: 5, tokens: 0, minutos: 1234, aprobadas: 4, revisadas: 5, commits: 0, errores: 2 },
+      40,
+    )).toEqual(['impl · 5 corridas', '20 h 34 min · 80 % aprob. · 2 detenidas'])
+
+    expect(lineasFlujo(
+      { flujo: 'impl', corridas: 1, tokens: 0, minutos: 45, aprobadas: 1, revisadas: 1, commits: 0, errores: 1 },
+      40,
+    )).toEqual(['impl · 1 corrida', '45 min · 100 % aprobadas · 1 detenida'])
+
+    expect(lineasFlujo(
+      { flujo: 'impl', corridas: 1, tokens: 0, minutos: 0, aprobadas: 0, revisadas: 0, commits: 0, errores: 1 },
+      40,
+    )).toEqual(['impl · 1 corrida', '0 min · aprobadas — · 1 detenida'])
+
+    expect(lineasFlujo(
+      { flujo: 'auditar', corridas: 1, tokens: 0, minutos: 80, aprobadas: 0, revisadas: 0, commits: 0, errores: 0 },
+      40,
+    )).toEqual(['auditar · 1 corrida', '1 h 20 min · 0 detenidas'])
+
+    const [primeraAngosta, segundaAngosta] = lineasFlujo(
+      { flujo: 'impl', corridas: 5, tokens: 0, minutos: 1234, aprobadas: 4, revisadas: 5, commits: 0, errores: 2 },
+      10,
+    )
+    expect(primeraAngosta.length).toBeLessThanOrEqual(10)
+    expect(segundaAngosta.length).toBeLessThanOrEqual(10)
   })
 
   test('lineasFlujo recorta cada línea con «…» a interior', () => {
