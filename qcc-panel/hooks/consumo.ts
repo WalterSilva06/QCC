@@ -591,17 +591,25 @@ function agenteOpencodeValido(x: unknown): AgenteOpencode | null {
   return agente
 }
 
-/** Lee los datos que deja la extensión panel-opencode; `null` si no tienen la forma esperada. */
-export function leerDatosOpencode(valor: unknown): DatosOpencode | null {
-  if (!esObjetoPlano(valor)) return null
-  const registro = registroOpencodeValido(valor.registro)
-  const sesion = registroOpencodeValido(valor.sesion)
-  if (registro === null || sesion === null || !Array.isArray(valor.agentes)) return null
+/** Valida y copia la lista de agentes de opencode de `valor`; `null` si `valor` o `agentes` no tienen la forma esperada. */
+export function leerAgentesOpencode(valor: unknown): AgenteOpencode[] | null {
+  if (!esObjetoPlano(valor) || !Array.isArray(valor.agentes)) return null
   const agentes: AgenteOpencode[] = []
   for (const a of valor.agentes) {
     const limpio = agenteOpencodeValido(a)
     if (limpio !== null) agentes.push(limpio)
   }
+
+  return agentes
+}
+
+/** Lee los datos que deja la extensión panel-opencode; `null` si no tienen la forma esperada. */
+export function leerDatosOpencode(valor: unknown): DatosOpencode | null {
+  if (!esObjetoPlano(valor)) return null
+  const registro = registroOpencodeValido(valor.registro)
+  const sesion = registroOpencodeValido(valor.sesion)
+  const agentes = leerAgentesOpencode(valor)
+  if (registro === null || sesion === null || agentes === null) return null
   const datos: DatosOpencode = { registro, sesion, agentes }
   const porDia = valor.porDia === undefined ? null : registroOpencodeValido(valor.porDia)
   if (porDia !== null) datos.porDia = porDia

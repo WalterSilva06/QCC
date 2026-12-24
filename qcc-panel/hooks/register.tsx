@@ -75,6 +75,7 @@ import {
   idsDeActividad,
   inicioDeDia,
   juntarOtros,
+  leerAgentesOpencode,
   leerDatosOpencode,
   iniciarPeticion,
   mesDe,
@@ -1034,15 +1035,15 @@ export const register: Register = on => {
     $.clock.every(PULSO_MS, () => {
       void (async () => {
         const act = (await read($, actividad)) ?? {}
-        let datos: DatosOpencode | null = null
+        let corriendo = 0
         try {
-          datos = leerDatosOpencode(await read($, datosOpencode))
+          corriendo = totalEnCursoOpencode(leerAgentesOpencode(await read($, datosOpencode)))
         } catch {
           // Sin la extensión, solo cuenta la actividad de Claude.
         }
         const t = await $.clock.now()
         const hayActividad =
-          totalEnCursoOpencode(datos?.agentes) > 0 || Object.keys(act).some(id => estadoActividad(act, id, t) === 'activo')
+          corriendo > 0 || Object.keys(act).some(id => estadoActividad(act, id, t) === 'activo')
         if (hayActividad) await update($, fase, n => (n ?? 0) + 1)
       })().catch(() => undefined)
     })

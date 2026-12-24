@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { conOpencode, familia, inicioDeHora, juntarOtros, leerDatosOpencode, nombreEsfuerzo, resumir } from '../hooks/consumo'
+import { conOpencode, familia, inicioDeHora, juntarOtros, leerAgentesOpencode, leerDatosOpencode, nombreEsfuerzo, resumir } from '../hooks/consumo'
 import type { Consumo, FilaConsumo, RegistroOpencode } from '../types'
 
 const AHORA = Date.parse('2026-10-09T15:00:00Z')
@@ -13,6 +13,45 @@ function inicioDeDia(ms: number): number {
 
   return f.getTime()
 }
+
+describe('leerAgentesOpencode', () => {
+  const valido = { id: 's1', titulo: 't', modelo: 'DeepSeek 4.1', esfuerzo: 'medium', desde: 10, estado: 'corriendo', salida: 0, total: 0 }
+
+  test('sin forma válida devuelve null', () => {
+    expect(leerAgentesOpencode(undefined)).toBeNull()
+    expect(leerAgentesOpencode(null)).toBeNull()
+    expect(leerAgentesOpencode([])).toBeNull()
+    expect(leerAgentesOpencode({})).toBeNull()
+    expect(leerAgentesOpencode({ agentes: 3 })).toBeNull()
+  })
+
+  test('descarta agentes inválidos y claves extra', () => {
+    const valor = { agentes: [{ ...valido, extra: 1 }, { titulo: 'sin id' }] }
+
+    expect(leerAgentesOpencode(valor)).toEqual([valido])
+  })
+
+  test('no recorre registro, sesion ni porDia', () => {
+    const lanzar = () => {
+      throw new Error('no se debe leer')
+    }
+    const valor = { agentes: [valido] }
+    Object.defineProperties(valor, {
+      registro: { get: lanzar },
+      sesion: { get: lanzar },
+      porDia: { get: lanzar },
+    })
+
+    expect(leerAgentesOpencode(valor)).toEqual([valido])
+  })
+
+  test('agentes válidos no salvan un registro o una sesión con otra forma', () => {
+    const valor = { registro: [], sesion: null, agentes: [valido] }
+
+    expect(leerAgentesOpencode(valor)).toEqual([valido])
+    expect(leerDatosOpencode(valor)).toBeNull()
+  })
+})
 
 describe('leerDatosOpencode', () => {
   test('sin forma válida equivale a no tener extensión', () => {
