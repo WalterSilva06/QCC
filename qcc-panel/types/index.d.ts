@@ -190,8 +190,10 @@ export type Cache = {
   leidos: number
   /** Tokens de entrada totales (nuevos, leídos y escritos), sumados. */
   entrada: number
-  /** Hora (ms) de la última respuesta que trajo entrada; el caché vence 5 minutos después. */
+  /** Hora (ms) de la última respuesta que trajo entrada; el caché vence `ttl` después (5 minutos o 1 hora). */
   t: number
+  /** Duración (ms) del caché desde `t`; sin este dato, 5 minutos. */
+  ttl?: number
 }
 
 /** Cuentas de una hora y un modelo: [entrada sin caché, salida con razonamiento, caché leída, caché escrita]. */

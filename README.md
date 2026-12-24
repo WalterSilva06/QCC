@@ -79,7 +79,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 **Inicio**
 
 - **Contexto:** el % hasta el punto donde compacta, cuánto falta y el desglose por partes, como `/context`. Verde, ámbar desde 70 % y rojo desde 90 %.
-- **Caché del prompt:** la cuenta regresiva de sus 5 minutos y el % de aciertos.
+- **Caché del prompt:** la cuenta regresiva de su duración (5 minutos o 1 hora según lo que informe la respuesta; sin ese dato, 5 minutos) y el % de aciertos.
 - **Lo más pesado:** los 3 archivos de memoria, servidores MCP, skills o agentes que más ocupan.
 - **Sesión:** los tokens por modelo y esfuerzo. La barra separa lo directo (naranja) de los subagentes (violeta).
 - **El ■ de cada fila:** verde si trabaja, amarillo si espera una herramienta y gris si reposa; `xN` es cuántos subagentes corren con ese modelo y esfuerzo (en opencode, cuántos de sus agentes).

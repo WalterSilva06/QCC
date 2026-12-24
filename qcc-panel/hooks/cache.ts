@@ -3,8 +3,11 @@
 import type { Cache } from '../types'
 import type { Uso } from './consumo'
 
-/** Cuánto vive el caché del prompt desde la última respuesta que lo usó: 5 minutos. */
+/** Cuánto vive el caché del prompt, por defecto, desde la última respuesta que lo usó: 5 minutos (sin escritura de 1 hora informada). */
 export const TTL_CACHE_MS = 300_000
+
+/** Cuánto vive el caché del prompt cuando la respuesta informa escritura efímera de 1 hora. */
+export const TTL_CACHE_1H_MS = 3_600_000
 
 /** Un campo del uso como cuenta: lo que no es un número finito y no negativo vale 0. */
 function cuenta(n: unknown): number {
@@ -14,7 +17,9 @@ function cuenta(n: unknown): number {
 /**
  * Suma el uso de una respuesta del hilo principal (el que llama no pasa las de subagentes) al caché. `leidos` acumula la caché leída
  * y `entrada` toda la entrada (`input + leídos + escritos`); `t` es la hora de esta respuesta. Un campo que no es un número finito
- * y no negativo cuenta 0. Una respuesta sin entrada devuelve `c` tal cual. Nunca muta `c`.
+ * y no negativo cuenta 0. Una respuesta sin entrada devuelve `c` tal cual. El `ttl` se fija a 1 h si hubo escritura efímera de
+ * 1 h, a 5 min si solo hubo escritura de 5 min, y se conserva `c?.ttl` si no hubo escritura o falta el desglose; si queda sin
+ * definir, la clave `ttl` se omite. Nunca muta `c`.
  */
 export function anotarCache(c: Cache | null, uso: Uso, t: number): Cache | null {
   const leidos = cuenta(uso.cache_read_input_tokens)
@@ -22,14 +27,26 @@ export function anotarCache(c: Cache | null, uso: Uso, t: number): Cache | null 
 
   if (entrada <= 0) return c
 
-  return { leidos: (c?.leidos ?? 0) + leidos, entrada: (c?.entrada ?? 0) + entrada, t }
+  const ttl =
+    cuenta(uso.cache_creation?.ephemeral_1h_input_tokens) > 0
+      ? TTL_CACHE_1H_MS
+      : cuenta(uso.cache_creation?.ephemeral_5m_input_tokens) > 0
+        ? TTL_CACHE_MS
+        : c?.ttl
+
+  return {
+    leidos: (c?.leidos ?? 0) + leidos,
+    entrada: (c?.entrada ?? 0) + entrada,
+    t,
+    ...(ttl === undefined ? {} : { ttl }),
+  }
 }
 
-/** Ms que le quedan al caché en `ahora`: 0 si venció, `null` sin dato. */
+/** Ms que le quedan al caché en `ahora`: 0 si venció, `null` sin dato. Usa `c.ttl` o 5 minutos si no lo informa. */
 export function restante(c: Cache | null | undefined, ahora: number): number | null {
   if (c === null || c === undefined) return null
 
-  return Math.max(0, c.t + TTL_CACHE_MS - ahora)
+  return Math.max(0, c.t + (c.ttl ?? TTL_CACHE_MS) - ahora)
 }
 
 /** El % de la entrada que salió del caché, de 0 a 100 redondeado; `null` sin entrada. */

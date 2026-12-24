@@ -2159,14 +2159,14 @@ export const register: Register = on => {
     // barra a todo el ancho: la cifra y los tokens ya van en la cabecera, pegada bajo la barra, y no se repiten.
     const lineaCtx = lineaContexto(m, interior)
     const resumen = d === null ? null : resumenContexto(d)
-    // El caché del prompt: cuenta regresiva a su vencimiento (TTL de 5 min desde la última respuesta) y tasa de aciertos.
+    // El caché del prompt: cuenta regresiva a su vencimiento (el TTL de la última respuesta, 5 min o 1 h) y tasa de aciertos.
     // Tras ⏱ van dos espacios: la terminal lo dibuja ancho y con uno solo se pega al texto.
     const quedaCache = restante(cac, t)
     const aciertos = tasaAciertos(cac)
     const textoCache =
       cac === null || quedaCache === null
         ? 'caché: tras la 1.ª respuesta'
-        : `${quedaCache === 0 ? 'caché vencido' : `caché ⏱  ${falta(t, cac.t + TTL_CACHE_MS)}`}${aciertos === null ? '' : ` · aciertos ${aciertos} %`}`
+        : `${quedaCache === 0 ? 'caché vencido' : `caché ⏱  ${falta(t, cac.t + (cac.ttl ?? TTL_CACHE_MS))}`}${aciertos === null ? '' : ` · aciertos ${aciertos} %`}`
     const colorCache = quedaCache === null ? undefined : quedaCache === 0 ? 'error' : quedaCache <= 60_000 ? 'warning' : 'success'
     const barraAncha = d !== null && lineaCtx.medido
     const anchoBarra = barraAncha ? Math.max(3, interior - lineaCtx.etiqueta.length - 1) : lineaCtx.barra.length

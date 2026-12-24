@@ -22,7 +22,7 @@ import {
   TOPE_AGENTES,
   TOPE_ARCHIVOS,
 } from '../hooks/agentes'
-import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from '../hooks/cache'
+import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_1H_MS, TTL_CACHE_MS } from '../hooks/cache'
 import { comandoCarpeta, tipoDeRuta } from '../hooks/carpeta'
 import { rutaLimites, snapshotLimites } from '../hooks/limites'
 import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor, yaReinicio } from '../hooks/formato'
@@ -1121,8 +1121,8 @@ describe('carpeta', () => {
 
 const USO = { input_tokens: 1_000, output_tokens: 2_000, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 7_000 }
 
-/** El modelo bajo los plugins: responde sin chunks, con el uso dado. */
-function motorResponde(on: On, modelo: string) {
+/** El modelo bajo los plugins: responde sin chunks, con el uso dado y los campos extra de `extraUso`. */
+function motorResponde(on: On, modelo: string, extraUso: Record<string, unknown> = {}) {
   on('turn.step', async function* (_$, e) {
     return {
       turnId: e.turnId,
@@ -1130,7 +1130,7 @@ function motorResponde(on: On, modelo: string) {
       answer: 'ok',
       toolUses: [],
       stopReason: 'end_turn',
-      usage: { ...USO, model: modelo },
+      usage: { ...USO, ...extraUso, model: modelo },
     }
   })
 }
@@ -4088,6 +4088,36 @@ describe('caché del prompt (puro)', () => {
     expect(tasaAciertos({ leidos: 1, entrada: 3, t: 1 })).toBe(33)
   })
 
+  test('anotarCache: escritura de 1 h fija ttl de 1 h y restante lo respeta; solo de 5 min fija 5 min', () => {
+    expect(TTL_CACHE_1H_MS).toBe(3_600_000)
+
+    const deUnaHora = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_1h_input_tokens: 100 } }, T)
+    expect(deUnaHora).toEqual({ leidos: 90_000, entrada: 98_000, t: T, ttl: 3_600_000 })
+    expect(deUnaHora!.ttl).toBe(TTL_CACHE_1H_MS)
+    expect(restante(deUnaHora, T + 6 * 60_000)).toBe(3_240_000)
+
+    const soloCinco = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 0 } }, T)
+    expect(soloCinco!.ttl).toBe(TTL_CACHE_MS)
+    expect(restante(soloCinco, T + 180_000)).toBe(120_000)
+  })
+
+  test('anotarCache: una respuesta posterior sin escritura conserva el ttl de 1 h', () => {
+    const deUnaHora = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_1h_input_tokens: 100 } }, T)
+    const sinDesglose = anotarCache(deUnaHora, usoDe(500, 1_500, 0), T + 60_000)
+    expect(sinDesglose!.ttl).toBe(3_600_000)
+    const ambosCero = anotarCache(deUnaHora, { ...usoDe(500, 1_500, 0), cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } }, T + 60_000)
+    expect(ambosCero!.ttl).toBe(3_600_000)
+  })
+
+  test('anotarCache: sin cache_creation omite la clave ttl', () => {
+    const r = anotarCache(null, usoDe(1_000, 90_000, 7_000), T)
+    expect(r).toEqual({ leidos: 90_000, entrada: 98_000, t: T })
+    expect('ttl' in r!).toBe(false)
+    // Un uso con cache_creation en 0 tampoco la añade.
+    const cero = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } }, T)
+    expect('ttl' in cero!).toBe(false)
+  })
+
   test('decidirAvisoContexto: avisa una vez a los 80 y otra a los 95, y rearma bajo 80', () => {
     const A80 = 'El contexto pasó del 80 %: conviene compactar pronto.'
     const A95 = 'El contexto pasó del 95 %: compacta o haz /clear antes de seguir.'
@@ -4115,7 +4145,7 @@ describe('caché del prompt (puro)', () => {
 
 describe('caché y contexto en el panel', () => {
   /** El motor bajo el panel con un reloj movible: `reloj.t` es la hora; `avisos` recoge los toasts. */
-  function motor(on: On, toastFalla = false) {
+  function motor(on: On, toastFalla = false, extraUso: Record<string, unknown> = {}) {
     const reloj = { t: AHORA }
     const avisos: string[] = []
     on('clock.now', () => ({ value: reloj.t }))
@@ -4126,7 +4156,7 @@ describe('caché y contexto en el panel', () => {
     motorStore(on)
     on('session.id', () => ({ value: 's1' }))
     on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
-    motorResponde(on, 'claude-opus-5-5')
+    motorResponde(on, 'claude-opus-5-5', extraUso)
     on('ui.toast', (_$, e) => {
       if (toastFalla) throw new Error('sin toast')
       avisos.push(e.text)
@@ -4173,6 +4203,17 @@ describe('caché y contexto en el panel', () => {
     // /clear borra el caché de la sesión que termina.
     await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
     expect((await lineaCache($)).texto).toBe('caché: tras la 1.ª respuesta')
+  })
+
+  test('la línea del caché: con escritura de 1 h, a los 6 min quedan 54 min y no está vencido', async ($, on) => {
+    const { reloj } = motor(on, false, { cache_creation: { ephemeral_1h_input_tokens: 7_000 } })
+    await $.session.measure(MEDIDA)
+    await paso($, 'claude-opus-5-5', 'medium')
+
+    reloj.t = AHORA + 6 * 60_000
+    const linea = await lineaCache($)
+    expect(linea).toEqual({ texto: 'caché ⏱  en 54 min · aciertos 92 %', color: 'success' })
+    expect(linea.texto).not.toContain('caché vencido')
   })
 
   test('toasts de contexto: una vez a los 80 %, otra a los 95 %, y se rearman bajo 80 %', async ($, on) => {
