@@ -703,7 +703,7 @@ async function anotarAlVolver(
 }
 
 /**
- * Elige la pestaña, la recuerda entre sesiones y lleva la fila de pestañas al borde de la ventana. Pulsarla de nuevo no cambia nada.
+ * Elige la pestaña, la recuerda entre sesiones y lleva la fila de pestañas al borde de la ventana. Elegir Consumo o Flujos (también de nuevo) relee sus datos.
  */
 async function elegirPestana($: EngineInterface, p: Pestana) {
   await update($, pestana, () => p)
@@ -721,6 +721,7 @@ async function elegirPestana($: EngineInterface, p: Pestana) {
     // Sin reloj no hay desplazamiento.
   }
   if (p === 'flujos') void releerFlujos($)
+  if (p === 'consumo') releerEnFondo($)
 }
 
 /**
@@ -1086,12 +1087,13 @@ export const register: Register = on => {
     }
     await releerConsumo($)
 
-    // Mueve la cuenta regresiva y suma lo que otras sesiones anotaron; no llama a ningún modelo.
+    // Mueve la cuenta regresiva y relee lo de la pestaña abierta (Consumo o Flujos); no llama a ningún modelo.
     $.clock.every(TICK_MS, () => {
       void $.clock.now().then(t => update($, ahora, () => t)).catch(() => undefined)
-      void releerConsumo($)
       void (async () => {
-        if ((await read($, pestana)) === 'flujos') await releerFlujos($)
+        const abierta = await read($, pestana)
+        if (abierta === 'flujos') await releerFlujos($)
+        else if (abierta === 'consumo') releerEnFondo($)
       })().catch(() => undefined)
     })
 

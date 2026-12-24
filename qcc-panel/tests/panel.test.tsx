@@ -5444,6 +5444,7 @@ describe('opencode en el panel', () => {
 
     // Consumo y Flujos no muestran el pulso: el timer no sube `fase`.
     expect(cabecera(await dibujar($, 'consumo'))).toBe('◆ QCC · panel● trabajando')
+    await esperar()
     expect(await avanzar(4)).toEqual([])
     await dibujar($, 'flujos')
     expect((await avanzar(4)).filter(([clave]) => clave === 'fase')).toEqual([])
@@ -5586,7 +5587,9 @@ describe('opencode en el panel', () => {
     await paso($, 'claude-opus-5-5', 'high', 'ag-Revisar API')
     await $.tool.call({ tool: 'Edit', file_path: 'src/a.ts' })
     await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 10, isAborted: false, turnId: 't' })
-    // El tick de 30 s vuelve a leer el consumo.
+    // Consumo abierta: el tick de 30 s vuelve a leer el consumo.
+    await dibujar($, 'consumo')
+    await esperar()
     await reloj.advance(30_000)
     await reloj.settle()
     await dibujarTodo($)

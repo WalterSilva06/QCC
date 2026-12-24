@@ -336,6 +336,7 @@ describe('pestaña Consumo', () => {
     const { escrituras, lecturas } = preparar(on, USO)
     await $.session.measure(MEDIDA)
     const ui = await montar($)
+    await esperar()
     const antes = { escrituras: escrituras.length, claves: lecturas.claves, cabecera: await cabecera(ui) }
 
     await ui.press({ key: 'periodo-semana' })
@@ -1130,14 +1131,19 @@ describe('pestaña Consumo: comparación con el periodo anterior', () => {
 
 describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () => {
   test('un consumo calculado para Semana no se dibuja bajo HOY; la relectura trae el de Hoy', async ($, on) => {
-    preparar(on, USO, undefined, { periodo: 'hoy', consumo: consumoGrande('semana', new Date(2026, 5, 12).getTime()) })
+    const { lecturas } = preparar(on, USO, undefined, { periodo: 'hoy', consumo: consumoGrande('semana', new Date(2026, 5, 12).getTime()) })
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
     const ui = await montar($)
 
     const nodos = tarjetaConsumo(await nodosDe(ui))
     expect(nodos.some(n => n.text.includes('4,4M'))).toBe(false)
     expect(await cabecera(ui)).toBe('')
 
-    await $.session.measure(MEDIDA)
+    soltar()
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^HOY 300k · sal 100k/)
     await ui.unmount()
   })
@@ -1149,6 +1155,7 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
     })
     await $.session.measure(MEDIDA)
     const ui = await montar($)
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^SEMANA 4,4M /)
 
     // La próxima relectura (de Semana) queda esperando en la lista de claves.
@@ -1176,6 +1183,7 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
     const { lecturas } = preparar(on, USO)
     await $.session.measure(MEDIDA)
     const ui = await montar($)
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
 
     let soltar = () => {}
@@ -1235,17 +1243,25 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
       dias: [{ inicio: new Date(2026, 5, 17).getTime(), total: 4_400_000 }],
     }
     // Con `periodo`, solo la forma decide que no se use.
-    const { estado } = preparar(on, USO, undefined, { sesion: viejo, consumo: { ...viejo, periodo: 'semana' } })
+    const { estado, lecturas } = preparar(on, USO, undefined, { periodo: 'semana', sesion: viejo, consumo: { ...viejo, periodo: 'semana' } })
 
     const ui = await montar($, { pulsar: false })
     expect((await nodosDe(ui)).some(n => n.text.includes('4,4M'))).toBe(false)
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
 
     await ui.press({ key: 'pestana-consumo' })
     expect(await ui.find({ type: 'Box', key: 'tarjeta-consumo' })).toBeDefined()
     expect(tarjetaConsumo(await nodosDe(ui)).some(n => n.text.includes('4,4M'))).toBe(false)
     expect(await cabecera(ui)).toBe('')
 
-    await $.session.measure(MEDIDA)
+    soltar()
+    await esperar()
+    // Actualiza un atom sin sembrar para que el panel se redibuje con lo que dejó la relectura.
+    await $.session.measure({ ...MEDIDA, changed: [] })
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
     expect(estado.get('consumo')?.value).toHaveProperty('tramos')
     expect(estado.get('sesion')?.value).toHaveProperty('cuentas')
@@ -1263,12 +1279,17 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
   ]
   for (const caso of casos) {
     test(`con ${caso.nombre} bajo HOY, opencode no llena la cabecera hasta releer`, async ($, on) => {
-      preparar(on, {}, DEEPSEEK, caso.sembrado)
+      const { lecturas } = preparar(on, {}, DEEPSEEK, caso.sembrado)
+      let soltar = () => {}
+      lecturas.retener = new Promise<void>(r => {
+        soltar = r
+      })
       const ui = await montar($)
       expect(await cabecera(ui)).toBe('')
       expect(filasModelos(await nodosDe(ui)).some(f => f.includes('DeepSeek'))).toBe(false)
 
-      await $.session.measure(MEDIDA)
+      soltar()
+      await esperar()
       expect(await cabecera(ui)).toMatch(/^HOY 182k · sal 0/)
       await ui.unmount()
     })
@@ -1290,6 +1311,7 @@ describe('pestaña Consumo: relectura en segundo plano', () => {
     motorResponde(on, 'claude-opus-5-5')
     await $.session.measure(MEDIDA)
     const ui = await montar($)
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
 
     let soltar = () => {}
@@ -1315,6 +1337,7 @@ describe('pestaña Consumo: relectura en segundo plano', () => {
     motorResponde(on, 'claude-opus-5-5')
     await $.session.measure(MEDIDA)
     const ui = await montar($)
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
 
     let soltar = () => {}
@@ -1346,6 +1369,7 @@ describe('pestaña Consumo: relectura en segundo plano', () => {
     motorResponde(on, 'claude-opus-5-5')
     await $.session.measure(MEDIDA)
     const ui = await montar($)
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^SEMANA 300k · sal 100k/)
 
     let soltar = () => {}
@@ -1362,6 +1386,75 @@ describe('pestaña Consumo: relectura en segundo plano', () => {
     }
     await esperar()
     expect((estado.get('consumo')?.value as { periodo?: string } | undefined)?.periodo).toBe('hoy')
+    await ui.unmount()
+  })
+})
+
+describe('pestaña Consumo: apertura y tick de 30 s', () => {
+  test('en Inicio el tick no relee el consumo', async ($, on) => {
+    const { lecturas, reloj } = preparar(on, USO)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    const antes = lecturas.claves
+    await reloj.advance(30_000)
+    await reloj.settle()
+    expect(lecturas.claves).toBe(antes)
+    await ui.unmount()
+  })
+
+  test('al abrir Consumo se relee lo que otra terminal anotó', async ($, on) => {
+    const { guardados, lecturas } = preparar(on, USO)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    const antes = lecturas.claves
+    guardados.set('uso:otra', { [HORA_ACTUAL]: { [K_SONNET]: [50_000, 20_000, 0, 0] } })
+    await ui.press({ key: 'pestana-consumo' })
+    await esperar()
+    expect(lecturas.claves).toBeGreaterThan(antes)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 370k · sal 120k/)
+    await ui.unmount()
+  })
+
+  test('con Consumo abierta el tick vuelve a leer el consumo', async ($, on) => {
+    const { lecturas, reloj } = preparar(on, USO)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($)
+    await esperar()
+    const antes = lecturas.claves
+    await reloj.advance(30_000)
+    await reloj.settle()
+    await esperar()
+    expect(lecturas.claves).toBeGreaterThan(antes)
+    await ui.unmount()
+  })
+
+  test('con una relectura retenida el tick no lanza otra a la vez', async ($, on) => {
+    const { lecturas, reloj } = preparar(on, USO)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    const antes = lecturas.claves
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
+    await ui.press({ key: 'pestana-consumo' })
+    await esperar()
+    expect(lecturas.claves).toBe(antes + 1)
+    try {
+      await reloj.advance(30_000)
+      await reloj.settle()
+      expect(lecturas.claves).toBe(antes + 1)
+    } finally {
+      soltar()
+    }
+    await esperar()
     await ui.unmount()
   })
 })
