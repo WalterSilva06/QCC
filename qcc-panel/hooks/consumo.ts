@@ -604,16 +604,26 @@ export function leerAgentesOpencode(valor: unknown): AgenteOpencode[] | null {
   return agentes
 }
 
-/** Lee los datos que deja la extensión panel-opencode; `null` si no tienen la forma esperada. */
-export function leerDatosOpencode(valor: unknown): DatosOpencode | null {
+/**
+ * Lee los datos que deja la extensión panel-opencode; `null` si no tienen la forma esperada.
+ * Con `conHistorial` en `false` valida `registro` sin copiarlo (queda `{}`) y no lee `porDia`.
+ */
+export function leerDatosOpencode(valor: unknown, conHistorial = true): DatosOpencode | null {
   if (!esObjetoPlano(valor)) return null
-  const registro = registroOpencodeValido(valor.registro)
+  let registro: RegistroOpencode | null
+  if (conHistorial) {
+    registro = registroOpencodeValido(valor.registro)
+  } else {
+    registro = esObjetoPlano(valor.registro) ? {} : null
+  }
   const sesion = registroOpencodeValido(valor.sesion)
   const agentes = leerAgentesOpencode(valor)
   if (registro === null || sesion === null || agentes === null) return null
   const datos: DatosOpencode = { registro, sesion, agentes }
-  const porDia = valor.porDia === undefined ? null : registroOpencodeValido(valor.porDia)
-  if (porDia !== null) datos.porDia = porDia
+  if (conHistorial) {
+    const porDia = valor.porDia === undefined ? null : registroOpencodeValido(valor.porDia)
+    if (porDia !== null) datos.porDia = porDia
+  }
   if (typeof valor.horas === 'number' && Number.isFinite(valor.horas) && valor.horas > 0) datos.horas = valor.horas
 
   return datos

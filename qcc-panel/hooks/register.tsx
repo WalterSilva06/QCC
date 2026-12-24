@@ -1390,7 +1390,7 @@ export const register: Register = on => {
     const paso = (await read($, fase)) ?? 0
     let datos: DatosOpencode | null = null
     try {
-      datos = leerDatosOpencode(await read($, datosOpencode))
+      datos = leerDatosOpencode(await read($, datosOpencode), pestanaValida(pestGuardada) === 'consumo')
     } catch {
       // Sin la extensión, el panel se dibuja como sin opencode.
     }
@@ -1680,11 +1680,6 @@ export const register: Register = on => {
       </Box>
     )
 
-    // La sesión unida por modelo·esfuerzo: la tabla de Inicio.
-    const sesionUnida = ses === null ? null : unirOrigenes(ses)
-    const sesionCon = conOpencode(sesionUnida, datos?.sesion, 'sub', 0, t)
-    const sesionVista = sesionCon.semana
-    const clavesSesion = clavesDeOpencode(datos?.sesion)
     const estadoSesion = corriendoOpencode > 0 ? 'activo' : estadoDeFila(act ?? {}, Object.keys(act ?? {}), t)
 
     /** La cabecera del panel, en todas las vistas: el nombre y el estado de la sesión (el de su petición más activa, tenga o no fila). */
@@ -1736,77 +1731,6 @@ export const register: Register = on => {
           })
         )}
       </Box>,
-    )
-
-    let raiz = ''
-    if (pest === 'agentes') {
-      try {
-        raiz = (await $.session.root()) ?? ''
-      } catch {
-        // Sin raíz, las rutas salen enteras.
-      }
-    }
-
-    /**
-     * La pestaña «Agentes»: el resumen, por subagente una línea con el glifo de su estado, el rol, el tiempo y las herramientas y debajo su
-     * descripción (primero los que están en curso o esperando y después los terminados, y dentro de cada grupo el más reciente primero), y los
-     * archivos tocados, de lo más reciente a lo más viejo.
-     */
-    const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [], raiz)
-    const bloqueAgentes = (
-      <Box key="agentes-bloque" flexDirection="column">
-        {tarjeta(
-          'tarjeta-agentes',
-          'permission',
-          <Box key="agentes" flexDirection="column">
-            {/* El resumen hace de título de la tarjeta. */}
-            <Text bold color="permission" wrap="truncate-end">
-              {lineasAgentes.resumen}
-            </Text>
-            {lineasAgentes.agentes.map((a, i) => (
-              <Box key={`agente-${i}`} flexDirection="column">
-                <Box>
-                  <Text color={a.color}>{`${a.glifo} `}</Text>
-                  <Box flexGrow={1}>
-                    <Text bold wrap="truncate-end">{a.rol}</Text>
-                  </Box>
-                  <Box flexShrink={0}>
-                    <Text dimColor>{a.cola}</Text>
-                  </Box>
-                </Box>
-                {a.descripcion !== '' && (
-                  <Text dimColor wrap="truncate-end">
-                    {`  ${a.descripcion}`}
-                  </Text>
-                )}
-                {a.detalle !== '' && (
-                  <Text dimColor wrap="truncate-end">
-                    {a.detalle}
-                  </Text>
-                )}
-              </Box>
-            ))}
-          </Box>,
-        )}
-        {lineasAgentes.archivos.length > 0 &&
-          tarjeta(
-            'tarjeta-archivos',
-            'success',
-            <Box key="agentes-archivos" flexDirection="column">
-              <Text bold color="success">
-                Archivos tocados
-              </Text>
-              {lineasAgentes.archivos.map((a, i) => (
-                <Box key={`archivo-${i}`}>
-                  <Text wrap="truncate-end">{a.ruta}</Text>
-                  <Box flexShrink={0}>
-                    <Text dimColor>{a.cola}</Text>
-                  </Box>
-                </Box>
-              ))}
-            </Box>,
-          )}
-      </Box>
     )
 
     /**
@@ -1880,6 +1804,75 @@ export const register: Register = on => {
 
     // Cada pestaña dibuja la fila de pestañas y solo su contenido; `pestana-inicio` vuelve a «Inicio».
     if (pest === 'agentes') {
+      let raiz = ''
+      try {
+        raiz = (await $.session.root()) ?? ''
+      } catch {
+        // Sin raíz, las rutas salen enteras.
+      }
+
+      /**
+       * La pestaña «Agentes»: el resumen, por subagente una línea con el glifo de su estado, el rol, el tiempo y las herramientas y debajo su
+       * descripción (primero los que están en curso o esperando y después los terminados, y dentro de cada grupo el más reciente primero), y los
+       * archivos tocados, de lo más reciente a lo más viejo.
+       */
+      const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [], raiz)
+      const bloqueAgentes = (
+        <Box key="agentes-bloque" flexDirection="column">
+          {tarjeta(
+            'tarjeta-agentes',
+            'permission',
+            <Box key="agentes" flexDirection="column">
+              {/* El resumen hace de título de la tarjeta. */}
+              <Text bold color="permission" wrap="truncate-end">
+                {lineasAgentes.resumen}
+              </Text>
+              {lineasAgentes.agentes.map((a, i) => (
+                <Box key={`agente-${i}`} flexDirection="column">
+                  <Box>
+                    <Text color={a.color}>{`${a.glifo} `}</Text>
+                    <Box flexGrow={1}>
+                      <Text bold wrap="truncate-end">{a.rol}</Text>
+                    </Box>
+                    <Box flexShrink={0}>
+                      <Text dimColor>{a.cola}</Text>
+                    </Box>
+                  </Box>
+                  {a.descripcion !== '' && (
+                    <Text dimColor wrap="truncate-end">
+                      {`  ${a.descripcion}`}
+                    </Text>
+                  )}
+                  {a.detalle !== '' && (
+                    <Text dimColor wrap="truncate-end">
+                      {a.detalle}
+                    </Text>
+                  )}
+                </Box>
+              ))}
+            </Box>,
+          )}
+          {lineasAgentes.archivos.length > 0 &&
+            tarjeta(
+              'tarjeta-archivos',
+              'success',
+              <Box key="agentes-archivos" flexDirection="column">
+                <Text bold color="success">
+                  Archivos tocados
+                </Text>
+                {lineasAgentes.archivos.map((a, i) => (
+                  <Box key={`archivo-${i}`}>
+                    <Text wrap="truncate-end">{a.ruta}</Text>
+                    <Box flexShrink={0}>
+                      <Text dimColor>{a.cola}</Text>
+                    </Box>
+                  </Box>
+                ))}
+              </Box>,
+            )}
+        </Box>
+      )
+
       return (
         <Box flexDirection="column">
           {cabeceraPanel}
@@ -2303,6 +2296,12 @@ export const register: Register = on => {
         </Box>
       )
     }
+
+    // La sesión unida por modelo·esfuerzo: la tabla de Inicio.
+    const sesionUnida = ses === null ? null : unirOrigenes(ses)
+    const sesionCon = conOpencode(sesionUnida, datos?.sesion, 'sub', 0, t)
+    const sesionVista = sesionCon.semana
+    const clavesSesion = clavesDeOpencode(datos?.sesion)
 
     /**
      * La cabecera de «Esta sesión»: «SESIÓN  Opus 5.5 · high», el modelo con el esfuerzo. El total de la sesión va en

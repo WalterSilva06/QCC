@@ -100,6 +100,49 @@ describe('leerDatosOpencode', () => {
       ],
     })
   })
+
+  const conHistorial = {
+    registro: { '1000': { 'DeepSeek 4.1|medium': [1, 2, 3, 4] } },
+    porDia: { '1000': { 'DeepSeek 4.1|medium': [5, 6, 7, 8] } },
+    horas: 2,
+    sesion: { '1000': { 'DeepSeek 4.1|medium': [5, 0, 0, 0] } },
+    agentes: [
+      { id: 's1', titulo: 't', modelo: 'DeepSeek 4.1', esfuerzo: 'medium', desde: 10, fin: 20, estado: 'listo', salida: 5, total: 9 },
+    ],
+  }
+
+  test('sin historial valida registro sin copiarlo, ignora porDia y conserva el resto', () => {
+    const completo = leerDatosOpencode(conHistorial)
+    const sinHistorial = leerDatosOpencode(conHistorial, false)
+
+    expect(sinHistorial).toEqual({
+      registro: {},
+      horas: completo?.horas,
+      sesion: completo?.sesion,
+      agentes: completo?.agentes,
+    })
+    expect(sinHistorial).not.toHaveProperty('porDia')
+    expect(sinHistorial?.horas).toBe(2)
+    expect(sinHistorial?.sesion).toEqual(completo?.sesion)
+    expect(sinHistorial?.agentes).toEqual(completo?.agentes)
+  })
+
+  test('sin historial un registro inválido devuelve null', () => {
+    expect(leerDatosOpencode({ ...conHistorial, registro: 1 }, false)).toBeNull()
+    expect(leerDatosOpencode({ ...conHistorial, registro: [] }, false)).toBeNull()
+  })
+
+  test('con historial por defecto conserva registro y porDia', () => {
+    const datos = leerDatosOpencode(conHistorial)
+
+    expect(datos).toEqual({
+      registro: conHistorial.registro,
+      porDia: conHistorial.porDia,
+      horas: 2,
+      sesion: conHistorial.sesion,
+      agentes: conHistorial.agentes,
+    })
+  })
 })
 
 describe('conOpencode', () => {
