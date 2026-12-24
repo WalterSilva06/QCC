@@ -283,6 +283,8 @@ declare module 'claude-code' {
       flujos?: CorridaFlujo[] | 'error' | null
       /** Por qué falló la última lectura de los registros; null si fue buena. */
       fallaFlujos?: string | null
+      /** La última lectura del consumo guardado falló. */
+      fallaConsumo?: boolean
     }
   }
 }

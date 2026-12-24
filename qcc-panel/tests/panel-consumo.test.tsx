@@ -1459,6 +1459,107 @@ describe('pestaña Consumo: apertura y tick de 30 s', () => {
   })
 })
 
+describe('pestaña Consumo: lectura fallida del store', () => {
+  test('si falla sin datos previos, dice que no se pudo leer y no leyendo consumo…', async ($, on) => {
+    const { lecturas } = preparar(on, {}, undefined, {}, undefined, undefined, () => true)
+    const ui = await montar($)
+    await esperar()
+    const nodos = await nodosDe(ui)
+    const textos = nodos.map(n => n.text)
+    expect(textos).toContain('no se pudo leer el consumo; se reintenta solo')
+    expect(textos).not.toContain('leyendo consumo…')
+    const aviso = nodos.find(n => n.type === 'Text' && n.text === 'no se pudo leer el consumo; se reintenta solo')
+    expect(aviso?.props.wrap).toBe('wrap')
+    expect(lecturas.claves).toBe(0)
+    await ui.unmount()
+  })
+
+  test('si falla con datos previos, conserva las cifras y muestra sin actualizar', async ($, on) => {
+    const { lecturas } = preparar(
+      on,
+      USO,
+      undefined,
+      { periodo: 'semana', consumo: consumoGrande('semana', new Date(2026, 5, 12).getTime()) },
+      undefined,
+      undefined,
+      () => true,
+    )
+    const ui = await montar($)
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^SEMANA 4,4M /)
+    const aviso = (await nodosDe(ui)).find(n => n.type === 'Text' && n.text === 'sin actualizar: no se pudo leer el consumo')
+    expect(aviso?.props.color).toBe('warning')
+    expect(aviso?.props.wrap).toBe('wrap')
+    expect(lecturas.claves).toBe(0)
+    await ui.unmount()
+  })
+
+  test('la lectura siguiente que funciona quita el aviso de sin actualizar', async ($, on) => {
+    const fallando = { si: true }
+    const { lecturas, reloj } = preparar(
+      on,
+      USO,
+      undefined,
+      { periodo: 'semana', consumo: consumoGrande('semana', new Date(2026, 5, 12).getTime()) },
+      undefined,
+      undefined,
+      () => fallando.si,
+    )
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($)
+    await esperar()
+    expect((await nodosDe(ui)).some(n => n.text === 'sin actualizar: no se pudo leer el consumo')).toBe(true)
+
+    fallando.si = false
+    await reloj.advance(30_000)
+    await reloj.settle()
+    await esperar()
+    const nodos = await nodosDe(ui)
+    expect(nodos.some(n => n.text === 'sin actualizar: no se pudo leer el consumo')).toBe(false)
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k /)
+    expect(lecturas.claves).toBeGreaterThan(0)
+    await ui.unmount()
+  })
+
+  test('sin filas en el periodo, el aviso va encima de sin consumo en este periodo', async ($, on) => {
+    const vacio = { ...resumir([], new Date(2026, 5, 12).getTime(), AHORA), periodo: 'semana' }
+    preparar(on, {}, undefined, { periodo: 'semana', consumo: vacio }, undefined, undefined, () => true)
+    const ui = await montar($)
+    await esperar()
+    const nodos = await nodosDe(ui)
+    expect(nodos.find(n => n.key === 'consumo-vacio')?.props.flexDirection).toBe('column')
+    const textos = nodos.filter(n => n.type === 'Text').map(n => n.text)
+    const i = textos.indexOf('sin actualizar: no se pudo leer el consumo')
+    expect(i).toBeGreaterThan(-1)
+    expect(textos[i + 1]).toBe('sin consumo en este periodo')
+    await ui.unmount()
+  })
+
+  test('el aviso de sin actualizar descuenta sus filas de las de modelos', async ($, on) => {
+    const modelos = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+    const esfuerzos = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+    const porClave = Object.fromEntries(
+      modelos.flatMap((m, i) => esfuerzos.map((e, j) => [clave(m, e), [100_000 * (i * 5 + j + 1), 0, 0, 0]])),
+    )
+    const fallando = { si: false }
+    preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } }, null, {}, undefined, undefined, () => fallando.si)
+    const filas = async () => {
+      await $.session.measure(MEDIDA)
+      const ui = await montar($, { bodyRows: 40 })
+      await esperar()
+      const nodos = await nodosDe(ui)
+      await ui.unmount()
+
+      return filasModelos(nodos).length
+    }
+
+    const sinFallo = await filas()
+    fallando.si = true
+    expect(sinFallo - (await filas())).toBe(1 + Math.ceil('sin actualizar: no se pudo leer el consumo'.length / 40))
+  })
+})
+
 describe('metadatos por sesión del consumo', () => {
   test('una respuesta anota meta:<sesión> con cuenta y proyecto y suma las de la misma hora', async ($, on) => {
     const { guardados } = preparar(on, {})

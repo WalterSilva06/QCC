@@ -131,6 +131,7 @@ const pestana = atom({ plugin: 'panel', key: 'pestana' } as const, 'inicio')
 const periodo = atom({ plugin: 'panel', key: 'periodo' } as const, 'semana')
 const flujos = atom({ plugin: 'panel', key: 'flujos' } as const, null)
 const fallaFlujos = atom({ plugin: 'panel', key: 'fallaFlujos' } as const, null)
+const fallaConsumo = atom({ plugin: 'panel', key: 'fallaConsumo' } as const, false)
 const actividad = atom({ plugin: 'panel', key: 'actividad' } as const, {})
 const home = atom({ plugin: 'panel', key: 'home' } as const, null)
 const cache = atom({ plugin: 'panel', key: 'cache' } as const, null)
@@ -163,6 +164,9 @@ const COLORES_TOKENS = [['entrada', 'claude'], ['salida', 'success'], ['leída',
 
 /** Fondo de lo vacío de las barras: un relleno liso, porque cada terminal dibuja `░` a su manera. */
 const FONDO_VACIO = 'userMessageBackground'
+
+/** Aviso de Consumo cuando falla la relectura y conserva las cifras anteriores. */
+const SIN_ACTUALIZAR_CONSUMO = 'sin actualizar: no se pudo leer el consumo'
 
 /** Columnas de las cifras de cada fila: total (7) + salida (7). */
 const COLUMNAS_CIFRAS = 14
@@ -288,7 +292,8 @@ async function anotarMetadatosLimites($: EngineInterface, limites: readonly Sess
  * y, aparte, solo la clave de esta sesión, entera. Con mes, año o todo lee además el
  * archivo mensual del rango; hoy y semana no lo tocan. En Semana aparta las sesiones
  * cuyo `meta:` dice otra cuenta (su total va a `otraCuenta`), suma las respuestas de
- * las incluidas y nunca excluye la propia.
+ * las incluidas y nunca excluye la propia. Un fallo conserva las cifras y anota
+ * `fallaConsumo`.
  */
 async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
   try {
@@ -399,10 +404,24 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
     }
     let escribir = true
     if (periodoElegido === undefined) escribir = ((await read($, periodo)) ?? 'semana') === p
-    if (escribir) await update($, consumo, () => (anterior === null ? base : { ...base, anterior }))
+    if (escribir) {
+      await update($, consumo, () => (anterior === null ? base : { ...base, anterior }))
+      try {
+        const fallo = (await read($, fallaConsumo)) ?? false
+        if (fallo) await update($, fallaConsumo, () => false)
+      } catch {
+        // Sin estado no se puede quitar el aviso; las cifras recién leídas valen igual.
+      }
+    }
     await update($, sesion, () => resumir([deEsta], 0))
   } catch {
-    // Sin store la sección queda como estaba.
+    // Conserva las cifras de la última lectura y anota `fallaConsumo`.
+    try {
+      const fallo = (await read($, fallaConsumo)) ?? false
+      if (!fallo) await update($, fallaConsumo, () => true)
+    } catch {
+      // Sin estado el panel sigue con lo que tenía.
+    }
   }
 }
 
@@ -1356,6 +1375,7 @@ export const register: Register = on => {
     const pestGuardada = (await read($, pestana)) ?? 'inicio'
     const corridasFlujos = (await read($, flujos)) ?? null
     const fallaLeida = (await read($, fallaFlujos)) ?? null
+    const fallaConsumoLeida = (await read($, fallaConsumo)) ?? false
     const cac = (await read($, cache)) ?? null
     const ags = (await read($, agentes)) ?? []
     const arcs = (await read($, archivos)) ?? []
@@ -2020,7 +2040,10 @@ export const register: Register = on => {
         filasPestanasExtra -
         lineasTitulos -
         (conDatos ? filasColores.length + filasOrigen.length : 0) -
-        (aviso !== null ? 1 + Math.ceil(aviso.length / Math.max(1, interior)) : 0)
+        (aviso !== null ? 1 + Math.ceil(aviso.length / Math.max(1, interior)) : 0) -
+        (fallaConsumoLeida && sem !== null
+          ? 1 + Math.ceil(SIN_ACTUALIZAR_CONSUMO.length / Math.max(1, interior))
+          : 0)
       const N = Math.min(10, Math.max(3, filasLibres))
       const ev = conDatos && vista !== null && vista.tramos.length > 0
         ? evolucion(vista.tramos, vista.unidad, Math.max(1, ancho - ANCHO_MAXIMO), 4, t)
@@ -2071,13 +2094,37 @@ export const register: Register = on => {
                 </Box>
               )}
               {!conDatos ? (
-                <Box key="consumo-vacio" marginTop={1}>
-                  <Text dimColor>
-                    {sem === null ? 'leyendo consumo…' : per === 'todo' ? 'sin respuestas anotadas todavía' : 'sin consumo en este periodo'}
-                  </Text>
+                <Box key="consumo-vacio" flexDirection="column" marginTop={1}>
+                  {sem === null ? (
+                    fallaConsumoLeida ? (
+                      <Text dimColor wrap="wrap">
+                        no se pudo leer el consumo; se reintenta solo
+                      </Text>
+                    ) : (
+                      <Text dimColor>leyendo consumo…</Text>
+                    )
+                  ) : (
+                    <>
+                      {fallaConsumoLeida && (
+                        <Text key="consumo-sin-actualizar" color="warning" wrap="wrap">
+                          {SIN_ACTUALIZAR_CONSUMO}
+                        </Text>
+                      )}
+                      <Text dimColor>
+                        {per === 'todo' ? 'sin respuestas anotadas todavía' : 'sin consumo en este periodo'}
+                      </Text>
+                    </>
+                  )}
                 </Box>
               ) : (
                 <Box key="consumo-datos" flexDirection="column">
+                  {fallaConsumoLeida && (
+                    <Box key="consumo-sin-actualizar" marginTop={1}>
+                      <Text color="warning" wrap="wrap">
+                        {SIN_ACTUALIZAR_CONSUMO}
+                      </Text>
+                    </Box>
+                  )}
                   {ev !== null && (
                     <Box key="consumo-evolucion" flexDirection="column" marginTop={1}>
                       {ev.filas.map((linea, i) => {
