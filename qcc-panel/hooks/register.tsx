@@ -47,6 +47,7 @@ import {
   relleno,
   repartir,
   resumenContexto,
+  textoCache,
   tokens,
   tono,
   tonoCompactacion,
@@ -2430,16 +2431,18 @@ export const register: Register = on => {
     const lineaCtx = lineaContexto(m, interior)
     const resumen = d === null ? null : resumenContexto(d)
     // El caché del prompt: cuenta regresiva a su vencimiento (el TTL de la última respuesta, 5 min o 1 h) y tasa de aciertos.
-    // Tras ⏱ van dos espacios: la terminal lo dibuja ancho y con uno solo se pega al texto.
     const quedaCache = restante(cac, t)
     const aciertos = tasaAciertos(cac)
-    const textoCache =
+    const lineaDeCache =
       cac === null || quedaCache === null
         ? 'caché: tras la 1.ª respuesta'
-        : `${quedaCache === 0 ? 'caché vencido' : `caché ⏱  ${falta(t, cac.t + (cac.ttl ?? TTL_CACHE_MS))}`}${aciertos === null ? '' : ` · aciertos ${aciertos} %`}`
+        : textoCache(quedaCache === 0 ? null : falta(t, cac.t + (cac.ttl ?? TTL_CACHE_MS)), aciertos, interior)
     const colorCache = quedaCache === null ? undefined : quedaCache === 0 ? 'error' : quedaCache <= 60_000 ? 'warning' : 'success'
     const barraAncha = d !== null && lineaCtx.medido
     const anchoBarra = barraAncha ? Math.max(3, interior - lineaCtx.etiqueta.length - 1) : lineaCtx.barra.length
+    const compactaTexto = resumen !== null && resumen.compacta ? `╰ compacta en ${tokens(resumen.punto)}` : ''
+    const faltanTexto = resumen !== null && resumen.compacta ? `faltan ${tokens(Math.max(0, resumen.punto - resumen.usados))}` : ''
+    const compactacionEnColumna = compactaTexto.length + faltanTexto.length + 1 > interior
     // El borde del contexto lleva el tono de la compactación (o el de la medición sin desglose).
     const colorContexto: Color =
       resumen !== null ? tonoCompactacion(resumen.porcentaje) : lineaCtx.medido && m?.porcentaje !== undefined ? tono(m.porcentaje) : 'subtle'
@@ -2485,16 +2488,20 @@ export const register: Register = on => {
               </Box>
             )}
             {resumen !== null && resumen.compacta && (
-              <Box key="compactacion-ctx" justifyContent="space-between">
-                <Text dimColor>{`╰ compacta en ${tokens(resumen.punto)}`}</Text>
-                <Text dimColor>{`faltan ${tokens(Math.max(0, resumen.punto - resumen.usados))}`}</Text>
+              <Box
+                key="compactacion-ctx"
+                flexDirection={compactacionEnColumna ? 'column' : 'row'}
+                justifyContent={compactacionEnColumna ? 'flex-start' : 'space-between'}
+              >
+                <Text dimColor>{compactaTexto}</Text>
+                <Text dimColor>{faltanTexto}</Text>
               </Box>
             )}
             <Box key="cache-ctx">
               {colorCache === undefined ? (
-                <Text dimColor wrap="truncate-end">{textoCache}</Text>
+                <Text dimColor wrap="truncate-end">{lineaDeCache}</Text>
               ) : (
-                <Text color={colorCache} wrap="truncate-end">{textoCache}</Text>
+                <Text color={colorCache} wrap="truncate-end">{lineaDeCache}</Text>
               )}
             </Box>
 

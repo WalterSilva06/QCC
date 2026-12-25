@@ -1,8 +1,37 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { barraApilada, columnas, disposicionColumnas, etiquetasAlineadas, periodoValido, pestanaValida } from '../hooks/formato'
+import { barraApilada, columnas, disposicionColumnas, etiquetasAlineadas, periodoValido, pestanaValida, textoCache } from '../hooks/formato'
 
 describe('formato puro de consumo', () => {
+  test('textoCache: variantes de más larga a más corta según el ancho', () => {
+    expect(textoCache('en 54 min', 92, 60)).toBe('caché ⏱  en 54 min · aciertos 92 %')
+    expect(textoCache('en menos de 1 min', 92, 60)).toBe('caché ⏱  en menos de 1 min · aciertos 92 %')
+    expect(textoCache(null, 92, 60)).toBe('caché vencido · aciertos 92 %')
+
+    expect(textoCache('en 54 min', 92, 40)).toBe('caché ⏱  en 54 min · aciertos 92 %')
+    expect(textoCache('en menos de 1 min', 92, 40)).toBe('caché ⏱  <1 min · aciertos 92 %')
+    expect(textoCache(null, 92, 40)).toBe('caché vencido · aciertos 92 %')
+
+    expect(textoCache('en 54 min', 92, 28)).toBe('caché ⏱  54 min · ac. 92 %')
+    expect(textoCache('en menos de 1 min', 92, 28)).toBe('caché ⏱  <1 min · ac. 92 %')
+    expect(textoCache(null, 92, 28)).toBe('caché vencido · ac. 92 %')
+
+    expect(textoCache('en 54 min', 100, 28)).toBe('caché ⏱  54 min · ac. 100 %')
+    expect(textoCache('en menos de 1 min', 100, 28)).toBe('caché ⏱  <1 min · ac. 100 %')
+    expect(textoCache(null, 100, 28)).toBe('caché vencido · ac. 100 %')
+
+    for (const aciertos of [92, 100]) {
+      for (const cuenta of ['en 54 min', 'en menos de 1 min', null]) {
+        const texto = textoCache(cuenta, aciertos, 28)
+        expect(texto.length + (texto.includes('⏱') ? 1 : 0)).toBeLessThanOrEqual(28)
+      }
+    }
+
+    expect(textoCache('en 54 min', null, 60)).toBe('caché ⏱  en 54 min')
+    expect(textoCache(null, null, 28)).toBe('caché vencido')
+    expect(textoCache('en 54 min', 92, 5)).toBe('caché ⏱  54 min · ac. 92 %')
+  })
+
   test('pestanaValida: inicio, consumo, agentes y flujos; semana guardado da consumo; basura da inicio', () => {
     expect(pestanaValida('inicio')).toBe('inicio')
     expect(pestanaValida('consumo')).toBe('consumo')

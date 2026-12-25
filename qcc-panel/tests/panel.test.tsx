@@ -2172,6 +2172,23 @@ describe('consumo', () => {
     await ui.unmount()
   })
 
+  test('Contexto angosto: la compactación va en columna con los dos textos completos', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    await $.session.measure(MEDIDA)
+
+    const angosto = { ...PANE, props: { ...PANE.props, bodyColumns: 28 + MARCO } }
+    const ui = await $.ui.mount({ ...angosto, surface: 'terminal' })
+    const caja = await ui.find({ type: 'Box', key: 'compactacion-ctx' })
+    const textos = await ui.findAll({ type: 'Text' })
+
+    expect(caja?.props.flexDirection).toBe('column')
+    expect(textos.some(t => t.text === '╰ compacta en 167k')).toBe(true)
+    expect(textos.some(t => t.text === 'faltan 76,9k')).toBe(true)
+    await ui.unmount()
+  })
+
   test('Inicio sin medición ni desglose: la fila ctx dibuja la barra vacía con su fondo, cifra «—» y la cola', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -4411,7 +4428,7 @@ describe('caché y contexto en el panel', () => {
     expect(await lineaCache($)).toEqual({ texto: 'caché ⏱  en 3 min · aciertos 92 %', color: 'success' })
 
     reloj.t = AHORA + 250_000
-    expect(await lineaCache($)).toEqual({ texto: 'caché ⏱  en menos de 1 min · aciertos 92 %', color: 'warning' })
+    expect(await lineaCache($)).toEqual({ texto: 'caché ⏱  <1 min · aciertos 92 %', color: 'warning' })
 
     reloj.t = AHORA + 300_000
     expect(await lineaCache($)).toEqual({ texto: 'caché vencido · aciertos 92 %', color: 'error' })

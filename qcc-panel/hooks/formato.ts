@@ -204,6 +204,31 @@ export function duracion(ms: number): string {
   return s > 0 ? `${min} min ${s} s` : `${min} min`
 }
 
+/**
+ * La línea del caché del prompt ajustada a `ancho`: `cuenta` es lo que da `falta` (`en 54 min`, `en menos de 1 min`) o `null`
+ * si venció, y `aciertos`, el % o `null` (se omite esa parte). Prueba variantes de más larga a más corta —quita `en `, acorta
+ * `en menos de 1 min` a `<1 min` y `aciertos` a `ac.`— y devuelve la primera que cabe; si ninguna cabe, la última. Tras ⏱ van
+ * dos espacios: la terminal lo dibuja ancho y con uno solo se pega al texto.
+ */
+export function textoCache(cuenta: string | null, aciertos: number | null, ancho: number): string {
+  const parte = (rotulo: string) => (aciertos === null ? '' : ` · ${rotulo} ${aciertos} %`)
+  const celdas = (t: string) => t.length + (t.includes('⏱') ? 1 : 0)
+  const variantes =
+    cuenta === null
+      ? [`caché vencido${parte('aciertos')}`, `caché vencido${parte('ac.')}`]
+      : (() => {
+          const corta = cuenta === 'en menos de 1 min' ? '<1 min' : cuenta.replace(/^en /, '')
+
+          return [
+            `caché ⏱  ${cuenta}${parte('aciertos')}`,
+            `caché ⏱  ${corta}${parte('aciertos')}`,
+            `caché ⏱  ${corta}${parte('ac.')}`,
+          ]
+        })()
+
+  return variantes.find(v => celdas(v) <= ancho) ?? variantes[variantes.length - 1]
+}
+
 export function nombreCorto(kind: string): string {
   if (kind === 'five_hour') return '5h'
   if (kind === 'seven_day') return 'sem'
