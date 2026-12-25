@@ -988,12 +988,14 @@ describe('pestaña Consumo: comparación con el periodo anterior', () => {
     await $.session.measure(MEDIDA)
     const ui = await montar($)
     await ui.press({ key: 'periodo-hoy' })
+    await esperar()
     expect(await cabecera(ui)).toMatch(/^HOY 118k · sal 0 +▲ 18 % vs ayer$/)
     await ui.unmount()
 
     guardados.set('uso:s1', { [HORA_ACTUAL]: { [K_HAIKU]: [118_000, 0, 0, 0] } })
     await $.session.measure(MEDIDA)
     const sinAyer = await montar($)
+    await esperar()
     const titulo = await cabecera(sinAyer)
     expect(titulo).toMatch(/^HOY 118k · sal 0/)
     expect(titulo).not.toContain('vs')
@@ -1004,6 +1006,7 @@ describe('pestaña Consumo: comparación con el periodo anterior', () => {
   async function cabeceraDe($: Engine, key: string) {
     const ui = await montar($)
     await ui.press({ key })
+    await esperar()
     const titulo = await cabecera(ui)
     await ui.unmount()
 
@@ -1173,6 +1176,7 @@ describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () =>
 
     soltar()
     await lenta
+    await esperar()
     const titulo = await cabecera(ui)
     expect(titulo).not.toContain('4,4M')
     expect(titulo).toMatch(/^$|^HOY 300k /)
@@ -1414,6 +1418,132 @@ describe('pestaña Consumo: relectura en segundo plano', () => {
     }
     await esperar()
     expect((estado.get('consumo')?.value as { periodo?: string } | undefined)?.periodo).toBe('hoy')
+    await ui.unmount()
+  })
+})
+
+describe('relectura fuera de Consumo', () => {
+  test('en Inicio una respuesta no lee lo de otra sesión y actualiza «Esta sesión»', async ($, on) => {
+    const { lecturas } = preparar(on, {
+      'uso:s1': {},
+      'uso:otra': { [HORA_ACTUAL]: { [K_SONNET]: [40_000, 0, 0, 0] } },
+      'meta:otra': { cuenta: 'otra', proyecto: 'P', respuestas: { [String(HORA_ACTUAL)]: 1 }, limites: [] },
+    })
+    motorSesion(on)
+    motorResponde(on, 'claude-opus-5-5')
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    const antes = {
+      usoOtra: lecturas.porClave['uso:otra'] ?? 0,
+      metaOtra: lecturas.porClave['meta:otra'] ?? 0,
+    }
+
+    await paso($, 'claude-opus-5-5', 'high')
+    expect(lecturas.porClave['uso:otra'] ?? 0).toBe(antes.usoOtra)
+    expect(lecturas.porClave['meta:otra'] ?? 0).toBe(antes.metaOtra)
+    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('100k · sal 2k · total incluye caché')
+    await ui.unmount()
+  })
+
+  test('en Inicio session.measure no lee lo de otra sesión y actualiza «Esta sesión»', async ($, on) => {
+    const { guardados, lecturas } = preparar(on, {
+      'uso:s1': { [HORA_ACTUAL]: { [K_HAIKU]: [10_000, 0, 0, 0] } },
+      'uso:otra': { [HORA_ACTUAL]: { [K_SONNET]: [40_000, 0, 0, 0] } },
+      'meta:otra': { cuenta: 'otra', proyecto: 'P', respuestas: { [String(HORA_ACTUAL)]: 1 }, limites: [] },
+    })
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('10k · total incluye caché')
+    const antes = {
+      usoOtra: lecturas.porClave['uso:otra'] ?? 0,
+      metaOtra: lecturas.porClave['meta:otra'] ?? 0,
+    }
+
+    guardados.set('uso:s1', { [HORA_ACTUAL]: { [K_OPUS]: [250_000, 50_000, 0, 0] } })
+    await $.session.measure(MEDIDA)
+    await esperar()
+    expect(lecturas.porClave['uso:otra'] ?? 0).toBe(antes.usoOtra)
+    expect(lecturas.porClave['meta:otra'] ?? 0).toBe(antes.metaOtra)
+    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('300k · sal 50k · total incluye caché')
+    await ui.unmount()
+  })
+
+  test('con periodo todo y en Inicio, una respuesta conserva lo de los archivos propios y no lee los ajenos', async ($, on) => {
+    const MAYO = new Date(2026, 4, 10).getTime()
+    const ABRIL = new Date(2026, 3, 8).getTime()
+    const MARZO = new Date(2026, 2, 5).getTime()
+    const { lecturas } = preparar(on, {
+      'prefs:periodo': 'todo',
+      'uso:s1': {},
+      'archivo:2026-05:s1': { s1: { [MAYO]: { [K_SONNET]: [70_000, 0, 0, 0] } } },
+      'archivo:2026-04': { s1: { [ABRIL]: { [K_HAIKU]: [30_000, 0, 0, 0] } } },
+      'archivo:2026-03:otra': { otra: { [MARZO]: { [K_OPUS]: [900_000, 0, 0, 0] } } },
+    })
+    motorSesion(on)
+    motorResponde(on, 'claude-opus-5-5')
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    const antes = {
+      ajeno: lecturas.porClave['archivo:2026-03:otra'] ?? 0,
+      propioMayo: lecturas.porClave['archivo:2026-05:s1'] ?? 0,
+    }
+
+    await paso($, 'claude-opus-5-5', 'high')
+    expect(lecturas.porClave['archivo:2026-03:otra'] ?? 0).toBe(antes.ajeno)
+    expect(lecturas.porClave['archivo:2026-05:s1'] ?? 0).toBeGreaterThan(antes.propioMayo)
+    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('200k · sal 2k · total incluye caché')
+    await ui.unmount()
+  })
+
+  test('tras una respuesta en Inicio, abrir Consumo relee lo de otra sesión', async ($, on) => {
+    const { guardados } = preparar(on, {
+      'uso:s1': USO['uso:s1'],
+      'uso:otra': { [HORA_ACTUAL]: { [K_SONNET]: [50_000, 0, 0, 0] } },
+    })
+    motorSesion(on)
+    motorResponde(on, 'claude-opus-5-5')
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    await paso($, 'claude-opus-5-5', 'high')
+    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('400k · sal 102k · total incluye caché')
+
+    guardados.set('uso:otra', { [HORA_ACTUAL]: { [K_SONNET]: [150_000, 0, 0, 0] } })
+    await ui.press({ key: 'pestana-consumo' })
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^SEMANA 550k · sal 102k/)
+    await ui.unmount()
+  })
+
+  test('con Consumo abierta y la lectura retenida, session.measure termina sin esperarla', async ($, on) => {
+    const { lecturas } = preparar(on, { 'uso:s1': {}, 'uso:otra': USO['uso:s1'] })
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($)
+    await esperar()
+
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
+    const antes = lecturas.claves
+    let termino = false
+    const medida = $.session.measure(MEDIDA).then(() => {
+      termino = true
+    })
+    for (let i = 0; i < 100 && !termino; i++) await new Promise(r => setTimeout(r, 0))
+    try {
+      expect(termino).toBe(true)
+      expect(lecturas.claves).toBe(antes + 1)
+    } finally {
+      soltar()
+    }
+    await medida
+    await esperar()
     await ui.unmount()
   })
 })

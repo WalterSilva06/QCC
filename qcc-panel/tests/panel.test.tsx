@@ -1409,6 +1409,7 @@ describe('consumo', () => {
 
     // Pestaña Consumo: cabecera SEMANA sin «SESIÓN».
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     const textosConsumo = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     expect(textosConsumo).toContain('SEMANA 300k · sal 6k')
     expect(textosConsumo).not.toContain('SESIÓN  ')
@@ -1521,6 +1522,7 @@ describe('consumo', () => {
     ])
     // Consumo: una sola fila con la suma (2 × 100k de total) y sin «· sub».
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     const deConsumo = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     expect(deConsumo.filter(t => t.startsWith('Opus 5.5 high'))).toHaveLength(1)
     const i = deConsumo.findIndex(t => t.startsWith('Opus 5.5 high'))
@@ -1604,6 +1606,7 @@ describe('consumo', () => {
     ])
 
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     const arbol = await ui.findAll({})
     const textos = arbol.map(n => (n.type === 'Text' ? (n.text ?? '') : ''))
     const sem = textos.findIndex(t => t.startsWith('SEMANA '))
@@ -1665,6 +1668,7 @@ describe('consumo', () => {
     expect(deSesion.map(t => t.trimEnd())).not.toContain('Sonnet 5.5 low')
 
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.findIndex(t => t.startsWith('SEMANA '))
     expect(sem).toBeGreaterThan(-1)
@@ -1699,6 +1703,7 @@ describe('consumo', () => {
     expect(textos.slice(i, i + 7)).toEqual(['Opus 5.5 med…', ' ■', ' x0', '   100k', '     2k', '█'.repeat(25), ' 100,0%'])
 
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.findIndex(t => t.startsWith('SEMANA '))
     expect(sem).toBeGreaterThan(-1)
@@ -1729,6 +1734,7 @@ describe('consumo', () => {
 
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.findIndex(t => t.startsWith('SEMANA '))
     expect(sem).toBeGreaterThan(-1)
@@ -1782,6 +1788,7 @@ describe('consumo', () => {
     expect(boton?.props.hotkey).toBe('c')
 
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.indexOf('SEMANA 500k · sal 2k')
     expect(sem).toBeGreaterThan(-1)
@@ -2040,6 +2047,7 @@ describe('consumo', () => {
 
       for (const [titulo, pestana] of [['SESIÓN  ', 'pestana-inicio'], ['SEMANA ', 'pestana-consumo']] as const) {
         await ui.press({ key: pestana })
+        await esperar()
         if (titulo === 'SESIÓN  ') {
           // El total no comparte fila con la cabecera (modelo y esfuerzo): va en la nota, que se trunca al ancho.
           const sesion = (await ui.find({ type: 'Box', key: 'sesion-cabecera' }))?.text ?? ''
@@ -2398,6 +2406,7 @@ describe('tramos', () => {
     expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
 
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
 
     // Solo en Consumo: cabecera con el total (500k de otras terminales + 100k de este turno) y evolución de 4 filas.
@@ -2803,6 +2812,7 @@ describe('leyenda de colores en el panel', () => {
 
     expect(inicio?.props.marginTop).toBe(1)
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     expect((await ui.findAll({ type: 'Box' })).find(n => n.key === 'leyenda')?.props.marginTop).toBe(0)
     await ui.unmount()
   })
@@ -2819,6 +2829,7 @@ describe('leyenda de colores en el panel', () => {
     expect(cajas.find(n => n.key === 'nota-n')?.props.marginTop).toBe(1)
     expect(cajas.find(n => n.key === 'nota-n')?.text).toBe('100k · sal 2k · total incluye caché')
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     expect((await ui.findAll({ type: 'Box' })).find(n => n.key === 'leyenda')?.props.marginTop).toBe(0)
     expect((await ui.findAll({ type: 'Box' })).find(n => n.key === 'tabla-s')).toBeDefined()
     await ui.unmount()
@@ -2994,6 +3005,7 @@ describe('actividad en el panel', () => {
 
     // Pestaña Consumo: los ■ de la leyenda de colores van sin espacio delante, nunca « ■».
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
     const sem = textos.findIndex(t => t.startsWith('SEMANA '))
 
@@ -3192,6 +3204,7 @@ describe('pestañas y agentes en el panel', () => {
     expect(textosSesion.filter(t => /^(directo|sub) /.test(t))).toEqual(['directo 200k · sub 100k'])
 
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     const arbol = await ui.findAll({})
     const modelos = arbol.findIndex(n => n.type === 'Box' && n.key === 'consumo-modelos')
     const composicion = arbol.findIndex(n => n.type === 'Box' && n.key === 'consumo-composicion')
@@ -3361,6 +3374,7 @@ describe('pestañas y agentes en el panel', () => {
     expect(await secciones()).toEqual({ contexto: true, sesion: true, consumo: false, leyenda: true })
 
     await ui.press({ key: 'pestana-consumo' })
+    await esperar()
     await fila()
     expect(await secciones()).toEqual({ contexto: false, sesion: false, consumo: true, leyenda: true })
 

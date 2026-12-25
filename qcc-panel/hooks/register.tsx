@@ -295,10 +295,13 @@ async function anotarMetadatosLimites($: EngineInterface, limites: readonly Sess
  * y, aparte, solo la clave de esta sesión, entera. Con mes, año o todo lee además el
  * archivo mensual del rango; hoy y semana no lo tocan. En Semana aparta las sesiones
  * cuyo `meta:` dice otra cuenta (su total va a `otraCuenta`), suma las respuestas de
- * las incluidas y nunca excluye la propia. Un fallo conserva las cifras y anota
- * `fallaConsumo`. Una lectura de un periodo que ya no está abierto no se escribe.
+ * las incluidas y nunca excluye la propia. Con `soloSesion`, lee solo la clave propia
+ * y las `archivo:` propias o sin sesión tras el prefijo (formato viejo), y actualiza
+ * nada más `sesion` sin leer `meta:` ni tocar `consumo` ni `fallaConsumo`. Un fallo
+ * conserva las cifras y anota `fallaConsumo`. Una lectura de un periodo que ya no
+ * está abierto no se escribe.
  */
-async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
+async function releerConsumo($: EngineInterface, periodoElegido?: Periodo, soloSesion = false) {
   try {
     const t = await $.clock.now()
     const m = await read($, medida)
@@ -307,7 +310,15 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
     const limites = m?.limites ?? []
     const usos = new Map<string, Registro>()
     let deEsta: Registro = {}
-    const claves = await $.store.keys()
+    const todas = await $.store.keys()
+    const claves = soloSesion
+      ? todas.filter(
+          k =>
+            k === `${PREFIJO}${idPropia}` ||
+            (k.startsWith(PREFIJO_ARCHIVO) &&
+              (k.endsWith(`:${idPropia}`) || !k.slice(PREFIJO_ARCHIVO.length).includes(':'))),
+        )
+      : todas
     for (const k of claves) {
       if (!k.startsWith(PREFIJO)) continue
       const r = comoRegistro(await $.store.get(k))
@@ -333,6 +344,11 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
       const combinado = conArchivo(usos.get(id) ?? {}, archivos.get(id) ?? {})
       porId.set(id, combinado)
       if (id === idPropia) deEsta = combinado
+    }
+    if (soloSesion) {
+      await update($, sesion, () => resumir([deEsta], 0))
+
+      return
     }
     const primeroDe = (ids: Iterable<string>): number | null => {
       let primero: number | null = null
@@ -417,6 +433,7 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
     }
     await update($, sesion, () => resumir([deEsta], 0))
   } catch {
+    if (soloSesion) return
     // Conserva las cifras de la última lectura y anota `fallaConsumo`.
     try {
       const fallo = (await read($, fallaConsumo)) ?? false
@@ -424,6 +441,23 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo) {
     } catch {
       // Sin estado el panel sigue con lo que tenía.
     }
+  }
+}
+
+/**
+ * `true` si la pestaña abierta no es Consumo y ya hay en `consumo` una lectura válida del
+ * periodo abierto: basta releer lo de la propia sesión. Ante un error, `false`.
+ */
+async function bastaLaSesion($: EngineInterface): Promise<boolean> {
+  try {
+    const abierta = pestanaValida(await read($, pestana))
+    if (abierta === 'consumo') return false
+    const c = await read($, consumo)
+    const p = periodoValido(await read($, periodo))
+
+    return esConsumoVigente(c) && c.periodo === p
+  } catch {
+    return false
   }
 }
 
@@ -442,7 +476,7 @@ function releerEnFondo($: EngineInterface): void {
     try {
       do {
         otraRelectura = false
-        await releerConsumo($)
+        await releerConsumo($, undefined, await bastaLaSesion($))
       } while (otraRelectura)
     } finally {
       releyendo = false
@@ -1199,7 +1233,27 @@ export const register: Register = on => {
     }
     if (e.changed.includes('context')) await medirDesglose($, 'summary')
     // El reinicio del límite semanal decide dónde empieza la semana.
-    if (e.changed.includes('rateLimits')) await releerConsumo($)
+    if (e.changed.includes('rateLimits')) {
+      if (await bastaLaSesion($)) {
+        await releerConsumo($, undefined, true)
+      } else {
+        let enFondo = false
+        try {
+          const c = await read($, consumo)
+          enFondo =
+            pestanaValida(await read($, pestana)) === 'consumo' &&
+            esConsumoVigente(c) &&
+            c.periodo === periodoValido(await read($, periodo))
+        } catch {
+          enFondo = false
+        }
+        if (enFondo) {
+          releerEnFondo($)
+        } else {
+          await releerConsumo($)
+        }
+      }
+    }
 
     return next(e)
   })

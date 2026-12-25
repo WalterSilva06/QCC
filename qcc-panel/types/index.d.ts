@@ -259,7 +259,7 @@ declare module 'claude-code' {
       fase?: number
       desglose: Desglose | null
       precisando: boolean
-      /** El consumo del periodo abierto: se relee al cambiar de periodo, con cada respuesta, al abrir Consumo y en cada tick de 30 s con Consumo abierta. */
+      /** El consumo del periodo abierto: se relee al cambiar de periodo, con cada respuesta, al abrir Consumo y en cada tick de 30 s con Consumo abierta. Fuera de Consumo, con una lectura del periodo ya hecha, las respuestas y los cambios de límites solo leen lo de la propia sesión; abrir Consumo relee todo. */
       consumo: Consumo | null
       /** Lo mismo que `consumo`, solo con lo anotado por la sesión actual (desde su inicio). */
       sesion: Consumo | null
