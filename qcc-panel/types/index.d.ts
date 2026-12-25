@@ -271,13 +271,13 @@ declare module 'claude-code' {
       actividad: Actividad
       /** La carpeta personal, pedida a `node`: `null` si aún no se pidió o si la última petición falló, y la siguiente petición la reintenta pasados 30 s. Si falta, `null`. */
       home?: string | null
-      /** El caché del prompt del hilo principal; `null` hasta la primera respuesta o tras un `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `null`. */
+      /** El caché del prompt del hilo principal; `null` hasta la primera respuesta o tras un `/clear` o `/resume`. Solo de esta terminal. Si falta (estado de una versión anterior), `null`. */
       cache?: Cache | null
       /** El umbral más alto de contexto ya avisado con un toast (80 o 95); 0 si ninguno, y vuelve a 0 cuando el % baja de 80. Si falta (estado de una versión anterior), 0. */
       avisoContexto?: 0 | 80 | 95
-      /** Los subagentes vistos en la sesión (el más viejo primero, con tope de 40); se vacía con `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
+      /** Los subagentes vistos en la sesión (el más viejo primero, con tope de 40); se vacía con `/clear` o `/resume`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
       agentes?: AgenteVisto[]
-      /** Todos los archivos distintos editados en la sesión (el más viejo primero; el panel muestra los últimos 10); se vacía con `/clear`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
+      /** Todos los archivos distintos editados en la sesión (el más viejo primero; el panel muestra los últimos 10); se vacía con `/clear` o `/resume`. Solo de esta terminal. Si falta (estado de una versión anterior), `[]`. */
       archivos?: ArchivoTocado[]
       /** Las corridas de flujos de `/impl` y `/auditar`; `null` si aún no se leyeron y `'error'` si la última lectura falló y no había corridas leídas antes. Si falta (estado de una versión anterior), `null`. */
       flujos?: CorridaFlujo[] | 'error' | null

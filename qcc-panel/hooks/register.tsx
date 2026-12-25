@@ -764,7 +764,7 @@ async function cerrarAlResponder($: EngineInterface, agentId: string, bien = tru
     const t = await $.clock.now()
     await update($, agentes, antes => cerrarAgente(antes ?? [], { id: agentId }, bien, t))
   } catch {
-    // Sin cerrarlo, sigue contando en « xN» hasta /clear.
+    // Sin cerrarlo, sigue contando en « xN» hasta /clear o /resume.
   }
 }
 
@@ -1112,7 +1112,7 @@ async function esfuerzoDeAjustes($: EngineInterface): Promise<Esfuerzo | null> {
   return typeof nivel === 'string' ? { nivel, modelo, origen: 'ajustes' } : null
 }
 
-/** Tras `/clear` ya corre la sesión nueva: ventana y límites de nuevo (cifras locales, gratis). */
+/** Tras `/clear` o `/resume` ya corre la sesión nueva: ventana y límites de nuevo (cifras locales, gratis). */
 async function releerTrasLimpiar($: EngineInterface) {
   try {
     const uso = await $.session.usage()
@@ -1325,8 +1325,8 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // `/clear` no dispara `session.start`: sin esto el panel seguiría con el contexto anterior
-  // hasta el próximo turno. Los límites son de la cuenta y siguen valiendo.
+  // `session.start` no limpia estos atoms: sin esto el panel seguiría con el contexto anterior
+  // en `/clear` o `/resume` hasta el próximo turno. Los límites son de la cuenta y siguen valiendo.
   on('session.end', async ($, e, next) => {
     try {
       // Cualquier razón: lo que estaba en vuelo ya no cuenta para la sesión que sigue.
@@ -1334,7 +1334,7 @@ export const register: Register = on => {
     } catch {
       // No puede frenar el cierre.
     }
-    if (e.reason === 'clear') {
+    if (e.reason === 'clear' || e.reason === 'resume') {
       try {
         await update($, medida, m => (m === null ? null : { ventana: m.ventana, limites: m.limites }))
         await update($, desglose, () => null)
@@ -1345,11 +1345,12 @@ export const register: Register = on => {
         await update($, agentes, () => [])
         await update($, archivos, () => [])
       } catch {
-        // No puede frenar el /clear.
+        // No puede frenar el cierre.
       }
       $.clock.after(1_000, () => {
         void releerTrasLimpiar($)
-        void recargarPlugins($)
+        if (e.reason === 'clear') void recargarPlugins($)
+        if (e.reason === 'resume') void medirDesglose($, 'summary')
       })
     }
 

@@ -763,6 +763,80 @@ describe('panel', () => {
     expect(recargas).toEqual(['reload-plugins'])
   })
 
+  test('tras /resume vacía agentes, archivos y caché, conserva los límites y relee medida y desglose', async ($, on) => {
+    const reloj = mock.clock(on, { now: AHORA })
+    const pedidos: string[] = []
+    motorMide(on)
+    motorUsa(on, pedidos)
+    motorStore(on)
+    on('session.id', () => ({ value: 's1' }))
+    on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+    motorResponde(on, 'claude-opus-5-5')
+    on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'ag-1' }))
+    on('tool.call', () => ({ result: 'listo' }))
+    const recargas: string[] = []
+    on('command.run', { command: 'reload-plugins' }, (_$, e) => {
+      recargas.push(e.command)
+
+      return { text: '' }
+    })
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
+    await $.agent.spawn({ tool_use_id: 'tu-1', prompt: 'prueba', description: 'Algo', subagentType: 'impl-o:qcc-trabajador' })
+    await $.tool.call({ tool: 'Edit', file_path: 'src/a.ts', agentId: 'ag-1' })
+    await paso($, 'claude-opus-5-5', 'medium')
+
+    // El caché se ve en Inicio; el agente y el archivo, en la pestaña Agentes.
+    expect((await textosDe(ui)).some(t => t.includes('caché ⏱'))).toBe(true)
+    await ui.press({ key: 'pestana-agentes' })
+    const agenteYArchivo = async () => {
+      const arbol = await ui.findAll({})
+      const i = arbol.findIndex(n => n.type === 'Box' && n.key === 'agentes')
+      expect(i).toBeGreaterThan(-1)
+
+      return arbol
+        .slice(i)
+        .filter(n => n.type === 'Text')
+        .map(n => n.text ?? '')
+    }
+    const incluye = (textos: string[], texto: string) => textos.some(t => t.includes(texto))
+    const conAgente = await agenteYArchivo()
+    expect(incluye(conAgente, 'Algo')).toBe(true)
+    expect(incluye(conAgente, 'src/a.ts')).toBe(true)
+
+    const pedidosAntes = pedidos.length
+    await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's2' } })
+    expect(pedidos.length).toBe(pedidosAntes)
+
+    // Antes de la espera ya no quedan agentes ni archivos y el caché está vacío; los límites siguen.
+    const trasCierre = await textosDe(ui)
+    expect(await ui.find({ type: 'Button', key: 'pestana-agentes' })).toBeUndefined()
+    expect(incluye(trasCierre, 'Algo')).toBe(false)
+    expect(incluye(trasCierre, 'src/a.ts')).toBe(false)
+    expect(trasCierre).toContain('caché: tras la 1.ª respuesta')
+    expect(trasCierre).not.toContain('caché ⏱')
+    expect(trasCierre).toContain('   —')
+    expect(trasCierre).not.toContain('Memoria')
+    expect(trasCierre).toContain(' 23%')
+    expect(trasCierre).toContain(' 61%')
+    expect(recargas).toEqual([])
+
+    await reloj.advance(1_000)
+    await esperar()
+    // Solo el desglose pedido tras el cierre: releerTrasLimpiar no pide 'summary'.
+    expect(pedidos.slice(pedidosAntes)).toEqual(['summary'])
+    const trasReloj = await textosDe(ui)
+    expect(trasReloj).toContain('54%')
+    expect(trasReloj).toContain('Memoria')
+    expect(trasReloj).toContain(' 23%')
+    expect(trasReloj).toContain(' 61%')
+    expect(recargas).toEqual([])
+    await reloj.advance(5_000)
+    await esperar()
+    expect(recargas).toEqual([])
+    await ui.unmount()
+  })
+
   test('otra razón de cierre no recarga los plugins', async ($, on) => {
     const reloj = mock.clock(on, { now: AHORA })
     motorMide(on)
