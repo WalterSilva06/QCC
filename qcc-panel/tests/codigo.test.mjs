@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import { registerHooks } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 registerHooks({
   resolve(especificador, contexto, siguiente) {
@@ -228,4 +229,41 @@ test('flujos: un registro que existe y no se puede leer termina con error', () =
   const r = spawnSync(node, args, { encoding: 'utf8' })
   assert.notEqual(r.status, 0)
   assert.equal(r.stdout, '')
+})
+
+const codigoHijo = `
+const [url, fecha] = process.argv.slice(1)
+const [y, m, d] = JSON.parse(fecha)
+const { resumir } = await import(url)
+const marcas = Array.from({ length: 7 }, (_, i) => new Date(y, m, d + i, 12).getTime())
+const registro = Object.fromEntries(marcas.map(m => [String(m), { 'claude-opus-4|': [10, 0, 0, 0] }]))
+const tramos = resumir([registro], 0).tramos
+const uno = { [String(marcas[0])]: { 'claude-opus-4|': [10, 0, 0, 0] } }
+const hueco = resumir([uno], 0, marcas[6]).tramos
+const esperados = Array.from({ length: 7 }, (_, i) => new Date(y, m, d + i).getTime())
+const desfases = [new Date(marcas[0]).getTimezoneOffset(), new Date(marcas[6]).getTimezoneOffset()]
+process.stdout.write(JSON.stringify({ tramos, hueco, esperados, desfases }))
+`
+
+test('consumo: 7 días que cruzan el cambio de hora son 7 inicios locales distintos, en cualquier zona', () => {
+  const url = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../hooks/consumo.ts')).href
+  const casos = [
+    { TZ: 'America/Santiago', desde: [2026, 3, 2] },
+    { TZ: 'America/Santiago', desde: [2026, 8, 3] },
+    { TZ: 'Australia/Lord_Howe', desde: [2026, 3, 2] },
+    { TZ: 'Australia/Lord_Howe', desde: [2026, 9, 1] },
+  ]
+  for (const { TZ, desde } of casos) {
+    const salida = execFileSync(
+      'node',
+      ['--input-type=module', '-e', codigoHijo, url, JSON.stringify(desde)],
+      { encoding: 'utf8', env: { ...process.env, TZ } },
+    )
+    const { tramos, hueco, esperados, desfases } = JSON.parse(salida)
+    const mensaje = `${TZ} ${JSON.stringify(desde)}`
+    assert.notEqual(desfases[0], desfases[1], `la zona y el cambio de hora se aplican: ${mensaje}`)
+    assert.deepEqual(tramos, esperados.map(inicio => ({ inicio, total: 10 })), mensaje)
+    assert.equal(new Set(tramos.map(t => t.inicio)).size, 7, mensaje)
+    assert.deepEqual(hueco, esperados.map((inicio, i) => ({ inicio, total: i === 0 ? 10 : 0 })), mensaje)
+  }
 })
