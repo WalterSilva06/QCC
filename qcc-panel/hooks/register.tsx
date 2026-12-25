@@ -1247,13 +1247,21 @@ export const register: Register = on => {
     if (orden === 'recuperar') return { text: await recuperarConsumo($) }
     if (orden !== '') return { text: `No conozco «${args}». Usa /panel, /panel carpeta o /panel recuperar.` }
 
-    const { isPlaced } = await abrir($)
+    try {
+      const { isPlaced } = await abrir($)
 
-    return { text: isPlaced ? 'Panel de uso abierto.' : 'Panel de uso: ensancha la terminal para verlo.' }
+      return { text: isPlaced ? 'Panel de uso abierto.' : 'Panel de uso: ensancha la terminal para verlo.' }
+    } catch {
+      return { text: 'No se pudo abrir el panel de uso. Vuelve a escribir /panel.' }
+    }
   })
 
   on('session.measure', async ($, e, next) => {
-    await update($, medida, () => aMedida(e.context, e.rateLimits))
+    try {
+      await update($, medida, () => aMedida(e.context, e.rateLimits))
+    } catch {
+      // Sin la medida nueva el panel conserva la anterior; límites, desglose y aviso siguen.
+    }
     // En segundo plano: la medición no espera al archivo.
     void escribirLimites($, e.rateLimits)
     await anotarMetadatosLimites($, e.rateLimits)

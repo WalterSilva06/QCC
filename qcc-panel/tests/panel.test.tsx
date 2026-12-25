@@ -1176,6 +1176,19 @@ describe('carpeta', () => {
     expect(r.text).toBe('Panel de uso abierto.')
   })
 
+  test('/panel dice que no se pudo abrir si el motor rechaza', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    motorUsa(on)
+    on('ui.open', () => {
+      throw new Error('sin panel')
+    })
+    motorCarpeta(on, 'D:\\GitHub-Personal\\mods-claude')
+
+    const r = await $.command.run({ command: 'panel', args: '' })
+    expect(r).toEqual({ text: 'No se pudo abrir el panel de uso. Vuelve a escribir /panel.' })
+  })
+
   test('/panel RECUPERAR toma la rama de recuperar sin abrir el panel', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -4121,6 +4134,35 @@ describe('límites', () => {
     await $.session.measure({ ...MEDIDA, rateLimits: [] })
     await esperar()
     expect(escritos).toHaveLength(2)
+  })
+
+  test('si la medida no se puede guardar, los límites se escriben igual', async ($, on) => {
+    motorLimites(on)
+    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude-cuenta3' }))
+    const escritos: { path: string; text: string }[] = []
+    on('fs.write', (_$, e) => {
+      escritos.push({ path: e.path, text: e.text })
+
+      return { value: undefined }
+    })
+    const fallos = { n: 0 }
+    on('state.set', (_$, e, next) => {
+      if (e.plugin === 'panel' && e.key === 'medida') {
+        fallos.n++
+        // Un hook que lanza el motor lo salta; con una versión vieja `update` rechaza.
+        return { value: { isSet: false, version: 99 } }
+      }
+
+      return next(e)
+    })
+
+    const r = await $.session.measure({ ...MEDIDA, rateLimits: [{ kind: 'five_hour', percentUsed: 37, resetsAt: '2026-10-09T17:10:00Z' }] })
+    await esperar()
+    expect(fallos.n).toBeGreaterThan(0)
+    expect(escritos).toHaveLength(1)
+    expect(escritos[0]?.path).toBe('C:\\Users\\x\\.claude-cuenta3\\qcc-limites.json')
+    expect(JSON.parse(escritos[0]?.text ?? '')).toMatchObject({ five_hour: { pct: 37 } })
+    expect(r.changed).toEqual(['context', 'rateLimits'])
   })
 
   test('snapshotLimites y rutaLimites: el archivo que lee /impl, en la carpeta de la cuenta', () => {
