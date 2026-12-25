@@ -408,6 +408,38 @@ describe('rangoPeriodo', () => {
     expect(tramos).toHaveLength(7)
   })
 
+  test('semana que empieza en d-7 cubre ese día con 8 tramos y la suma iguala al total', () => {
+    const r = rangoPeriodo('semana', [], ahora, null)
+    const viejo = new Date(2026, 5, 10, 20, 0).getTime()
+    const reciente = new Date(2026, 5, 16, 9, 0).getTime()
+    const registroViejo = { [String(viejo)]: { 'claude-opus-5-5|high': [12, 0, 0, 0] as [number, number, number, number] } }
+    const registroReciente = { [String(reciente)]: { 'claude-opus-5-5|high': [5, 0, 0, 0] as [number, number, number, number] } }
+
+    expect(r.desde).toBe(ahora - 7 * 24 * HORA)
+    expect(r.tramoDesde).toBe(new Date(2026, 5, 10).getTime())
+    expect(r.tramoHasta).toBe(ahora)
+    const uso = resumir([registroViejo, registroReciente], r.desde, ahora, {
+      unidad: r.unidad,
+      desde: r.tramoDesde,
+      hasta: r.tramoHasta,
+    })
+    expect(uso.tramos).toHaveLength(8)
+    expect(uso.tramos[0]).toEqual({ inicio: new Date(2026, 5, 10).getTime(), total: 12 })
+    expect(suma(uso.tramos.map(t => t.total))).toBe(uso.total)
+    expect(uso.total).toBe(17)
+  })
+
+  test('semana que empieza hace 3 días arranca en el día d-6 y da 7 tramos', () => {
+    const limites = [{ kind: 'seven_day', resetsAt: new Date(2026, 5, 21, 14, 30).toISOString() }]
+    const r = rangoPeriodo('semana', limites, ahora, null)
+
+    expect(r.desde).toBe(new Date(2026, 5, 14, 14, 30).getTime())
+    expect(r.tramoDesde).toBe(new Date(2026, 5, 11).getTime())
+    expect(r.tramoHasta).toBe(ahora)
+    const tramos = porTramo(new Map([[new Date(2026, 5, 14).getTime(), 1]]), r.unidad, r.tramoDesde, r.tramoHasta)
+    expect(tramos).toHaveLength(7)
+  })
+
   test('mes empieza el día 1 y el anterior el día 1 del mes previo', () => {
     const r = rangoPeriodo('mes', [], ahora, null)
 

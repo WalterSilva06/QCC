@@ -49,14 +49,16 @@ function marcasDe(tramos: readonly Tramo[], unidad: Unidad, grosor: number): Mar
       if (hora % 6 === 0) marcas.push({ indice: i, texto: `${hora}h` })
     })
   } else if (unidad === 'dia') {
-    if (n <= 7) {
+    if (n <= 8) {
       const indices = grosor >= 3
         ? tramos.map((_, i) => i)
         : [...new Set([0, Math.floor(n / 2), n - 1])]
       for (const i of indices) {
         const t = tramos[i]
         if (t === undefined) continue
-        const texto = etiquetaDia(t.inicio).split(' ')[0] ?? ''
+        let texto = etiquetaDia(t.inicio).split(' ')[0] ?? ''
+        // Con 8 días y grosor 3, tres letras se pegan: dos letras dejan un espacio entre rótulos.
+        if (n === 8 && grosor === 3) texto = texto.slice(0, 2)
         marcas.push({ indice: i, texto })
       }
     } else {
@@ -110,11 +112,12 @@ export function evolucion(
   const { grosor, izq } = disposicionColumnas(valores.length, ancho)
   const marcas = marcasDe(tramos, unidad, grosor)
   const eje = Array.from({ length: Math.max(0, ancho) }, () => ' ')
+  const hueco = unidad === 'dia' && n === 8 ? 1 : 0
   let finAnterior = -1
   for (const marca of marcas) {
     const columna = columnaDe(marca.indice, n, ancho)
     const pos = izq + columna * grosor
-    if (pos < finAnterior || pos + marca.texto.length > ancho) continue
+    if (pos < finAnterior + hueco || pos + marca.texto.length > ancho) continue
     for (let k = 0; k < marca.texto.length; k++) eje[pos + k] = marca.texto[k] ?? ' '
     finAnterior = pos + marca.texto.length
   }

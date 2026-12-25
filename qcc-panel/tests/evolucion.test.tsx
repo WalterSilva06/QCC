@@ -42,6 +42,49 @@ describe('evolución en el tiempo', () => {
     expect(ev.actual).toEqual({ ini: 32, fin: 37 })
   })
 
+  test('8 días en 40 columnas: grosor 5, eje con los 8 días sin solaparse y maximo', () => {
+    const fechas = Array.from({ length: 8 }, (_, d) => new Date(2026, 5, 17 + d, 12))
+    const totales = [10, 30, 20, 50, 40, 60, 70, 55]
+    const ev = evolucion(tramosDe(fechas, totales), 'dia', 40, 4, new Date(2026, 5, 24, 12).getTime())
+
+    expect(ev.maximo).toBe(70)
+    for (const fila of ev.filas) expect(fila).toHaveLength(40)
+    expect(ev.eje).toHaveLength(40)
+    const dias = ['mié', 'jue', 'vie', 'sáb', 'dom', 'lun', 'mar', 'mié']
+    dias.forEach((dia, i) => {
+      const pos = i * 5
+      expect(ev.eje.slice(pos, pos + 3)).toBe(dia)
+    })
+    expect(ev.eje.replace(/ /g, '')).toBe('miéjueviesábdomlunmarmié')
+    expect(ev.actual).toEqual({ ini: 35, fin: 40 })
+  })
+
+  test('8 días en 28 columnas: 8 rótulos de 2 letras separados por un espacio', () => {
+    const fechas = Array.from({ length: 8 }, (_, d) => new Date(2026, 5, 17 + d, 12))
+    const totales = [10, 30, 20, 50, 40, 60, 70, 55]
+    const ev = evolucion(tramosDe(fechas, totales), 'dia', 28, 4, new Date(2026, 5, 24, 12).getTime())
+
+    expect(ev.maximo).toBe(70)
+    for (const fila of ev.filas) expect(fila).toHaveLength(28)
+    expect(ev.eje).toBe('  mi ju vi sá do lu ma mi   ')
+    expect(ev.actual).toEqual({ ini: 23, fin: 26 })
+  })
+
+  test('8 días en 14 y 15 columnas: los rótulos no se pegan; se omite el último', () => {
+    const fechas = Array.from({ length: 8 }, (_, d) => new Date(2026, 5, 17 + d, 12))
+    const totales = [10, 30, 20, 50, 40, 60, 70, 55]
+    const ahora = new Date(2026, 5, 24, 12).getTime()
+
+    const catorce = evolucion(tramosDe(fechas, totales), 'dia', 14, 4, ahora)
+    expect(catorce.eje).toBe('   mié dom    ')
+    expect(catorce.eje).toHaveLength(14)
+    expect(catorce.actual).toEqual({ ini: 10, fin: 11 })
+
+    const quince = evolucion(tramosDe(fechas, totales), 'dia', 15, 4, ahora)
+    expect(quince.eje).toBe('   mié dom     ')
+    expect(quince.eje).toHaveLength(15)
+  })
+
   test('31 días: eje con 1, 8, 15, 22 y 29', () => {
     const fechas = Array.from({ length: 31 }, (_, d) => new Date(2026, 5, 1 + d, 12))
     const totales = fechas.map((_, d) => (d === 10 ? 500 : d + 1))

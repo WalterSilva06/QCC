@@ -243,7 +243,7 @@ export function rangoPeriodo(
       desde,
       hasta: ahora,
       unidad: 'dia',
-      tramoDesde: new Date(y, m, d - 6).getTime(),
+      tramoDesde: Math.min(new Date(y, m, d - 6).getTime(), inicioDeDia(desde)),
       tramoHasta: ahora,
       anterior: { desde: desde - SEMANA, hasta: ahora - SEMANA },
     }
