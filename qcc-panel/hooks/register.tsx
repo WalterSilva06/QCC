@@ -292,14 +292,18 @@ async function anotarMetadatosLimites($: EngineInterface, limites: readonly Sess
 
 /**
  * Suma todas las sesiones del store (lee también lo que otras terminales escribieron)
- * y, aparte, solo la clave de esta sesión, entera. Con mes, año o todo lee además el
- * archivo mensual del rango; hoy y semana no lo tocan. En Semana aparta las sesiones
- * cuyo `meta:` dice otra cuenta (su total va a `otraCuenta`), suma las respuestas de
- * las incluidas y nunca excluye la propia. Con `soloSesion`, lee solo la clave propia
- * y las `archivo:` propias o sin sesión tras el prefijo (formato viejo), y actualiza
- * nada más `sesion` sin leer `meta:` ni tocar `consumo` ni `fallaConsumo`. Un fallo
- * conserva las cifras y anota `fallaConsumo`. Una lectura de un periodo que ya no
- * está abierto no se escribe.
+ * y, aparte, solo la clave de esta sesión, entera. Con mes, año o todo suma además a
+ * Consumo el archivo mensual del rango; hoy y semana no suman el archivo a Consumo.
+ * Las claves `archivo:` propias o sin sesión tras el prefijo (formato viejo) se leen
+ * siempre, con cualquier periodo, y lo de fuera del periodo sirve solo para «Esta
+ * sesión» (`sesion`). En Semana aparta las sesiones cuyo `meta:` dice otra cuenta (su
+ * total va a `otraCuenta`), suma las respuestas de las incluidas y nunca excluye la
+ * propia. Con `soloSesion`, lee solo la clave propia y las `archivo:` propias o sin
+ * sesión tras el prefijo, y actualiza nada más `sesion` sin leer `meta:` ni tocar
+ * `consumo` ni `fallaConsumo`. Si falla una `archivo:` propia de fuera del periodo,
+ * Consumo se escribe igual y «Esta sesión» conserva su cifra. Un fallo conserva las
+ * cifras y anota `fallaConsumo`. Una lectura de un periodo que ya no está abierto no
+ * se escribe.
  */
 async function releerConsumo($: EngineInterface, periodoElegido?: Periodo, soloSesion = false) {
   try {
@@ -307,46 +311,65 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo, soloS
     const m = await read($, medida)
     const p = periodoElegido ?? (await read($, periodo)) ?? 'semana'
     const idPropia = await $.session.id()
+    const esArchivoPropio = (k: string) =>
+      k.startsWith(PREFIJO_ARCHIVO) && (k.endsWith(`:${idPropia}`) || !k.slice(PREFIJO_ARCHIVO.length).includes(':'))
     const limites = m?.limites ?? []
     const usos = new Map<string, Registro>()
     let deEsta: Registro = {}
     const todas = await $.store.keys()
-    const claves = soloSesion
-      ? todas.filter(
-          k =>
-            k === `${PREFIJO}${idPropia}` ||
-            (k.startsWith(PREFIJO_ARCHIVO) &&
-              (k.endsWith(`:${idPropia}`) || !k.slice(PREFIJO_ARCHIVO.length).includes(':'))),
-        )
-      : todas
+    const claves = soloSesion ? todas.filter(k => k === `${PREFIJO}${idPropia}` || esArchivoPropio(k)) : todas
     for (const k of claves) {
       if (!k.startsWith(PREFIJO)) continue
       const r = comoRegistro(await $.store.get(k))
       usos.set(k.slice(PREFIJO.length), r)
       if (k === `${PREFIJO}${idPropia}`) deEsta = r
     }
+    const rangoBase = p === 'mes' || p === 'anio' ? rangoPeriodo(p, limites, t, null) : null
+    const meses =
+      rangoBase === null
+        ? null
+        : mesesEnRango(Math.min(rangoBase.desde, rangoBase.anterior?.desde ?? rangoBase.desde), t)
+    const delPeriodo = new Set<string>(
+      p === 'todo'
+        ? claves.filter(k => k.startsWith(PREFIJO_ARCHIVO))
+        : meses === null
+          ? []
+          : claves.filter(
+              k =>
+                k.startsWith(PREFIJO_ARCHIVO) &&
+                meses.includes(k.slice(PREFIJO_ARCHIVO.length).split(':')[0] ?? ''),
+            ),
+    )
     const archivos = new Map<string, Registro>()
-    if (p === 'mes' || p === 'anio' || p === 'todo') {
-      let clavesArchivo = claves.filter(k => k.startsWith(PREFIJO_ARCHIVO))
-      if (p !== 'todo') {
-        const rangoBase = rangoPeriodo(p, limites, t, null)
-        const meses = mesesEnRango(Math.min(rangoBase.desde, rangoBase.anterior?.desde ?? rangoBase.desde), t)
-        clavesArchivo = clavesArchivo.filter(k => meses.includes(k.slice(PREFIJO_ARCHIVO.length).split(':')[0] ?? ''))
+    let archivoPropio: Registro = {}
+    let faltaPropio = false
+    for (const k of claves) {
+      if (!k.startsWith(PREFIJO_ARCHIVO)) continue
+      if (!delPeriodo.has(k) && !esArchivoPropio(k)) continue
+      let archivo: Record<string, Registro>
+      try {
+        archivo = comoArchivo(await $.store.get(k))
+      } catch (error) {
+        if (delPeriodo.has(k)) throw error
+        faltaPropio = true
+        continue
       }
-      for (const k of clavesArchivo) {
-        for (const [id, r] of Object.entries(comoArchivo(await $.store.get(k)))) {
+      if (delPeriodo.has(k)) {
+        for (const [id, r] of Object.entries(archivo)) {
           archivos.set(id, { ...(archivos.get(id) ?? {}), ...r })
         }
       }
+      const r = archivo[idPropia]
+      if (r !== undefined) archivoPropio = { ...archivoPropio, ...r }
     }
     const porId = new Map<string, Registro>()
     for (const id of new Set([...usos.keys(), ...archivos.keys()])) {
       const combinado = conArchivo(usos.get(id) ?? {}, archivos.get(id) ?? {})
       porId.set(id, combinado)
-      if (id === idPropia) deEsta = combinado
     }
+    deEsta = conArchivo(deEsta, archivoPropio)
     if (soloSesion) {
-      await update($, sesion, () => resumir([deEsta], 0))
+      if (!faltaPropio) await update($, sesion, () => resumir([deEsta], 0))
 
       return
     }
@@ -431,7 +454,7 @@ async function releerConsumo($: EngineInterface, periodoElegido?: Periodo, soloS
         // Sin estado no se puede quitar el aviso; las cifras recién leídas valen igual.
       }
     }
-    await update($, sesion, () => resumir([deEsta], 0))
+    if (!faltaPropio) await update($, sesion, () => resumir([deEsta], 0))
   } catch {
     if (soloSesion) return
     // Conserva las cifras de la última lectura y anota `fallaConsumo`.

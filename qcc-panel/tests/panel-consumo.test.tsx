@@ -75,6 +75,7 @@ function motorStore(
   fallarSet?: (clave: string) => boolean,
   fallarDelete?: (clave: string) => boolean,
   fallarKeys?: () => boolean,
+  fallarGet?: (clave: string) => boolean,
 ) {
   const guardados = new Map<string, unknown>(Object.entries(inicial))
   const escrituras: string[] = []
@@ -93,6 +94,7 @@ function motorStore(
       delete lecturas.retenerPrimera[e.key]
       await espera
     }
+    if (fallarGet?.(e.key)) throw new Error('fallo simulado del store')
 
     return { value: guardados.get(e.key) }
   })
@@ -136,13 +138,14 @@ function preparar(
   fallarSet?: (clave: string) => boolean,
   fallarDelete?: (clave: string) => boolean,
   fallarKeys?: () => boolean,
+  fallarGet?: (clave: string) => boolean,
 ) {
   const reloj = mock.clock(on, { now: AHORA })
   const extension: { valor?: unknown; aviso?: unknown } = { valor }
   const estado = new Map(Object.entries(sembrado).map(([k, value]) => [k, { value, version: 1 }]))
   motorMide(on)
   motorUsa(on)
-  const store = motorStore(on, inicial, fallarSet, fallarDelete, fallarKeys)
+  const store = motorStore(on, inicial, fallarSet, fallarDelete, fallarKeys, fallarGet)
   on('session.id', () => ({ value: 's1' }))
   on('state.get', (_$, e, next) => {
     if (e.plugin === 'panel-opencode' && e.key === 'aviso' && extension.aviso !== undefined) {
@@ -1471,31 +1474,72 @@ describe('relectura fuera de Consumo', () => {
     await ui.unmount()
   })
 
-  test('con periodo todo y en Inicio, una respuesta conserva lo de los archivos propios y no lee los ajenos', async ($, on) => {
-    const MAYO = new Date(2026, 4, 10).getTime()
-    const ABRIL = new Date(2026, 3, 8).getTime()
-    const MARZO = new Date(2026, 2, 5).getTime()
-    const { lecturas } = preparar(on, {
-      'prefs:periodo': 'todo',
-      'uso:s1': {},
-      'archivo:2026-05:s1': { s1: { [MAYO]: { [K_SONNET]: [70_000, 0, 0, 0] } } },
-      'archivo:2026-04': { s1: { [ABRIL]: { [K_HAIKU]: [30_000, 0, 0, 0] } } },
-      'archivo:2026-03:otra': { otra: { [MARZO]: { [K_OPUS]: [900_000, 0, 0, 0] } } },
+  for (const periodo of ['hoy', 'semana', 'mes', 'anio', 'todo'] as const) {
+    test(`con periodo ${periodo} y en Inicio, una respuesta conserva lo de los archivos propios y no lee los ajenos`, async ($, on) => {
+      const MAYO = new Date(2026, 4, 10).getTime()
+      const ABRIL = new Date(2026, 3, 8).getTime()
+      const MARZO = new Date(2026, 2, 5).getTime()
+      const { lecturas } = preparar(on, {
+        'prefs:periodo': periodo,
+        'uso:s1': {},
+        'archivo:2026-05:s1': { s1: { [MAYO]: { [K_SONNET]: [70_000, 0, 0, 0] } } },
+        'archivo:2026-04': { s1: { [ABRIL]: { [K_HAIKU]: [30_000, 0, 0, 0] } } },
+        'archivo:2026-03:otra': { otra: { [MARZO]: { [K_OPUS]: [900_000, 0, 0, 0] } } },
+      })
+      motorSesion(on)
+      motorResponde(on, 'claude-opus-5-5')
+      await iniciar($)
+      const ui = await montar($, { pulsar: false })
+      await esperar()
+      expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('100k · total incluye caché')
+      const antes = {
+        ajeno: lecturas.porClave['archivo:2026-03:otra'] ?? 0,
+        propioMayo: lecturas.porClave['archivo:2026-05:s1'] ?? 0,
+      }
+
+      await paso($, 'claude-opus-5-5', 'high')
+      expect(lecturas.porClave['archivo:2026-03:otra'] ?? 0).toBe(antes.ajeno)
+      expect(lecturas.porClave['archivo:2026-05:s1'] ?? 0).toBeGreaterThan(antes.propioMayo)
+      expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('200k · sal 2k · total incluye caché')
+      if (periodo === 'semana') {
+        await ui.press({ key: 'pestana-consumo' })
+        await esperar()
+        expect(await cabecera(ui)).toMatch(/^SEMANA 100k · sal 2k/)
+      }
+      await ui.unmount()
     })
+  }
+
+  test('si falla una archivo: propia de fuera del periodo, Consumo se escribe y Esta sesión conserva su cifra', async ($, on) => {
+    const MAYO = new Date(2026, 4, 10).getTime()
+    let falla = false
+    preparar(
+      on,
+      {
+        'prefs:periodo': 'semana',
+        'uso:s1': {},
+        'archivo:2026-05:s1': { s1: { [MAYO]: { [K_SONNET]: [70_000, 0, 0, 0] } } },
+      },
+      undefined,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      k => falla && k === 'archivo:2026-05:s1',
+    )
     motorSesion(on)
     motorResponde(on, 'claude-opus-5-5')
     await iniciar($)
     const ui = await montar($, { pulsar: false })
     await esperar()
-    const antes = {
-      ajeno: lecturas.porClave['archivo:2026-03:otra'] ?? 0,
-      propioMayo: lecturas.porClave['archivo:2026-05:s1'] ?? 0,
-    }
+    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('70k · total incluye caché')
 
+    falla = true
     await paso($, 'claude-opus-5-5', 'high')
-    expect(lecturas.porClave['archivo:2026-03:otra'] ?? 0).toBe(antes.ajeno)
-    expect(lecturas.porClave['archivo:2026-05:s1'] ?? 0).toBeGreaterThan(antes.propioMayo)
-    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('200k · sal 2k · total incluye caché')
+    expect((await ui.find({ type: 'Box', key: 'nota-n' }))?.text).toBe('70k · total incluye caché')
+    await ui.press({ key: 'pestana-consumo' })
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^SEMANA 100k · sal 2k/)
     await ui.unmount()
   })
 
