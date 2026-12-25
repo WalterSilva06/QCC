@@ -581,7 +581,7 @@ async function archivarStore($: EngineInterface) {
       if (!k.startsWith(PREFIJO)) continue
       const id = k.slice(PREFIJO.length)
       const registro = comoRegistro(await $.store.get(k))
-      const { quedan, dias } = archivar(registro, corte)
+      const { dias } = archivar(registro, corte)
       if (Object.keys(dias).length === 0) continue
       const porMes = new Map<string, Registro>()
       for (const [dia, porClave] of Object.entries(dias)) {
@@ -594,6 +594,8 @@ async function archivarStore($: EngineInterface) {
         archivo[id] = { ...(archivo[id] ?? {}), ...diasDelMes }
         await $.store.set(kArchivo, archivo)
       }
+      // Se relee justo antes de escribir: otra terminal puede haber anotado mientras se archivaba.
+      const { quedan } = archivar(comoRegistro(await $.store.get(k)), corte)
       if (quedan === null) await $.store.delete(k)
       else await $.store.set(k, quedan)
     }

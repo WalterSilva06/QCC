@@ -1004,6 +1004,65 @@ describe('pestaña Consumo: archivo mensual', () => {
     expect(await cabecera(ui)).not.toMatch(/^MES 200k /)
     await ui.unmount()
   })
+
+  test('lo que otra terminal anota mientras se archiva no se pisa al reescribir uso:', async ($, on) => {
+    const vieja = new Date(2026, 4, 28, 14).getTime()
+    const { guardados } = preparar(
+      on,
+      {
+        'uso:otra': {
+          [vieja]: { [K_SONNET]: [100_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] },
+        },
+      },
+      undefined,
+      {},
+      clave => {
+        if (clave === 'archivo:2026-05:otra') {
+          guardados.set('uso:otra', {
+            [vieja]: { [K_SONNET]: [100_000, 0, 0, 0] },
+            [HORA_ACTUAL]: { [K_HAIKU]: [205_000, 0, 0, 0] },
+          })
+        }
+
+        return false
+      },
+    )
+    motorSesion(on)
+    await iniciar($)
+
+    expect(guardados.get('uso:otra')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [205_000, 0, 0, 0] } })
+    expect(guardados.get('archivo:2026-05:otra')).toEqual({
+      otra: { [new Date(2026, 4, 28).getTime()]: { [K_SONNET]: [100_000, 0, 0, 0] } },
+    })
+  })
+
+  test('lo que otra terminal anota mientras se archiva evita que se borre uso:', async ($, on) => {
+    const vieja = new Date(2026, 4, 28, 14).getTime()
+    const { guardados } = preparar(
+      on,
+      { 'uso:otra': { [vieja]: { [K_SONNET]: [100_000, 0, 0, 0] } } },
+      undefined,
+      {},
+      clave => {
+        if (clave === 'archivo:2026-05:otra') {
+          guardados.set('uso:otra', {
+            [vieja]: { [K_SONNET]: [100_000, 0, 0, 0] },
+            [HORA_ACTUAL]: { [K_HAIKU]: [5_000, 0, 0, 0] },
+          })
+        }
+
+        return false
+      },
+    )
+    motorSesion(on)
+    await iniciar($)
+
+    expect(guardados.get('uso:otra')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [5_000, 0, 0, 0] } })
+    expect(guardados.get('archivo:2026-05:otra')).toEqual({
+      otra: { [new Date(2026, 4, 28).getTime()]: { [K_SONNET]: [100_000, 0, 0, 0] } },
+    })
+  })
 })
 
 describe('pestaña Consumo: comparación con el periodo anterior', () => {
