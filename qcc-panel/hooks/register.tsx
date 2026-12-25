@@ -115,6 +115,8 @@ const TICK_MS = 30_000
 const SCROLL_MS = 150
 /** Cada cuánto avanza el atom `fase` con una petición en curso; el pulso cambia de color cada dos pasos. */
 const PULSO_MS = 120
+/** Cada cuánto se redibuja «Agentes» con actividad, para que avancen los segundos de los agentes en curso. */
+const SEGUNDO_AGENTES_MS = 1_000
 /** Color del destello de las barras de «Esta sesión» con una petición en curso: un blanco apagado y cálido, para no encandilar. */
 const DESTELLO = '#d8cfc6'
 
@@ -1208,22 +1210,32 @@ export const register: Register = on => {
     })
 
     // El pulso solo avanza (y redibuja) mientras alguna fila o agente de opencode está en curso; en reposo no redibuja.
-    // En Consumo y Flujos no corre porque no lo muestran.
+    // En Consumo y Flujos no corre porque no lo muestran. En Agentes con algún agente tampoco sube `fase`: solo pone al
+    // día `ahora` como mucho una vez por segundo, para que avancen los tiempos.
     $.clock.every(PULSO_MS, () => {
       void (async () => {
         const abierta = await read($, pestana)
         if (abierta === 'consumo' || abierta === 'flujos') return
         const act = (await read($, actividad)) ?? {}
         let corriendo = 0
+        let deOpencode = 0
         try {
-          corriendo = totalEnCursoOpencode(leerAgentesOpencode(await read($, datosOpencode)))
+          const deExtension = leerAgentesOpencode(await read($, datosOpencode))
+          corriendo = totalEnCursoOpencode(deExtension)
+          deOpencode = deExtension?.length ?? 0
         } catch {
           // Sin la extensión, solo cuenta la actividad de Claude.
         }
         const t = await $.clock.now()
         const hayActividad =
           corriendo > 0 || Object.keys(act).some(id => estadoActividad(act, id, t) === 'activo')
-        if (hayActividad) await update($, fase, n => (n ?? 0) + 1)
+        if (!hayActividad) return
+        if (abierta === 'agentes' && (((await read($, agentes)) ?? []).length > 0 || deOpencode > 0)) {
+          if (t - ((await read($, ahora)) ?? 0) >= SEGUNDO_AGENTES_MS) await update($, ahora, () => t)
+
+          return
+        }
+        await update($, fase, n => (n ?? 0) + 1)
       })().catch(() => undefined)
     })
 

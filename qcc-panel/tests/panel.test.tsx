@@ -5839,6 +5839,13 @@ describe('opencode en el panel', () => {
     expect(await avanzar(4)).toEqual([])
     await dibujar($, 'flujos')
     expect((await avanzar(4)).filter(([clave]) => clave === 'fase')).toEqual([])
+    // En Agentes el pulso no sube `fase`: con agentes, el timer solo pone al día `ahora` como mucho una vez por segundo.
+    await dibujar($, 'agentes')
+    const enAgentes = await avanzar(18)
+    expect(enAgentes.filter(([clave]) => clave === 'fase')).toEqual([])
+    const ahoraEnAgentes = enAgentes.filter(([clave]) => clave === 'ahora')
+    expect(ahoraEnAgentes.length).toBeGreaterThanOrEqual(1)
+    expect(ahoraEnAgentes.length).toBeLessThanOrEqual(4)
     await dibujar($, 'inicio')
     expect(await avanzar(2)).toEqual([['fase', 5], ['fase', 6]])
 
@@ -5848,6 +5855,32 @@ describe('opencode en el panel', () => {
       expect(cabecera(await dibujar($, 'inicio'))).toBe('◆ QCC · panel○ en reposo')
       expect(await avanzar(4)).toEqual([])
     }
+  })
+
+  test('con la preferencia `agentes` y sin ningún agente, una petición en curso sigue moviendo el pulso', async ($, on) => {
+    const { reloj, escritos } = preparar(on, undefined, { 'prefs:pestana': 'agentes' })
+    const motor = motorControlado(on, 'claude-opus-5-5')
+    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude' }))
+    on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+    await abrirSesion($, on)
+    await reloj.settle()
+
+    const abrir = motor.detener('principal')
+    const enCurso = paso($, 'claude-opus-5-5', 'high')
+    await esperar()
+    escritos.length = 0
+    for (let i = 0; i < 4; i++) {
+      await reloj.advance(PULSO_MS)
+      await reloj.settle()
+    }
+    expect(escritos.filter(x => x.key === 'fase').map(x => [x.key, x.value])).toEqual([
+      ['fase', 1],
+      ['fase', 2],
+      ['fase', 3],
+      ['fase', 4],
+    ])
+    abrir()
+    await enCurso
   })
 
   test('«Agentes» mezcla los de Claude y opencode, los en curso primero y dentro de cada grupo el más reciente, sin herramientas en los de opencode', async ($, on) => {
