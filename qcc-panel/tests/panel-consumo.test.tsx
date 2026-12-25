@@ -1162,6 +1162,70 @@ describe('pestaña Consumo: comparación con el periodo anterior', () => {
     await $.session.measure(MEDIDA)
     expect(await cabeceraDe($, 'periodo-semana')).toMatch(/^SEMANA 300k · sal 0 +▲ 100 % vs ant\.$/)
   })
+
+  test('sin horas, una ventana anterior que empieza hace 7,5 días sí se compara', async ($, on) => {
+    const X = AHORA + 6.5 * DIA_MS
+    const medida = {
+      ...MEDIDA,
+      rateLimits: MEDIDA.rateLimits.map(l =>
+        l.kind === 'seven_day' ? { ...l, resetsAt: new Date(X).toISOString() } : l,
+      ),
+    }
+    preparar(
+      on,
+      {
+        'uso:s1': {
+          [new Date(2026, 5, 4, 10).getTime()]: { [K_HAIKU]: [1_000, 0, 0, 0] },
+          [new Date(2026, 5, 10, 10).getTime()]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [K_HAIKU]: [118_000, 0, 0, 0] },
+        },
+      },
+      {
+        registro: {
+          [new Date(2026, 5, 10, 10).getTime()]: { [DEEPSEEK]: [50_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [DEEPSEEK]: [182_000, 0, 0, 0] },
+        },
+        sesion: {},
+        agentes: [],
+      },
+    )
+    await $.session.measure(medida)
+
+    expect(await cabeceraDe($, 'periodo-semana')).toMatch(/^SEMANA 300k · sal 0 +▲ 100 % vs ant\.$/)
+  })
+
+  test('sin horas, una ventana anterior que empieza hace 9 días no se compara', async ($, on) => {
+    const X = AHORA + 5 * DIA_MS
+    const medida = {
+      ...MEDIDA,
+      rateLimits: MEDIDA.rateLimits.map(l =>
+        l.kind === 'seven_day' ? { ...l, resetsAt: new Date(X).toISOString() } : l,
+      ),
+    }
+    preparar(
+      on,
+      {
+        'uso:s1': {
+          [new Date(2026, 5, 4, 10).getTime()]: { [K_HAIKU]: [1_000, 0, 0, 0] },
+          [new Date(2026, 5, 10, 10).getTime()]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [K_HAIKU]: [118_000, 0, 0, 0] },
+        },
+      },
+      {
+        registro: {
+          [new Date(2026, 5, 10, 10).getTime()]: { [DEEPSEEK]: [50_000, 0, 0, 0] },
+          [HORA_ACTUAL]: { [DEEPSEEK]: [182_000, 0, 0, 0] },
+        },
+        sesion: {},
+        agentes: [],
+      },
+    )
+    await $.session.measure(medida)
+
+    const titulo = await cabeceraDe($, 'periodo-semana')
+    expect(titulo).toMatch(/^SEMANA 300k · sal 0/)
+    expect(titulo).not.toContain('vs')
+  })
 })
 
 describe('pestaña Consumo: atoms de otro periodo o de la forma anterior', () => {
