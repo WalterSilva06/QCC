@@ -123,6 +123,46 @@ test('recuperar: una sesión conocida no sale y sus message.id copiados en otra 
   assert.deepEqual(datos, { otra: { [String(H0)]: { 'claude-opus-4|': [5, 0, 0, 0] } } })
 })
 
+test('recuperar: isSidechain fuera de subagents/ va a la clave de subagente y las líneas incompletas se descartan', () => {
+  const dir = carpeta('rec-guardas')
+  const base = entrada({ id: 'm-base', t: H0 + 2, uso: [9, 9, 9, 9] })
+  escribir(path.join(dir, 'principal.jsonl'), [
+    { ...entrada({ id: 'm-lado', t: H0 + 1, uso: [1, 2, 3, 4] }), isSidechain: true },
+    { ...entrada({ id: 'm-fecha', t: H0 + 2, uso: [5, 5, 5, 5] }), timestamp: 'x' },
+    { ...entrada({ id: 'm-sesion', t: H0 + 3, uso: [6, 6, 6, 6] }), sessionId: undefined },
+    { ...base, message: { ...base.message, id: undefined } },
+    entrada({ id: '', t: H0 + 4, uso: [7, 7, 7, 7] }),
+  ])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], conocidas('rec-guardas.json', []))))
+  assert.deepEqual(datos, { s1: { [String(H0)]: { 'claude-opus-4||sub': [1, 2, 3, 4] } } })
+})
+
+test('recuperar: lee una carpeta enlazada una sola vez y un enlace al padre no lo deja en ciclo', () => {
+  const dir = carpeta('rec-enlaces')
+  const externa = carpeta('rec-enlaces-externa')
+  escribir(path.join(dir, 'propio.jsonl'), [
+    entrada({ id: 'm-propio', sesion: 's1', t: H0 + 1, uso: [1, 0, 0, 0] }),
+  ])
+  escribir(path.join(dir, 'sub', 'dentro.jsonl'), [
+    entrada({ id: 'm-dentro', sesion: 's2', t: H0 + 2, uso: [2, 0, 0, 0] }),
+  ])
+  escribir(path.join(externa, 'fuera.jsonl'), [
+    entrada({ id: 'm-fuera', sesion: 's3', t: H0 + 3, uso: [4, 0, 0, 0] }),
+  ])
+  fs.symlinkSync(externa, path.join(dir, 'externo'), 'junction')
+  fs.symlinkSync(path.join(dir, 'sub'), path.join(dir, 'repetida'), 'junction')
+  fs.symlinkSync(dir, path.join(dir, 'sub', 'arriba'), 'junction')
+  const cmd = comandoRecuperar([dir], conocidas('rec-enlaces.json', []))
+  const datos = JSON.parse(
+    execFileSync(cmd[0], cmd.slice(1), { encoding: 'utf8', timeout: 10_000 }),
+  )
+  assert.deepEqual(datos, {
+    s1: { [String(H0)]: { 'claude-opus-4|': [1, 0, 0, 0] } },
+    s2: { [String(H0)]: { 'claude-opus-4|': [2, 0, 0, 0] } },
+    s3: { [String(H0)]: { 'claude-opus-4|': [4, 0, 0, 0] } },
+  })
+})
+
 function filaImpl(extra = {}) {
   return { t: new Date(H0 + 1000).toISOString(), modo: 'normal', minutos: 10, resultado: 'HECHO', veredictos: ['APROBADO'], roles: {}, ...extra }
 }
