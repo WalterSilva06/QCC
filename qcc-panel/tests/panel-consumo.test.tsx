@@ -2520,8 +2520,9 @@ describe('pestaña Flujos', () => {
   })
 
   const MOTIVO_JSONL = `revisa los .jsonl de ${REGISTROS}`
-  const MOTIVO_NODE = 'node no arrancó; prueba «node -v» en la terminal'
+  const MOTIVO_NODE = 'node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal'
   const MOTIVO_CASA = 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
+  const MOTIVO_NODE_5S = 'node no arrancó o tardó más de 5 s; prueba «node -v» en la terminal'
   const FALLOS: [string, { exitCode?: number; stdout?: string; lanza?: boolean }, string][] = [
     ['un proceso con código de error', { exitCode: 1 }, MOTIVO_JSONL],
     ['una salida que no es JSON', { stdout: 'no es json' }, MOTIVO_JSONL],
@@ -2573,6 +2574,38 @@ describe('pestaña Flujos', () => {
     expect(nodos.some(n => n.type === 'Text' && n.text === 'no se pudieron leer los registros')).toBe(true)
     expect(nodos.some(n => n.type === 'Text' && n.text === MOTIVO_CASA)).toBe(true)
     expect(procesos).toEqual([])
+    await ui.unmount()
+  })
+
+  test('sin node en el PATH el motivo de Flujos nombra node y se mantiene mientras espera el reintento', async ($, on) => {
+    const { reloj } = preparar(on, USO, undefined, { home: null })
+    on('env.get', () => ({ value: '' }))
+    const procesos: string[][] = []
+    on('process.run', (_$, e) => {
+      procesos.push([...e.argv])
+      throw new Error('node no está en el PATH')
+    })
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, MOTIVO_NODE_5S)
+    expect(nodos.some(n => n.type === 'Text' && n.text === MOTIVO_NODE_5S)).toBe(true)
+    expect(nodos.some(n => n.text === MOTIVO_CASA)).toBe(false)
+    expect(procesos).toEqual([['node', '-p', 'require("os").homedir()']])
+
+    await ui.press({ key: 'pestana-inicio' })
+    await ui.press({ key: 'pestana-flujos' })
+    const otra = await conTexto(ui, MOTIVO_NODE_5S)
+    expect(otra.some(n => n.text === MOTIVO_NODE_5S)).toBe(true)
+    expect(procesos).toEqual([['node', '-p', 'require("os").homedir()']])
+
+    await reloj.advance(30_000)
+    await reloj.settle()
+    const trasTick = await conTexto(ui, MOTIVO_NODE_5S)
+    expect(trasTick.some(n => n.text === MOTIVO_NODE_5S)).toBe(true)
+    expect(procesos).toEqual([['node', '-p', 'require("os").homedir()'], ['node', '-p', 'require("os").homedir()']])
     await ui.unmount()
   })
 

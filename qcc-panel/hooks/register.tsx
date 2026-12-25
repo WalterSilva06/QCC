@@ -488,18 +488,18 @@ function releerEnFondo($: EngineInterface): void {
 async function releerFlujos($: EngineInterface) {
   let corridas: CorridaFlujo[] | null = null
   let carpeta: string | null = null
-  let motivo = 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
+  let motivo = motivoCarpetaPersonal()
   try {
     const config = ((await $.env.get('FLUJOS_REGISTROS')) ?? '').trim()
     carpeta = rutaRegistros((await carpetaPersonal($)).trim(), config)
     if (carpeta === null) {
-      motivo = 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
+      motivo = motivoCarpetaPersonal()
     } else {
       let r: { exitCode: number; stdout?: string } | null = null
       try {
         r = await $.process.run(comandoFlujos(carpeta), { timeoutMs: 20_000 })
       } catch {
-        motivo = 'node no arrancó; prueba «node -v» en la terminal'
+        motivo = 'node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal'
       }
       if (r !== null) {
         if (r.exitCode === 0) {
@@ -511,7 +511,7 @@ async function releerFlujos($: EngineInterface) {
       }
     }
   } catch {
-    motivo = carpeta !== null ? `revisa los .jsonl de ${carpeta}` : 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
+    motivo = carpeta !== null ? `revisa los .jsonl de ${carpeta}` : motivoCarpetaPersonal()
   }
   try {
     if (corridas !== null) {
@@ -607,6 +607,15 @@ async function mostrarPestanas($: EngineInterface) {
 let lecturaCasa: Promise<string> | null = null
 /** Hora del último fallo al pedir la carpeta personal; no se reinicia en el `.finally` de `lecturaCasa` porque borraría la espera. */
 let falloCasa: number | null = null
+/** Si el último fallo de la carpeta personal fue porque `node -p` lanzó (sin node en el PATH o pasado el tope). */
+let falloCasaNode = false
+
+/** Motivo de Flujos cuando no hay carpeta personal: nombra `node` si el último pedido lanzó. */
+function motivoCarpetaPersonal() {
+  return falloCasaNode
+    ? 'node no arrancó o tardó más de 5 s; prueba «node -v» en la terminal'
+    : 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
+}
 
 /** Pide la carpeta personal a `node` si aún no se conoce: un fallo no se guarda y se reintenta en la siguiente petición pasados 30 s. Nunca rechaza. */
 async function pedirCarpetaPersonal($: EngineInterface): Promise<string> {
@@ -622,9 +631,11 @@ async function pedirCarpetaPersonal($: EngineInterface): Promise<string> {
     let pedida = ''
     try {
       const r = await $.process.run(['node', '-p', 'require("os").homedir()'], { timeoutMs: 5_000 })
+      falloCasaNode = false
       if (r.exitCode === 0) pedida = r.stdout.trim()
     } catch {
       // Sin la carpeta personal el snapshot solo se escribe con `CLAUDE_CONFIG_DIR`.
+      falloCasaNode = true
     }
     if (pedida === '') {
       falloCasa = await $.clock.now()
@@ -1100,6 +1111,7 @@ function abrir($: EngineInterface) {
 
 export const register: Register = on => {
   falloCasa = null
+  falloCasaNode = false
   fallaAnotar = false
   on('session.start', async ($, e, next) => {
     // Cada paso va aparte: si uno falla, el consumo, el tick y el panel igual arrancan.

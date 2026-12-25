@@ -41,7 +41,7 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 |---|---|
 | Claude Code, con `claude plugin` | Todos los plugins. |
 | Claude Code 2.1.354 o posterior | Opus 5.6 ([configuración de modelos](https://code.claude.com/docs/en/model-config)). |
-| Node.js (`node` en el PATH) | Las herramientas de los flujos y de `/commit`. No hay dependencias que instalar. |
+| Node.js (`node` en el PATH) | Las herramientas de los flujos y de `/commit`; el panel lo usa para la pestaña Flujos, `/panel recuperar` y hallar la carpeta personal cuando no hay `CLAUDE_CONFIG_DIR`. No hay dependencias que instalar. |
 | Node.js 22.13 o posterior (en la rama 23, 23.5 o posterior), y `panel` 0.42.0 o posterior | `panel-opencode`, la extensión opcional del panel. |
 | git | `/commit`, y el diff contra el estado inicial en `/impl`. |
 | Un plan de suscripción de Claude | Ver el % de los límites. Sin él, el resto funciona igual. |
@@ -277,6 +277,7 @@ Si alcanza con un solo archivo para todos, va en `.claude/qcc-implementador.md`.
 | `opencode: necesita Node 22.13 o posterior…` | El `node` del PATH no trae `node:sqlite`. | Actualiza Node y abre una sesión nueva. |
 | `opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal` | `node` no está en el PATH o no arranca, o la lectura de la base pasa el tope de 20 s. | Corre `node -v` en la terminal; si falla, instala Node 22.13 o posterior (en la rama 23, 23.5 o posterior), déjalo en el PATH y abre Claude Code de nuevo. |
 | `opencode: su base no tiene el formato esperado; actualiza opencode y panel-opencode` | La base de opencode no tiene las tablas o columnas que lee la extensión, por una versión distinta de opencode. | Actualiza opencode y la extensión `panel-opencode`. |
+| `node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal` en la pestaña Flujos, o `node no arrancó o tardó más de 5 s; prueba «node -v» en la terminal` al buscar la carpeta personal | `node` no está en el PATH o tardó más de 20 s (5 s al buscar la carpeta personal). | Corre `node -v` en la terminal; si falla, instala Node, déjalo en el PATH y abre Claude Code de nuevo; si funciona, deja abierta la pestaña Flujos, que reintenta cada 30 s. |
 | Un flujo termina diciendo que fork mode está activo | Los subagentes perderían su modelo. | Pon `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json` y reinicia Claude Code. |
 | `/commit` dice que hay un merge o un rebase a medias | Seguir lo cancelaría. | Termínalo o cancélalo y repite `/commit`. |
 | Editaste un plugin y nada cambia | La sesión tiene la versión anterior cargada. | `/reload-plugins`, `/clear` (con `panel` instalado) o una sesión nueva. |
