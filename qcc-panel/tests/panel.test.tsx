@@ -4367,7 +4367,7 @@ describe('caché del prompt (puro)', () => {
 
 describe('caché y contexto en el panel', () => {
   /** El motor bajo el panel con un reloj movible: `reloj.t` es la hora; `avisos` recoge los toasts. */
-  function motor(on: On, toastFalla = false, extraUso: Record<string, unknown> = {}) {
+  function motor(on: On, toastFalla = false, extraUso: Record<string, unknown> = {}, inicial: Record<string, unknown> = {}) {
     const reloj = { t: AHORA }
     const avisos: string[] = []
     const desgloseUso: { valor: SessionContextBreakdown | undefined } = { valor: undefined }
@@ -4394,7 +4394,7 @@ describe('caché y contexto en el panel', () => {
         },
       }
     })
-    motorStore(on)
+    motorStore(on, inicial)
     on('session.id', () => ({ value: 's1' }))
     on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
     motorResponde(on, 'claude-opus-5-5', extraUso)
@@ -4520,11 +4520,22 @@ describe('caché y contexto en el panel', () => {
   })
 
   test('un toast que falla no rompe la medición', async ($, on) => {
-    motor(on, true)
+    const hora = Math.floor(AHORA / 3_600_000) * 3_600_000
+    motor(on, true, {}, { 'uso:s1': { [hora]: { [clave('claude-opus-5-5', 'high')]: [200_000, 100_000, 0, 0] } } })
+
+    const uiAntes = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
+    const textosAntes = (await uiAntes.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(textosAntes.map(t => t.trimEnd())).not.toContain('Opus 5.5 high')
+    await uiAntes.unmount()
 
     await medirPorcentaje($, 96)
+
     const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
-    expect(await ui.find({ type: 'Text', text: /caché/ })).toBeDefined()
+    const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+    expect(textos.map(t => t.trimEnd())).toContain('Opus 5.5 high')
+    const ses = textos.indexOf('SESIÓN  ')
+    expect(ses).toBeGreaterThan(-1)
+    expect(textos.slice(ses).some(t => t.includes('300k'))).toBe(true)
     await ui.unmount()
   })
 
