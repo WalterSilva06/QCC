@@ -1138,6 +1138,13 @@ function abrir($: EngineInterface) {
   return $.ui.open({ id: PANEL, title: 'Uso', columns: COLUMNAS_APERTURA, rows: 3, backgroundColor: 'transparent' })
 }
 
+/** La pestaña que nombra un argumento de `/panel`, o `null` si no es ninguna de las cuatro. */
+function pestanaDeOrden(orden: string): Pestana | null {
+  if (orden === 'inicio' || orden === 'consumo' || orden === 'flujos' || orden === 'agentes') return orden
+
+  return null
+}
+
 export const register: Register = on => {
   falloCasa = null
   falloCasaNode = false
@@ -1147,7 +1154,7 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'panel',
-        description: 'Abre el panel de contexto, límites de uso y esfuerzo; «carpeta» abre la carpeta del proyecto y «recuperar» importa el consumo de los transcripts',
+        description: 'Abre el panel de contexto, límites de uso y esfuerzo; «inicio», «consumo», «flujos» y «agentes» lo abren en esa pestaña, «carpeta» abre la carpeta del proyecto y «recuperar» importa el consumo de los transcripts',
       })
     } catch {
       // Sin el comando el panel se abre igual.
@@ -1252,20 +1259,40 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'panel' }, async ($, e) => {
-    // `/panel carpeta` abre la carpeta sin depender del foco del panel ni del ratón.
+    // `/panel carpeta` abre la carpeta y `/panel consumo` abre el panel en esa pestaña, sin depender del foco ni del ratón.
     const args = e.args.trim()
     const orden = args.toLowerCase()
     if (orden === 'carpeta') return { text: await abrirCarpeta($) }
     if (orden === 'recuperar') return { text: await recuperarConsumo($) }
-    if (orden !== '') return { text: `No conozco «${args}». Usa /panel, /panel carpeta o /panel recuperar.` }
+    const pestanaPedida = pestanaDeOrden(orden)
+    if (orden !== '' && pestanaPedida === null) {
+      return { text: `No conozco «${args}». Usa /panel, /panel inicio, /panel consumo, /panel flujos, /panel agentes, /panel carpeta o /panel recuperar.` }
+    }
 
+    if (pestanaPedida === 'agentes') {
+      const hayClaude = ((await read($, agentes)) ?? []).length > 0
+      let hayOpencode = false
+      if (!hayClaude) {
+        try {
+          hayOpencode = (leerAgentesOpencode(await read($, datosOpencode))?.length ?? 0) > 0
+        } catch {
+          // Sin la extensión, solo cuentan los agentes de Claude.
+        }
+      }
+      if (!hayClaude && !hayOpencode) {
+        return { text: 'Todavía no hay agentes en esta sesión: la pestaña Agentes sale con el primero.' }
+      }
+    }
+
+    let isPlaced: boolean
     try {
-      const { isPlaced } = await abrir($)
-
-      return { text: isPlaced ? 'Panel de uso abierto.' : 'Panel de uso: ensancha la terminal para verlo.' }
+      ({ isPlaced } = await abrir($))
     } catch {
       return { text: 'No se pudo abrir el panel de uso. Vuelve a escribir /panel.' }
     }
+    if (pestanaPedida !== null) await elegirPestana($, pestanaPedida)
+
+    return { text: isPlaced ? 'Panel de uso abierto.' : 'Panel de uso: ensancha la terminal para verlo.' }
   })
 
   on('session.measure', async ($, e, next) => {

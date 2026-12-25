@@ -69,7 +69,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 
 <img align="right" width="330" src="docs/img/panel.svg" alt="Pestaña Inicio del panel: límites, contexto y sesión">
 
-`/panel` lo abre al costado de la conversación, `/panel carpeta` abre la carpeta del proyecto y `/panel recuperar` importa el consumo anterior de los transcripts de Claude Code que el panel no tenía, archivando por día lo anterior a 15 días. Mostrarlo cuesta 0 tokens: solo mira los eventos que ya pasan por Claude Code (**Precisar** sí hace peticiones a la API de conteo). Tras un `/clear` o `/new` corre `/reload-plugins`, que deja unas líneas en la conversación.
+`/panel` lo abre al costado de la conversación, `/panel inicio`, `/panel consumo`, `/panel flujos` y `/panel agentes` lo abren en esa pestaña (`/panel agentes`, solo si la sesión ya tiene algún agente; si no, lo explica), `/panel carpeta` abre la carpeta del proyecto y `/panel recuperar` importa el consumo anterior de los transcripts de Claude Code que el panel no tenía, archivando por día lo anterior a 15 días. Mostrarlo cuesta 0 tokens: solo mira los eventos que ya pasan por Claude Code (**Precisar** sí hace peticiones a la API de conteo). Tras un `/clear` o `/new` corre `/reload-plugins`, que deja unas líneas en la conversación.
 
 **En todas las pestañas**
 
