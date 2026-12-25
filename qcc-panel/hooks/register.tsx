@@ -19,6 +19,7 @@ import {
   filasEnEspera,
   resumenAgentes,
   rolDeAgente,
+  TOPE_ARCHIVOS,
   totalEnCursoOpencode,
 } from './agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from './cache'
@@ -1975,6 +1976,8 @@ export const register: Register = on => {
        * archivos tocados, de lo más reciente a lo más viejo.
        */
       const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [], raiz)
+      const totalArchivos = arcs?.length ?? 0
+      const tituloArchivos = totalArchivos > TOPE_ARCHIVOS ? `Archivos tocados · ${TOPE_ARCHIVOS} de ${totalArchivos}` : 'Archivos tocados'
       const bloqueAgentes = (
         <Box key="agentes-bloque" flexDirection="column">
           {tarjeta(
@@ -2015,8 +2018,8 @@ export const register: Register = on => {
               'tarjeta-archivos',
               'success',
               <Box key="agentes-archivos" flexDirection="column">
-                <Text bold color="success">
-                  Archivos tocados
+                <Text bold color="success" wrap="truncate-end">
+                  {tituloArchivos}
                 </Text>
                 {lineasAgentes.archivos.map((a, i) => (
                   <Box key={`archivo-${i}`}>

@@ -5185,6 +5185,31 @@ describe('agentes en el panel', () => {
     await ui.unmount()
   })
 
+  test('el título de Archivos tocados dice cuántos hay cuando la lista se corta en 10', async ($, on) => {
+    const m = motor(on)
+    m.agentIds.set('Revisar', 'ag-1')
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+
+    await spawn($, 'Revisar', 'impl-o:qcc-trabajador', 'tu-1')
+    for (let i = 1; i <= 10; i++) await editar($, `archivo-${String(i).padStart(2, '0')}.ts`)
+    await ui.press({ key: 'pestana-agentes' })
+    let textos = await deAgentes(ui)
+    expect(textos).toContain('Archivos tocados')
+
+    await editar($, 'archivo-11.ts')
+    await editar($, 'archivo-12.ts')
+    textos = await deAgentes(ui)
+    expect(textos).toContain('Archivos tocados · 10 de 12')
+    expect(textos).not.toContain('Archivos tocados')
+    expect(textos.filter(t => t.includes('archivo-'))).toHaveLength(10)
+
+    await editar($, 'archivo-12.ts')
+    textos = await deAgentes(ui)
+    expect(textos).toContain('Archivos tocados · 10 de 12')
+    await ui.unmount()
+  })
+
   test('la pestaña Agentes muestra las rutas relativas a la raíz de la sesión', async ($, on) => {
     const m = motor(on)
     on('session.root', () => ({ value: 'D:\\QCC' }))
