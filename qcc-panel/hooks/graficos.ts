@@ -54,12 +54,14 @@ function comparacion(c: Consumo, periodo: Periodo): string {
   return `${flecha} ${pct} % vs ${VS[periodo]}`
 }
 
-function textoDesde(c: Consumo, periodo: Periodo): string {
+/** Variantes de la fecha de inicio, de más larga a más corta: con «total incluye caché», «con caché» y sola. */
+function textoDesde(c: Consumo, periodo: Periodo): string[] {
   const anotado = periodo === 'todo' || (c.registroDesde !== null && c.registroDesde > c.desde)
-  if (!anotado) return `desde ${fechaCorta(c.desde, periodo)} · total incluye caché`
-  const fecha = c.registroDesde === null ? '—' : fechaCorta(c.registroDesde, periodo)
+  const fecha = anotado
+    ? `anotado desde ${c.registroDesde === null ? '—' : fechaCorta(c.registroDesde, periodo)}`
+    : `desde ${fechaCorta(c.desde, periodo)}`
 
-  return `anotado desde ${fecha} · total incluye caché`
+  return [`${fecha} · total incluye caché`, `${fecha} · con caché`, fecha]
 }
 
 const DIA_MS = 86_400_000
@@ -71,13 +73,15 @@ function fechaDiaMes(ms: number, conAnio: boolean): string {
   return conAnio ? `${base} ${String(f.getFullYear()).slice(-2)}` : base
 }
 
-function textoOrigenes(c: Consumo, periodo: Periodo): string {
+/** Variantes de las fechas de origen de Claude y opencode, de más larga a más corta; `[]` si no aplica. */
+function textoOrigenes(c: Consumo, periodo: Periodo): string[] {
   const origen = c.origenDesde
-  if (periodo !== 'anio' && periodo !== 'todo') return ''
-  if (origen === undefined || Math.abs(origen.claude - origen.opencode) <= DIA_MS) return ''
+  if (periodo !== 'anio' && periodo !== 'todo') return []
+  if (origen === undefined || Math.abs(origen.claude - origen.opencode) <= DIA_MS) return []
   const conAnio = new Date(origen.claude).getFullYear() !== new Date(origen.opencode).getFullYear()
+  const fechas = `Claude ${fechaDiaMes(origen.claude, conAnio)} · opencode ${fechaDiaMes(origen.opencode, conAnio)}`
 
-  return `anotado: Claude ${fechaDiaMes(origen.claude, conAnio)} · opencode ${fechaDiaMes(origen.opencode, conAnio)}`
+  return [`anotado: ${fechas}`, fechas]
 }
 
 /**
@@ -86,7 +90,8 @@ function textoOrigenes(c: Consumo, periodo: Periodo): string {
  * la flecha y el % (`▲ 18 %`), y si tampoco cabe (o es un `=` sin forma corta) se omite; debajo,
  * desde cuándo se suma o, en Año e Histórico con las dos fechas de inicio separadas más de un día,
  * `anotado: Claude … · opencode …` con día y mes corto (y año de dos dígitos si difieren). Cada línea
- * mide a lo más `interior`.
+ * mide a lo más `interior`: la segunda usa la variante más larga que quepa, y si ninguna cabe se
+ * recorta la más corta con «…».
  */
 export function cabeceraConsumo(c: Consumo, periodo: Periodo, interior: number): string[] {
   const limite = Math.max(0, interior)
@@ -98,8 +103,9 @@ export function cabeceraConsumo(c: Consumo, periodo: Periodo, interior: number):
   if (derecha !== '') {
     primera = `${izquierda}${' '.repeat(limite - izquierda.length - derecha.length)}${derecha}`
   }
-  const segundo = textoOrigenes(c, periodo) || textoDesde(c, periodo)
-  const segunda = recortar(segundo, limite)
+  const origenes = textoOrigenes(c, periodo)
+  const variantes = origenes.length > 0 ? origenes : textoDesde(c, periodo)
+  const segunda = variantes.find(v => v.length <= limite) ?? recortar(variantes[variantes.length - 1] ?? '', limite)
 
   return [primera, segunda]
 }

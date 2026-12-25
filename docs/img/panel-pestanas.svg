@@ -33,7 +33,7 @@
   <text x="28" y="168"><tspan class="dim">[ Hoy ]</tspan><tspan class="claude b">[ Semana ]</tspan><tspan class="dim">[ Mes ][ Año ][ Todo ]</tspan></text>
   <text x="28" y="194"><tspan class="claude b">SEMANA</tspan><tspan>  119M</tspan><tspan class="dim"> · sal 1,1M</tspan></text>
   <text x="364" y="194" class="warn fin">▲ 18 % vs ant.</text>
-  <text x="28" y="212" class="dim">desde jue 10, 21:00 · total incluye caché</text>
+  <text x="28" y="212" class="dim">desde jue 10, 21:00 · con caché</text>
 
   <!-- evolución: 4 filas de 8 niveles (32), una columna por tramo, 5 por día -->
   <text x="364" y="234" class="dim fin">máx 31M</text>

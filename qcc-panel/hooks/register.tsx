@@ -169,6 +169,9 @@ const FONDO_VACIO = 'userMessageBackground'
 /** Aviso de Consumo cuando falla la relectura y conserva las cifras anteriores. */
 const SIN_ACTUALIZAR_CONSUMO = 'sin actualizar: no se pudo leer el consumo'
 
+/** Nota de Consumo cuando opencode no tiene historial por día en la extensión. */
+const NOTA_SIN_HISTORIAL = 'opencode sin historial: solo Claude'
+
 /** Columnas de las cifras de cada fila: total (7) + salida (7). */
 const COLUMNAS_CIFRAS = 14
 
@@ -2170,6 +2173,9 @@ export const register: Register = on => {
         (aviso !== null ? 1 + Math.ceil(aviso.length / Math.max(1, interior)) : 0) -
         (fallaConsumoLeida && sem !== null
           ? 1 + Math.ceil(SIN_ACTUALIZAR_CONSUMO.length / Math.max(1, interior))
+          : 0) -
+        (sinHistorialOpencode && conDatos
+          ? 1 + Math.ceil(NOTA_SIN_HISTORIAL.length / Math.max(1, interior))
           : 0)
       const N = Math.min(10, Math.max(3, filasLibres))
       const ev = conDatos && vista !== null && vista.tramos.length > 0
@@ -2382,8 +2388,8 @@ export const register: Register = on => {
                   </Box>
                   {sinHistorialOpencode && (
                     <Box key="nota-s" marginTop={1}>
-                      <Text dimColor wrap="truncate-end">
-                        opencode: sin historial en la extensión, solo Claude
+                      <Text dimColor wrap="wrap">
+                        {NOTA_SIN_HISTORIAL}
                       </Text>
                     </Box>
                   )}

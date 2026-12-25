@@ -56,9 +56,8 @@ describe('cabeceraConsumo', () => {
     const c = consumo({ desde: DESDE_SEMANA, anterior: 1_050_000 })
     const estrecha = cabeceraConsumo(c, 'semana', 40)
     expect(estrecha[0]).toBe(`SEMANA 1M · sal 0${' '.repeat(40 - 17 - 13)}▼ 5 % vs ant.`)
-    expect(estrecha[1]?.startsWith('desde jue 11, 21:00 · total incl')).toBe(true)
-    expect(estrecha[1]).toHaveLength(40)
-    expect(estrecha[1]?.endsWith('…')).toBe(true)
+    expect(estrecha[1]).toBe('desde jue 11, 21:00 · con caché')
+    expect(estrecha[1]).toHaveLength(31)
 
     const ancha = cabeceraConsumo(c, 'semana', 60)
     expect(ancha[0]).toBe(`SEMANA 1M · sal 0${' '.repeat(60 - 17 - 13)}▼ 5 % vs ant.`)
@@ -141,6 +140,16 @@ describe('cabeceraConsumo', () => {
     expect(cabeceraConsumo(sinDato, 'todo', 40)[1]).toBe('anotado desde — · total incluye caché')
   })
 
+  test('TODO con variantes cortas: con caché a 40, fecha sola a 28 y recortada con … a 20', () => {
+    const c = consumo({ total: 1_000_000, registroDesde: new Date(2026, 4, 15).getTime() })
+
+    expect(cabeceraConsumo(c, 'todo', 40)[1]).toBe('anotado desde 15 may 2026 · con caché')
+    expect(cabeceraConsumo(c, 'todo', 28)[1]).toBe('anotado desde 15 may 2026')
+    const recortada = cabeceraConsumo(c, 'todo', 20)[1]
+    expect(recortada).toHaveLength(20)
+    expect(recortada?.endsWith('…')).toBe(true)
+  })
+
   test('anotado desde cuando registroDesde es posterior al inicio; en HOY la fecha es HH:MM', () => {
     const c = consumo({ desde: DESDE_HOY, registroDesde: new Date(2026, 5, 11, 9, 5).getTime() })
     expect(cabeceraConsumo(c, 'hoy', 50)).toEqual([
@@ -149,7 +158,7 @@ describe('cabeceraConsumo', () => {
     ])
   })
 
-  test('cada línea mide a lo más interior: a 40 y a 32, recortando con …', () => {
+  test('cada línea mide a lo más interior: a 40 y a 32', () => {
     const casos: [Consumo, 'hoy' | 'semana' | 'mes' | 'anio' | 'todo'][] = [
       [consumo({ desde: DESDE_HOY, total: 12_400_000, salida: 96_000, anterior: 10_500_000 }), 'hoy'],
       [consumo({ desde: DESDE_SEMANA, anterior: 1_050_000 }), 'semana'],
@@ -167,8 +176,7 @@ describe('cabeceraConsumo', () => {
 
     const mes = cabeceraConsumo(casos[2]![0], 'mes', 32)
     expect(mes[0]).toBe(`MES 1M · sal 0${' '.repeat(32 - 14 - 13)}▼ 5 % vs ant.`)
-    expect(mes[1]).toHaveLength(32)
-    expect(mes[1]?.endsWith('…')).toBe(true)
+    expect(mes[1]).toBe('desde 1 jun 2026 · con caché')
   })
 
   test('con origenDesde en TODO la segunda línea es anotado: Claude y opencode por día y mes corto', () => {
@@ -187,6 +195,7 @@ describe('cabeceraConsumo', () => {
       origenDesde: { claude: new Date(2025, 11, 30).getTime(), opencode: new Date(2026, 0, 2).getTime() },
     })
     expect(cabeceraConsumo(c, 'anio', 50)[1]).toBe('anotado: Claude 30 dic 25 · opencode 2 ene 26')
+    expect(cabeceraConsumo(c, 'anio', 40)[1]).toBe('Claude 30 dic 25 · opencode 2 ene 26')
   })
 
   test('origenDesde con menos de un día de diferencia o fuera de Año y TODO no cambia la segunda línea', () => {

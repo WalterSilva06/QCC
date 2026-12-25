@@ -5612,7 +5612,7 @@ describe('opencode en el panel', () => {
     expect(celdasDeBarras(nodos.slice(0, nodos.findIndex(n => n.key === 'consumo-composicion')), 's-')).toEqual([[4, 0], [3, 1], [2, 2], [1, 3]])
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 1M · sal 200k',
-      expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
+      expect.stringMatching(/^anotado desde .+ · con caché$/),
     ])
     expect(leyendaOrigen(nodos)).toBe('directo 40% · sub 0% · opencode 60%')
     const ini = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-evolucion')
@@ -5648,7 +5648,7 @@ describe('opencode en el panel', () => {
     expect(textos.some(t => t.includes('Haiku 5.5') || t.includes('Sonnet 5.5'))).toBe(false)
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 1M · sal 0',
-      expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
+      expect.stringMatching(/^anotado desde .+ · con caché$/),
     ])
     expect(subtotales(nodos)).toEqual([])
     expect(leyendaOrigen(nodos)).toBe('directo 100 % · sub 0 %')
@@ -5667,7 +5667,7 @@ describe('opencode en el panel', () => {
     expect(textosDesde(nodos, 'tabla-s')).not.toContain('sin consumo en este periodo')
     expect(textosDesde(nodos, 'consumo-cabecera').slice(0, 2)).toEqual([
       'SEMANA 600k · sal 100k',
-      expect.stringMatching(/^(desde|anotado desde) .+ · total incl/),
+      expect.stringMatching(/^anotado desde .+ · con caché$/),
     ])
     expect(leyendaOrigen(nodos)).toBe('directo 0% · sub 0% · opencode 100%')
     const ini = nodos.findIndex(n => n.type === 'Box' && n.key === 'consumo-evolucion')

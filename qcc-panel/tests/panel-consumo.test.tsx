@@ -617,7 +617,7 @@ describe('pestaña Consumo: leyenda de colores de la composición', () => {
 
 describe('pestaña Consumo con opencode', () => {
   const OPENCODE: RegistroOpencode = { [HORA_ACTUAL]: { 'DeepSeek 4.1|medium': [300_000, 100_000, 0, 0] } }
-  const NOTA = 'opencode: sin historial en la extensión, solo Claude'
+  const NOTA = 'opencode sin historial: solo Claude'
 
   const datos = (extra: Partial<DatosOpencode> = {}): DatosOpencode => ({ registro: {}, sesion: {}, agentes: [], ...extra })
 
@@ -737,6 +737,35 @@ describe('pestaña Consumo con opencode', () => {
     expect(conAviso.length).toBeLessThan(sinAviso.length)
     expect(sinAviso.length - conAviso.length).toBe(1 + Math.ceil(AVISO.length / 40))
     expect(await filasCon(20)).toHaveLength(3)
+  })
+
+  test('sin porDia en Todo la nota descuenta sus filas de modelos y usa wrap', async ($, on) => {
+    const modelos = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+    const esfuerzos = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+    const porClave = Object.fromEntries(
+      modelos.flatMap((m, i) => esfuerzos.map((e, j) => [clave(m, e), [100_000 * (i * 5 + j + 1), 0, 0, 0]])),
+    )
+    const { extension } = preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } }, datos({ registro: OPENCODE }))
+    await $.session.measure(MEDIDA)
+    const enTodo = async (porDia?: RegistroOpencode) => {
+      extension.valor = datos({ registro: OPENCODE, ...(porDia === undefined ? {} : { porDia }) })
+      const ui = await montar($, { bodyRows: 40 })
+      await ui.press({ key: 'periodo-todo' })
+      const nodos = tarjetaConsumo(await nodosDe(ui))
+      await ui.unmount()
+
+      return { filas: filasModelos(nodos), nodos }
+    }
+
+    const sinPorDia = await enTodo()
+    expect(sinPorDia.nodos.find(n => n.type === 'Box' && n.key === 'nota-s')?.text).toBe(NOTA)
+    expect(sinPorDia.nodos.find(n => n.type === 'Text' && n.text === NOTA)?.props.wrap).toBe('wrap')
+    const porDia: RegistroOpencode = {
+      [new Date(2026, 5, 17).getTime()]: { 'DeepSeek 4.1|medium': [0, 0, 0, 0] },
+    }
+    const conPorDia = await enTodo(porDia)
+    expect(conPorDia.nodos.find(n => n.type === 'Box' && n.key === 'nota-s')).toBeUndefined()
+    expect(conPorDia.filas.length - sinPorDia.filas.length).toBe(1 + Math.ceil(NOTA.length / 40))
   })
 
   const REGISTRO_DEEPSEEK = (): RegistroOpencode => ({
