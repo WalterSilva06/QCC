@@ -1932,7 +1932,7 @@ export const register: Register = on => {
             'permission',
             <Box key="agentes" flexDirection="column">
               {/* El resumen hace de título de la tarjeta. */}
-              <Text bold color="permission" wrap="truncate-end">
+              <Text key="agentes-resumen" bold color="permission" wrap="wrap">
                 {lineasAgentes.resumen}
               </Text>
               {lineasAgentes.agentes.map((a, i) => (

@@ -5171,6 +5171,9 @@ describe('agentes en el panel', () => {
     // En «Agentes» sale esperando su tarea, no trabajando.
     await ui.press({ key: 'pestana-agentes' })
     expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 esperando · 1 herramienta', '◐ '])
+    const resumen = (await ui.findAll({ type: 'Text' })).find(n => n.text === '1 agente · 0 corriendo · 1 esperando · 1 herramienta')
+    expect(resumen?.text).toBe('1 agente · 0 corriendo · 1 esperando · 1 herramienta')
+    expect(resumen?.props.wrap).toBe('wrap')
 
     // Al reanudarse deja de esperar; su respuesta sin herramientas sí es la final.
     const abrir = modelo.detener('ag-1')
