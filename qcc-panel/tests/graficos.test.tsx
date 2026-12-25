@@ -85,7 +85,7 @@ describe('cabeceraConsumo', () => {
     ])
   })
 
-  test('a 40 columnas la comparación cabe en Hoy, Semana, Mes y Año con 119M y salida de 1,1M; a 32 no cabe', () => {
+  test('a 40 columnas la comparación cabe en Hoy, Semana, Mes y Año con 119M y salida de 1,1M; a 32 sale la forma corta', () => {
     const anterior = 100_847_458
     const casos = [
       ['hoy', DESDE_HOY, 'HOY', '▲ 18 % vs ayer'],
@@ -102,9 +102,15 @@ describe('cabeceraConsumo', () => {
       expect(ancha[0]).toHaveLength(40)
 
       const estrecha = cabeceraConsumo(c, periodo, 32)
-      expect(estrecha[0]).toBe(izquierda)
+      const corta = comparacion.split(' vs ')[0] ?? ''
+      expect(estrecha[0]).toBe(`${izquierda}${' '.repeat(32 - izquierda.length - corta.length)}${corta}`)
+      expect(estrecha[0]).toHaveLength(32)
       expect(estrecha[0]).not.toContain('vs ')
       for (const linea of estrecha) expect(linea.length).toBeLessThanOrEqual(32)
+
+      const justa = cabeceraConsumo(c, periodo, izquierda.length + 6)
+      expect(justa[0]).toBe(izquierda)
+      for (const linea of justa) expect(linea.length).toBeLessThanOrEqual(izquierda.length + 6)
     }
   })
 
@@ -112,6 +118,10 @@ describe('cabeceraConsumo', () => {
     const igual = consumo({ desde: DESDE_HOY, anterior: 1_004_000 })
     const lineas = cabeceraConsumo(igual, 'hoy', 40)
     expect(lineas[0]).toBe(`HOY 1M · sal 0${' '.repeat(17)}= vs ayer`)
+
+    const izquierda = 'HOY 1M · sal 0'
+    const sinSitio = cabeceraConsumo(igual, 'hoy', izquierda.length + 5)
+    expect(sinSitio[0]).toBe(izquierda)
 
     for (const anterior of [undefined, null, 0]) {
       const c = consumo({ desde: DESDE_HOY, anterior })

@@ -82,16 +82,20 @@ function textoOrigenes(c: Consumo, periodo: Periodo): string {
 
 /**
  * Las dos líneas de la cabecera del periodo: título, total con salida y comparación abreviada con el
- * periodo anterior (`vs ayer` o `vs ant.`) pegada a la derecha si cabe; debajo, desde cuándo se suma
- * o, en Año e Histórico con las dos fechas de inicio separadas más de un día, `anotado: Claude … ·
- * opencode …` con día y mes corto (y año de dos dígitos si difieren). Cada línea mide a lo más `interior`.
+ * periodo anterior (`vs ayer` o `vs ant.`) pegada a la derecha si cabe; si no cabe entera se acorta a
+ * la flecha y el % (`▲ 18 %`), y si tampoco cabe (o es un `=` sin forma corta) se omite; debajo,
+ * desde cuándo se suma o, en Año e Histórico con las dos fechas de inicio separadas más de un día,
+ * `anotado: Claude … · opencode …` con día y mes corto (y año de dos dígitos si difieren). Cada línea
+ * mide a lo más `interior`.
  */
 export function cabeceraConsumo(c: Consumo, periodo: Periodo, interior: number): string[] {
   const limite = Math.max(0, interior)
   const izquierda = recortar(`${TITULOS[periodo]} ${tokens(c.total)} · sal ${tokens(c.salida)}`, limite)
-  const derecha = comparacion(c, periodo)
+  const completa = comparacion(c, periodo)
+  const corta = completa.startsWith('=') ? '' : (completa.split(' vs ')[0] ?? '')
+  const derecha = [completa, corta].find(x => x !== '' && izquierda.length + 1 + x.length <= limite) ?? ''
   let primera = izquierda
-  if (derecha !== '' && izquierda.length + 1 + derecha.length <= limite) {
+  if (derecha !== '') {
     primera = `${izquierda}${' '.repeat(limite - izquierda.length - derecha.length)}${derecha}`
   }
   const segundo = textoOrigenes(c, periodo) || textoDesde(c, periodo)
