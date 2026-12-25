@@ -155,7 +155,7 @@ export type AgenteVisto = {
   desde: number
   /** Hora (ms) en que volvió; falta mientras corre. */
   fin?: number
-  /** `corriendo`, `listo` (dio su respuesta final: `turn.step` sin herramientas) o `fallo` (su `Agent` falló). */
+  /** `corriendo`, `listo` (dio su respuesta final: `turn.step` sin herramientas) o `fallo` (su `Agent` falló o una petición suya falló o se interrumpió). Otra petición suya lo devuelve a `corriendo`. */
   estado: 'corriendo' | 'listo' | 'fallo'
   /** Herramientas que llamó (los `tool.call` con su `agentId`). */
   herramientas: number

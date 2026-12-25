@@ -718,11 +718,11 @@ async function soltarEspera($: EngineInterface, agentId: string, fila: string) {
   }
 }
 
-/** Cierra como `listo` al subagente que dio su respuesta final. Nunca rechaza: no puede frenar una petición. */
-async function cerrarAlResponder($: EngineInterface, agentId: string) {
+/** Cierra como `listo` al subagente que dio su respuesta final, o como `fallo` si su petición no respondió (`bien` en false). Nunca rechaza: no puede frenar una petición. */
+async function cerrarAlResponder($: EngineInterface, agentId: string, bien = true) {
   try {
     const t = await $.clock.now()
-    await update($, agentes, antes => cerrarAgente(antes ?? [], { id: agentId }, true, t))
+    await update($, agentes, antes => cerrarAgente(antes ?? [], { id: agentId }, bien, t))
   } catch {
     // Sin cerrarlo, sigue contando en « xN» hasta /clear.
   }
@@ -1316,16 +1316,18 @@ export const register: Register = on => {
     let esperando = false
     if (e.agentId !== undefined) {
       const reanudado = e.agentId
-      // La petición reanuda al agente: deja de esperar; un fallo al escribir no puede frenarla
+      // La petición reanuda al agente: deja de esperar o lo reabre si ya había terminado; un fallo al escribir no puede frenarla
       try {
         await update($, agentes, antes => reanudarAgente(antes ?? [], reanudado))
       } catch {
-        // Sin quitar la marca, su línea seguiría saliendo en espera.
+        // Sin reabrirlo, sigue saliendo terminado o en espera.
       }
     }
     let r: TurnStepResult
+    let respondio = false
     try {
       r = yield* next(e)
+      respondio = true
       try {
         pideHerramienta = r.toolUses.length > 0 || r.stopReason === 'tool_use'
         if (!pideHerramienta && e.agentId !== undefined) {
@@ -1339,6 +1341,7 @@ export const register: Register = on => {
     } finally {
       // Falle o no la petición, el contador baja; el error de `next` sigue su camino intacto.
       await marcarActividad($, (a, t) => terminarPeticion(a, id, t, pideHerramienta))
+      if (!respondio && e.agentId !== undefined) await cerrarAlResponder($, e.agentId, false)
     }
 
     const agentId = e.agentId

@@ -4661,7 +4661,7 @@ describe('agentes (puro)', () => {
     expect(quitarFondo(undefined, 'a1')).toEqual([])
   })
 
-  test('reanudarAgente quita la marca de espera y no muta', () => {
+  test('reanudarAgente reabre al terminado, quita la marca de espera y no muta', () => {
     const agente = (id: string, extra: Partial<AgenteVisto> = {}): AgenteVisto => ({
       id,
       tipo: 'impl-o:qcc-trabajador',
@@ -4671,7 +4671,12 @@ describe('agentes (puro)', () => {
       herramientas: 0,
       ...extra,
     })
-    const base = congelar([agente('a1', { espera: 'fil-1' }), agente('a2', { desde: 2_000 })])
+    const base = congelar([
+      agente('a1', { espera: 'fil-1' }),
+      agente('a2', { desde: 2_000 }),
+      agente('a3', { estado: 'listo', fin: 3_000, espera: 'fil-2' }),
+      agente('a4', { estado: 'fallo', fin: 4_000 }),
+    ])
     expect(base[0]?.espera).toBe('fil-1')
 
     const reanudado = reanudarAgente(base, 'a1')
@@ -4679,9 +4684,31 @@ describe('agentes (puro)', () => {
     expect(reanudado[1]).toEqual(base[1])
     expect(base[0]?.espera).toBe('fil-1')
     expect(reanudado).not.toBe(base)
-    // Sin marca o desconocido: copia sin cambios; sin lista, vacía.
+
+    const esperado = (id: string): AgenteVisto => ({
+      id,
+      tipo: 'impl-o:qcc-trabajador',
+      descripcion: 'trabajo',
+      desde: 1_000,
+      estado: 'corriendo',
+      herramientas: 0,
+    })
+    // Uno terminado (listo o fallo) vuelve a correr sin fin ni espera.
+    const listo = reanudarAgente(base, 'a3')
+    expect(listo[2]).toEqual(esperado('a3'))
+    expect(listo[2]).not.toHaveProperty('fin')
+    expect(listo[2]).not.toHaveProperty('espera')
+    expect(base[2]).toMatchObject({ estado: 'listo', fin: 3_000, espera: 'fil-2' })
+    const fallo = reanudarAgente(base, 'a4')
+    expect(fallo[3]).toEqual(esperado('a4'))
+    expect(fallo[3]).not.toHaveProperty('fin')
+    expect(base[3]).toMatchObject({ estado: 'fallo', fin: 4_000 })
+
+    // Sin nada que cambiar o desconocido: la misma lista; sin lista, vacía.
     expect(reanudarAgente(base, 'a2')).toEqual(base)
+    expect(reanudarAgente(base, 'a2')).toBe(base)
     expect(reanudarAgente(base, 'zzz')).toEqual(base)
+    expect(reanudarAgente(base, 'zzz')).toBe(base)
     expect(reanudarAgente(undefined, 'a1')).toEqual([])
   })
 
@@ -5130,6 +5157,69 @@ describe('agentes en el panel', () => {
     expect(await textosDe(ui)).toContain(' x0')
     await ui.press({ key: 'pestana-agentes' })
     expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 herramienta', '✓ '])
+    await ui.unmount()
+  })
+
+  test('una petición de agente que falla lo deja ✗ y otra que pide herramienta lo reabre; su respuesta final da ✓', async ($, on) => {
+    const m = motor(on)
+    const modelo = motorControlado(on, 'claude-haiku-5-5')
+    m.agentIds.set('Falla', 'ag-1')
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    await spawn($, 'Falla', 'Explore', 'tu-1')
+    await ui.press({ key: 'pestana-agentes' })
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+
+    // La petición falla: el error sube intacto y el agente deja de salir en curso.
+    modelo.fallan.add('ag-1')
+    const error = await paso($, 'claude-haiku-5-5', 'low', 'ag-1').then(
+      () => null,
+      (err: unknown) => err,
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toMatch(/turn\.step/)
+    expect((error as Error).message).not.toMatch(/panel/i)
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 0 herramientas', '✗ '])
+
+    // Otra petición suya que pide herramienta lo devuelve a ▸.
+    modelo.fallan.clear()
+    modelo.pidenHerramienta.add('ag-1')
+    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+
+    // Su respuesta final sin herramientas lo cierra ✓.
+    modelo.pidenHerramienta.delete('ag-1')
+    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 0 herramientas', '✓ '])
+    await ui.unmount()
+  })
+
+  test('un agente con ✓ que hace otra petición vuelve a ▸ y sigue en curso', async ($, on) => {
+    const m = motor(on)
+    const modelo = motorControlado(on, 'claude-haiku-5-5')
+    m.agentIds.set('Reabre', 'ag-1')
+    await $.session.measure(MEDIDA)
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    await spawn($, 'Reabre', 'Explore', 'tu-1')
+    await ui.press({ key: 'pestana-agentes' })
+
+    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 0 herramientas', '✓ '])
+
+    // Otra petición que pide herramienta lo reabre en ▸ mientras corre.
+    const abrir = modelo.detener('ag-1')
+    modelo.pidenHerramienta.add('ag-1')
+    const otra = paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    await esperar()
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+    abrir()
+    await otra
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+
+    // Su respuesta final sin herramientas lo cierra ✓ otra vez.
+    modelo.pidenHerramienta.delete('ag-1')
+    await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 0 herramientas', '✓ '])
     await ui.unmount()
   })
 

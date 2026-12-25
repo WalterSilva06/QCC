@@ -174,10 +174,29 @@ export function quitarFondo(lista: readonly AgenteVisto[] | undefined, id: strin
   })
 }
 
-/** Quita la marca `espera` del agente `id` (su petición lo reanuda). Sin marca o desconocido, deja la lista como estaba. Nunca muta `lista`. */
+/**
+ * Reabre al agente `id` al empezar otra petición: si está en `listo` o `fallo` (también tras un reintento fallido) vuelve a `corriendo` sin `fin` ni `espera`;
+ * si está `corriendo`, solo le quita `espera`. Si no hay nada que cambiar, devuelve la misma lista. Nunca muta `lista`.
+ */
 export function reanudarAgente(lista: readonly AgenteVisto[] | undefined, id: string): AgenteVisto[] {
-  return (lista ?? []).map(a => {
-    if (a.id !== id || a.espera === undefined) return a
+  const actual = lista ?? []
+  const agente = actual.find(a => a.id === id)
+
+  if (agente === undefined) return actual as AgenteVisto[]
+
+  if (agente.estado === 'listo' || agente.estado === 'fallo') {
+    return actual.map(a => {
+      if (a.id !== id) return a
+      const { fin: _fin, espera: _espera, ...resto } = a
+
+      return { ...resto, estado: 'corriendo' as const }
+    })
+  }
+
+  if (agente.espera === undefined) return actual as AgenteVisto[]
+
+  return actual.map(a => {
+    if (a.id !== id) return a
     const { espera: _espera, ...resto } = a
 
     return resto
