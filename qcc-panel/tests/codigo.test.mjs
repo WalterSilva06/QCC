@@ -267,3 +267,48 @@ test('consumo: 7 días que cruzan el cambio de hora son 7 inicios locales distin
     assert.deepEqual(hueco, esperados.map((inicio, i) => ({ inicio, total: i === 0 ? 10 : 0 })), mensaje)
   }
 })
+
+const codigoHoy = `
+const [url, fecha] = process.argv.slice(1)
+const [y, m, d] = JSON.parse(fecha)
+const { rangoPeriodo, resumir } = await import(url)
+const ahora = new Date(y, m, d, 23, 59).getTime()
+const r = rangoPeriodo('hoy', [], ahora, null)
+const registro = {}
+for (let h = Math.floor(r.desde / 3600000) * 3600000; h <= ahora; h += 3600000) {
+  registro[String(h)] = { 'claude-opus-4|': [10, 0, 0, 0] }
+}
+const res = resumir([registro], r.desde, ahora, { unidad: r.unidad, desde: r.tramoDesde, hasta: r.tramoHasta })
+process.stdout.write(JSON.stringify({
+  tramos: res.tramos,
+  total: res.total,
+  desde: r.desde,
+  minutos: res.tramos.map(t => new Date(t.inicio).getMinutes()),
+}))
+`
+
+test('consumo: Hoy en zonas de media hora empieza a medianoche local y sus tramos suman el total', () => {
+  const url = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../hooks/consumo.ts')).href
+  const casos = [
+    { TZ: 'Asia/Kolkata', fecha: [2026, 5, 17], tramos: 24 },
+    { TZ: 'Australia/Lord_Howe', fecha: [2026, 9, 4], tramos: 24 },
+    { TZ: 'Australia/Lord_Howe', fecha: [2026, 3, 5], tramos: 25 },
+    { TZ: 'America/Santiago', fecha: [2026, 5, 17], tramos: 24 },
+  ]
+  for (const { TZ, fecha, tramos: cuantos } of casos) {
+    const salida = execFileSync(
+      'node',
+      ['--input-type=module', '-e', codigoHoy, url, JSON.stringify(fecha)],
+      { encoding: 'utf8', env: { ...process.env, TZ } },
+    )
+    const { tramos, total, desde, minutos } = JSON.parse(salida)
+    const mensaje = `${TZ} ${JSON.stringify(fecha)}`
+    assert.equal(tramos.length, cuantos, mensaje)
+    assert.equal(tramos[0].inicio, desde, mensaje)
+    assert.equal(tramos.reduce((s, t) => s + t.total, 0), total, mensaje)
+    if (TZ === 'Asia/Kolkata') {
+      assert.ok(minutos.every(m => m === 0), mensaje)
+      assert.equal(tramos[0].total, 20, mensaje)
+    }
+  }
+})

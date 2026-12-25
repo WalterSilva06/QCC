@@ -365,7 +365,11 @@ export function inicioDeDia(ms: number): number {
 
 /** Comienzo (ms) del tramo local de `ms` para `unidad`. */
 export function inicioDeTramo(ms: number, unidad: Unidad): number {
-  if (unidad === 'hora') return Math.floor(ms / HORA) * HORA
+  if (unidad === 'hora') {
+    const dia = inicioDeDia(ms)
+
+    return dia + Math.floor((ms - dia) / HORA) * HORA
+  }
   if (unidad === 'dia') return inicioDeDia(ms)
   const f = new Date(ms)
 
@@ -433,7 +437,8 @@ function resumirCon(
       const h = Number(hora)
       if (primera === null || h < primera) primera = h
       if (h + HORA <= desde) continue
-      const tramo = inicioDeTramo(h, unidad)
+      // La hora guardada que cruza el inicio del periodo cuenta entera en el total, así que va al primer tramo.
+      const tramo = inicioDeTramo(Math.max(h, desde), unidad)
 
       for (const [k, c] of Object.entries(porClave)) {
         // `modelo|esfuerzo` (principal) o `modelo|esfuerzo|sub` (subagente).
