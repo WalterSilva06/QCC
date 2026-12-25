@@ -192,7 +192,7 @@ function recortar(texto: string, interior: number): string {
   return `${texto.slice(0, interior - 1).trimEnd()}…`
 }
 
-/** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, su tiempo, su resultado y, en impl, las corridas detenidas. */
+/** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, su tiempo, su resultado y, en impl, las corridas detenidas. Con detenidas, si no cabe, el tiempo se suelta antes que el aviso. */
 export function lineasFlujo(f: Omit<ResumenFlujo, 'ultima'>, interior: number): [string, string] {
   const corrida = f.corridas === 1 ? 'corrida' : 'corridas'
   const primera = f.tokens > 0 ? `${f.flujo} · ${f.corridas} ${corrida} · ${tokens(f.tokens)}` : `${f.flujo} · ${f.corridas} ${corrida}`
@@ -212,6 +212,7 @@ export function lineasFlujo(f: Omit<ResumenFlujo, 'ultima'>, interior: number): 
   }
 
   if (f.flujo !== 'commit' && f.flujo !== 'auditar' && segunda.length > interior) segunda = segunda.replace('aprobadas', 'aprob.')
+  if (f.errores > 0 && f.flujo !== 'commit' && segunda.length > interior) segunda = segunda.slice(tiempo.length + ' · '.length)
 
   return [recortar(primera, interior), recortar(segunda, interior)]
 }
@@ -226,13 +227,13 @@ export function haceCuanto(t: number, ahora: number): string {
   return `hace ${Math.floor(ms / 86_400_000)} d`
 }
 
-/** Separa de la segunda línea la parte que anuncia corridas detenidas o con error, sin cambiar el texto; sin fallo visible devuelve la línea entera y `''`. */
+/** Separa de la segunda línea la parte que anuncia corridas detenidas o con error, sin cambiar el texto; si solo queda el aviso, devuelve `''` y la línea entera, y sin fallo visible la línea entera y `''`. */
 export function partirFallo(segunda: string, errores: number): [string, string] {
   if (errores <= 0) return [segunda, '']
   const detenidas = segunda.lastIndexOf(` · ${errores} d`)
   const conError = segunda.lastIndexOf(` · ${errores} c`)
   const i = detenidas > conError ? detenidas : conError
-  if (i < 0) return [segunda, '']
+  if (i < 0) return segunda.startsWith(`${errores} d`) ? ['', segunda] : [segunda, '']
   const corte = i + ' · '.length
 
   return [segunda.slice(0, corte), segunda.slice(corte)]

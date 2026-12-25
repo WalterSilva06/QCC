@@ -165,11 +165,25 @@ describe('resumen de corridas de los flujos', () => {
     expect(lineasFlujo(f, 16)).toEqual(['auditar · 2 cor…', '45 min · 0 dete…'])
   })
 
+  test('lineasFlujo suelta el tiempo para conservar las corridas detenidas', () => {
+    const impl = { flujo: 'impl', corridas: 5, tokens: 0, minutos: 1234, aprobadas: 4, revisadas: 5, commits: 0, errores: 2 }
+    expect(lineasFlujo(impl, 40)).toEqual(['impl · 5 corridas', '20 h 34 min · 80 % aprob. · 2 detenidas'])
+    expect(lineasFlujo(impl, 28)).toEqual(['impl · 5 corridas', '80 % aprob. · 2 detenidas'])
+    expect(partirFallo('80 % aprob. · 2 detenidas', 2)).toEqual(['80 % aprob. · ', '2 detenidas'])
+
+    expect(lineasFlujo(
+      { flujo: 'auditar', corridas: 5, tokens: 0, minutos: 1234, aprobadas: 0, revisadas: 0, commits: 0, errores: 2 },
+      20,
+    )).toEqual(['auditar · 5 corridas', '2 detenidas'])
+    expect(partirFallo('2 detenidas', 2)).toEqual(['', '2 detenidas'])
+  })
+
   test('partirFallo separa la parte del fallo sin cambiar el texto', () => {
     expect(partirFallo('45 min · 100 % aprobadas · 1 detenida', 1)).toEqual(['45 min · 100 % aprobadas · ', '1 detenida'])
     expect(partirFallo('1 commit · 1 con error', 1)).toEqual(['1 commit · ', '1 con error'])
     expect(partirFallo('45 min · 0 detenidas', 0)).toEqual(['45 min · 0 detenidas', ''])
     expect(partirFallo('30 min · 1 dete…', 1)).toEqual(['30 min · ', '1 dete…'])
     expect(partirFallo('20 h 34 min · 80 %…', 2)).toEqual(['20 h 34 min · 80 %…', ''])
+    expect(partirFallo('2 d 3 h · 80 % aprobadas · 2 detenidas', 2)).toEqual(['2 d 3 h · 80 % aprobadas · ', '2 detenidas'])
   })
 })
