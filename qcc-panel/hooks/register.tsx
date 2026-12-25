@@ -1670,11 +1670,15 @@ export const register: Register = on => {
     const nivel = esf === null ? '—' : esf.nivel
 
     if (e.props.placement === 'inline') {
+      const r = d === null ? null : resumenContexto(d)
+      const compacta = r !== null && r.compacta
+      const pctCtx = compacta ? r.porcentaje : m?.porcentaje
+
       return (
         <Text wrap="truncate-end">
           {'ctx '}
-          <Text key="linea-ctx" color={m?.porcentaje === undefined ? 'subtle' : tono(m.porcentaje)}>
-            {m?.porcentaje === undefined ? '—' : `${m.porcentaje}%`}
+          <Text key="linea-ctx" color={pctCtx === undefined ? 'subtle' : compacta ? tonoCompactacion(pctCtx) : tono(pctCtx)}>
+            {pctCtx === undefined ? '—' : `${pctCtx}%`}
           </Text>
           {limites.flatMap(l => {
             const hasta = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)

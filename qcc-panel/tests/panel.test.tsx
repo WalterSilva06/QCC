@@ -636,7 +636,7 @@ describe('panel', () => {
     await $.session.measure(MEDIDA)
 
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
-    const fila = await ui.find({ type: 'Text', text: /ctx 48%/ })
+    const fila = await ui.find({ type: 'Text', text: /ctx 54%/ })
 
     expect(fila?.text).toContain('5h 23% (en 2 h 10 min)')
     expect(fila?.text).toContain('sem 61%')
@@ -657,7 +657,7 @@ describe('panel', () => {
     })
 
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
-    const fila = await ui.find({ type: 'Text', text: /ctx 48%/ })
+    const fila = await ui.find({ type: 'Text', text: /ctx 54%/ })
 
     expect(fila?.text).toContain('gasto 5%')
     expect(fila?.text).not.toContain('spend_limit')
@@ -684,7 +684,7 @@ describe('panel', () => {
     })
 
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
-    const invalida = await ui.find({ type: 'Text', text: /ctx 48%/ })
+    const invalida = await ui.find({ type: 'Text', text: /ctx 54%/ })
 
     expect(invalida?.text).toContain('5h 23%')
     expect(invalida?.text).toContain('sem 61%')
@@ -694,7 +694,7 @@ describe('panel', () => {
 
     await $.session.measure(MEDIDA)
     const valida = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
-    const fila = await valida.find({ type: 'Text', text: /ctx 48%/ })
+    const fila = await valida.find({ type: 'Text', text: /ctx 54%/ })
 
     expect(fila?.text).toContain('5h 23% (en 2 h 10 min)')
     await valida.unmount()
@@ -4186,7 +4186,7 @@ describe('límites', () => {
     })
 
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
-    const fila = await ui.find({ type: 'Text', text: /ctx 48%/ })
+    const fila = await ui.find({ type: 'Text', text: /ctx 54%/ })
 
     expect(fila?.text).toContain('5h — (ya reinició)')
     expect(fila?.text).not.toContain('100%')
@@ -4353,6 +4353,36 @@ describe('caché y contexto en el panel', () => {
   const conMensajes = (tokens: number): SessionContextBreakdown => ({
     ...DESGLOSE,
     categories: DESGLOSE.categories.map(c => (c.name === 'Messages' ? { ...c, tokens } : c)),
+  })
+
+  test('en línea: el % de contexto es el del panel si hay desglose y reserva', async ($, on) => {
+    const { desgloseUso } = motor(on)
+    const enLinea = async (valor: string) => {
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
+      const nodo = (await ui.findAll({ type: 'Text' })).find(n => n.text === valor)
+      await ui.unmount()
+
+      return { texto: nodo?.text, color: nodo?.props.color }
+    }
+
+    desgloseUso.valor = DESGLOSE
+    await $.session.measure(MEDIDA)
+    expect(await enLinea('54%')).toEqual({ texto: '54%', color: 'success' })
+
+    desgloseUso.valor = {
+      ...DESGLOSE,
+      categories: DESGLOSE.categories.filter(c => c.name !== 'Autocompact buffer'),
+    }
+    await $.session.measure(MEDIDA)
+    expect(await enLinea('48%')).toEqual({ texto: '48%', color: 'success' })
+
+    desgloseUso.valor = conMensajes(81_540)
+    await $.session.measure(MEDIDA)
+    expect(await enLinea('72%')).toEqual({ texto: '72%', color: 'warning' })
+
+    desgloseUso.valor = conMensajes(69_850)
+    await $.session.measure(MEDIDA)
+    expect(await enLinea('65%')).toEqual({ texto: '65%', color: 'success' })
   })
 
   /** El texto y el color de la línea del caché en Inicio. */
