@@ -455,6 +455,33 @@ describe('composicion', () => {
     expect(filas[0]?.barra).toHaveLength(2)
     expect(filas[1]?.barra).toHaveLength(4)
   })
+
+  test('una salida positiva que redondea a 0 sale <1 % y la fila mide 40', () => {
+    const filas = composicion({ directo: 80, subagentes: 20, opencode: 0 }, [100, 5, 9_000, 895], 40)
+
+    expect(filas[1]?.leyenda).toBe('caché 99 % · sal <1 %')
+    expect(impresa(filas[1]!)).toHaveLength(40)
+  })
+
+  test('una salida 0 sale 0 %', () => {
+    const filas = composicion({ directo: 80, subagentes: 20, opencode: 0 }, [100, 0, 9_000, 900], 40)
+
+    expect(filas[1]?.leyenda).toContain('sal 0 %')
+  })
+
+  test('un subagente positivo que redondea a 0 sale <1 %', () => {
+    const filas = composicion({ directo: 999, subagentes: 1, opencode: 0 }, [8, 1, 80, 11], 40)
+
+    expect(filas[0]?.leyenda).toBe('directo 100 % · sub <1 %')
+  })
+
+  test('a 32 columnas usa la forma sin espacio ante % si cabe entera', () => {
+    const filas = composicion({ directo: 80, subagentes: 20, opencode: 0 }, [8, 1, 80, 11], 32)
+
+    expect(filas[1]?.leyenda).toBe('caché 91% · sal 1%')
+    expect(filas[1]?.leyenda.includes('…')).toBe(false)
+    expect(impresa(filas[1]!)).toHaveLength(32)
+  })
 })
 
 describe('partesDeOrigen', () => {

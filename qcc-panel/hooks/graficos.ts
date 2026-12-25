@@ -169,13 +169,21 @@ export function resumenPeriodo(c: Consumo, periodo: Periodo, ahora: number, inte
 /** Una fila de la composición: etiqueta, barra apilada por partes y leyenda. */
 export type FilaComposicion = { etiqueta: string; barra: string[]; leyenda: string }
 
+/** Porcentaje redondeado de una parte sobre un total: `0%` si no hay parte, `<1%` si redondea a 0. */
+function porcentaje(parte: number, total: number): string {
+  if (parte <= 0) return '0%'
+  const redondeado = Math.round((parte / total) * 100)
+
+  return redondeado === 0 ? '<1%' : `${redondeado}%`
+}
+
 /** Leyenda de la fila por origen sin opencode: directo y subagentes sobre su suma. */
 function leyendaOrigen(origen: { directo: number; subagentes: number }): string {
   const { directo, subagentes } = origen
   const suma = directo + subagentes
   if (suma <= 0) return '—'
 
-  return `directo ${Math.round((directo / suma) * 100)} % · sub ${Math.round((subagentes / suma) * 100)} %`
+  return `directo ${porcentaje(directo, suma).replace('%', ' %')} · sub ${porcentaje(subagentes, suma).replace('%', ' %')}`
 }
 
 /**
@@ -188,14 +196,12 @@ export function partesDeOrigen(origen: { directo: number; subagentes: number; op
   if (opencode <= 0) return []
   const total = directo + subagentes + opencode
   if (total <= 0) return []
-  const porcentaje = (parte: number): string => {
-    if (parte <= 0) return '0%'
-    const redondeado = Math.round((parte / total) * 100)
 
-    return redondeado === 0 ? '<1%' : `${redondeado}%`
-  }
-
-  return [`directo ${porcentaje(directo)}`, `sub ${porcentaje(subagentes)}`, `opencode ${porcentaje(opencode)}`]
+  return [
+    `directo ${porcentaje(directo, total)}`,
+    `sub ${porcentaje(subagentes, total)}`,
+    `opencode ${porcentaje(opencode, total)}`,
+  ]
 }
 
 function leyendaTokens(cuentas: readonly [number, number, number, number]): string {
@@ -204,12 +210,14 @@ function leyendaTokens(cuentas: readonly [number, number, number, number]): stri
   if (total <= 0) return '—'
   const cache = leida + escrita
 
-  return `caché ${Math.round((cache / total) * 100)} % · sal ${Math.round((salida / total) * 100)} %`
+  return `caché ${porcentaje(cache, total).replace('%', ' %')} · sal ${porcentaje(salida, total).replace('%', ' %')}`
 }
 
 function recortarLeyenda(leyenda: string, etiqueta: string, interior: number): string {
   const disponible = interior - etiqueta.length - 2 - 4 - 1
   if (leyenda.length <= disponible) return leyenda
+  const corta = leyenda.replaceAll(' %', '%')
+  if (corta.length <= disponible) return corta
   if (disponible <= 0) return ''
   if (disponible === 1) return '…'
 
@@ -228,8 +236,9 @@ function fila(etiqueta: string, partes: readonly number[], leyenda: string, inte
 /**
  * Las dos filas de composición: por origen (directo, subagentes y opencode si lo hay) y por tokens
  * (entrada, salida, caché leída y escrita). La barra se ajusta para que la fila quepa en `interior`;
- * la leyenda se recorta con «…» si hace falta. Con opencode, la fila por origen no lleva leyenda y
- * su barra ocupa todo el ancho salvo la etiqueta.
+ * si la leyenda no cabe, se prueba antes sin el espacio ante `%` y, si tampoco cabe, se recorta con
+ * «…». Con opencode, la fila por origen no lleva leyenda y su barra ocupa todo el ancho salvo la
+ * etiqueta.
  */
 export function composicion(
   origen: { directo: number; subagentes: number; opencode: number },
