@@ -4311,11 +4311,30 @@ describe('caché y contexto en el panel', () => {
   function motor(on: On, toastFalla = false, extraUso: Record<string, unknown> = {}) {
     const reloj = { t: AHORA }
     const avisos: string[] = []
+    const desgloseUso: { valor: SessionContextBreakdown | undefined } = { valor: undefined }
     on('clock.now', () => ({ value: reloj.t }))
     on('clock.every', () => ({ value: undefined }))
     on('clock.after', () => ({ value: undefined }))
     motorMide(on)
-    motorUsa(on)
+    on('session.usage', (_$, e) => {
+      const breakdown =
+        e.breakdown === undefined || desgloseUso.valor === undefined
+          ? undefined
+          : e.breakdown === 'full'
+            ? {
+                ...desgloseUso.valor,
+                categories: desgloseUso.valor.categories.map(c => (c.name === 'Messages' ? { ...c, tokens: 50_000 } : c)),
+              }
+            : desgloseUso.valor
+
+      return {
+        value: {
+          startedAt: 0,
+          context: { ...MEDIDA.context, ...(breakdown === undefined ? {} : { breakdown }) },
+          rateLimits: MEDIDA.rateLimits,
+        },
+      }
+    })
     motorStore(on)
     on('session.id', () => ({ value: 's1' }))
     on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
@@ -4327,10 +4346,14 @@ describe('caché y contexto en el panel', () => {
       return { value: undefined }
     })
 
-    return { reloj, avisos }
+    return { reloj, avisos, desgloseUso }
   }
 
   const medirPorcentaje = ($: Engine, percent: number) => $.session.measure({ ...MEDIDA, context: { ...MEDIDA.context, percent } })
+  const conMensajes = (tokens: number): SessionContextBreakdown => ({
+    ...DESGLOSE,
+    categories: DESGLOSE.categories.map(c => (c.name === 'Messages' ? { ...c, tokens } : c)),
+  })
 
   /** El texto y el color de la línea del caché en Inicio. */
   async function lineaCache($: Engine) {
@@ -4414,6 +4437,61 @@ describe('caché y contexto en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
     expect(await ui.find({ type: 'Text', text: /caché/ })).toBeDefined()
     await ui.unmount()
+  })
+
+  test('toasts de contexto: con desglose usan el porcentaje sobre lo que cabe antes de compactar', async ($, on) => {
+    const { avisos, desgloseUso } = motor(on)
+    desgloseUso.valor = DESGLOSE
+    const A80 = 'El contexto pasó del 80 %: conviene compactar pronto.'
+    const A95 = 'El contexto pasó del 95 %: compacta o haz /clear antes de seguir.'
+
+    desgloseUso.valor = conMensajes(94_900)
+    await medirPorcentaje($, 67)
+    expect(avisos).toEqual([A80])
+
+    desgloseUso.valor = conMensajes(119_950)
+    await medirPorcentaje($, 79)
+    expect(avisos).toEqual([A80, A95])
+
+    desgloseUso.valor = conMensajes(51_400)
+    await medirPorcentaje($, 45)
+    expect(avisos).toEqual([A80, A95])
+
+    desgloseUso.valor = conMensajes(94_900)
+    await medirPorcentaje($, 67)
+    expect(avisos).toEqual([A80, A95, A80])
+  })
+
+  test('toasts de contexto: con desglose activo, una medición sin percent ni avisa ni rearma', async ($, on) => {
+    const { avisos, desgloseUso } = motor(on)
+    const A80 = 'El contexto pasó del 80 %: conviene compactar pronto.'
+
+    desgloseUso.valor = conMensajes(94_900)
+    await medirPorcentaje($, 67)
+    expect(avisos).toEqual([A80])
+
+    desgloseUso.valor = conMensajes(51_400)
+    await $.session.measure({ context: { window: 200_000 }, rateLimits: [], changed: ['context'] })
+
+    desgloseUso.valor = conMensajes(94_900)
+    await medirPorcentaje($, 67)
+    expect(avisos).toEqual([A80])
+  })
+
+  test('toasts de contexto: un desglose sin reserva usa percent', async ($, on) => {
+    const { avisos, desgloseUso } = motor(on)
+    const A80 = 'El contexto pasó del 80 %: conviene compactar pronto.'
+    desgloseUso.valor = {
+      ...DESGLOSE,
+      categories: DESGLOSE.categories
+        .filter(c => c.name !== 'Autocompact buffer')
+        .map(c => (c.name === 'Messages' ? { ...c, tokens: 170_000 } : c)),
+    }
+
+    await medirPorcentaje($, 50)
+    expect(avisos).toEqual([])
+    await medirPorcentaje($, 85)
+    expect(avisos).toEqual([A80])
   })
 })
 

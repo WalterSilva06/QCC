@@ -98,7 +98,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 | `h` · `s` · `m` · `y` · `t` | Periodo de Consumo y Flujos: Hoy, Semana, Mes, Año y Todo; solo con Consumo o Flujos abierta. |
 | `p` | **Precisar:** cambia la estimación del contexto por un conteo exacto. |
 
-El panel avisa una vez cuando el contexto pasa del 80 % y otra cuando pasa del 95 %. En una terminal angosta queda en una sola línea: `ctx 42% · 5h 30% (en 2 h) · sem 12% · esfuerzo high`. Todo el detalle está en [MODS.md](MODS.md).
+El panel avisa una vez cuando el contexto pasa del 80 % de lo que cabe antes de compactar y otra cuando pasa del 95 %. En una terminal angosta queda en una sola línea: `ctx 42% · 5h 30% (en 2 h) · sem 12% · esfuerzo high`. Todo el detalle está en [MODS.md](MODS.md).
 
 **Con la extensión `panel-opencode`** (necesita `panel` 0.42.0 o posterior y Node 22.13 o posterior; en la rama 23, 23.5 o posterior)
 

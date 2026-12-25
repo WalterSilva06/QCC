@@ -1218,20 +1218,28 @@ export const register: Register = on => {
     // En segundo plano: la medición no espera al archivo.
     void escribirLimites($, e.rateLimits)
     await anotarMetadatosLimites($, e.rateLimits)
-    // Un toast al cruzar 80 % y otro al cruzar 95 %; bajo 80 % se rearma. Un error aquí no frena la medición.
+    if (e.changed.includes('context')) await medirDesglose($, 'summary')
+    // Un toast al cruzar 80 % y otro al cruzar 95 %; bajo 80 % se rearma. Usa el porcentaje del panel (sobre lo que cabe antes de compactar), por eso el desglose se mide antes. Un error aquí no frena la medición.
     try {
       const decision: { aviso: string | null } = { aviso: null }
+      const d = await read($, desglose)
+      const r = d === null ? null : resumenContexto(d)
+      const porcentaje =
+        e.context.percent === undefined
+          ? undefined
+          : r !== null && r.compacta
+            ? r.porcentaje
+            : e.context.percent
       await update($, avisoContexto, antes => {
-        const d = decidirAvisoContexto(antes === 80 || antes === 95 ? antes : 0, e.context.percent)
-        decision.aviso = d.aviso
+        const res = decidirAvisoContexto(antes === 80 || antes === 95 ? antes : 0, porcentaje)
+        decision.aviso = res.aviso
 
-        return d.avisado
+        return res.avisado
       })
       if (decision.aviso !== null) avisar($, decision.aviso)
     } catch {
       // Sin el aviso el panel sigue midiendo.
     }
-    if (e.changed.includes('context')) await medirDesglose($, 'summary')
     // El reinicio del límite semanal decide dónde empieza la semana.
     if (e.changed.includes('rateLimits')) {
       if (await bastaLaSesion($)) {
