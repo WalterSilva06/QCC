@@ -25,7 +25,7 @@ const vistos = new Set()
 const porId = new Map()
 const numero = v => typeof v === 'number' && Number.isFinite(v) ? v : 0
 
-function leerArchivo(ruta) {
+function leerArchivo(ruta, raiz) {
   let real
   try {
     real = fs.realpathSync(ruta)
@@ -41,7 +41,7 @@ function leerArchivo(ruta) {
   } catch {
     return
   }
-  const enSub = ruta.split(/[\\/]/).includes('subagents')
+  const enSub = path.relative(raiz, ruta).split(/[\\/]/).includes('subagents')
   for (const linea of texto.split(/\r?\n/)) {
     if (!linea.includes('"usage"')) continue
 
@@ -89,7 +89,7 @@ function leerArchivo(ruta) {
   }
 }
 
-function recorrer(carpeta) {
+function recorrer(carpeta, raiz) {
   let real
   try {
     real = fs.realpathSync(carpeta)
@@ -108,9 +108,9 @@ function recorrer(carpeta) {
   for (const entrada of entradas) {
     const ruta = path.join(carpeta, entrada.name)
     if (entrada.isDirectory()) {
-      recorrer(ruta)
+      recorrer(ruta, raiz)
     } else if (entrada.isFile() && entrada.name.endsWith('.jsonl')) {
-      leerArchivo(ruta)
+      leerArchivo(ruta, raiz)
     } else if (entrada.isSymbolicLink()) {
       let info
       try {
@@ -118,13 +118,13 @@ function recorrer(carpeta) {
       } catch {
         continue
       }
-      if (info.isDirectory()) recorrer(ruta)
-      else if (info.isFile() && entrada.name.endsWith('.jsonl')) leerArchivo(ruta)
+      if (info.isDirectory()) recorrer(ruta, raiz)
+      else if (info.isFile() && entrada.name.endsWith('.jsonl')) leerArchivo(ruta, raiz)
     }
   }
 }
 
-for (const carpeta of carpetas) recorrer(carpeta)
+for (const carpeta of carpetas) recorrer(carpeta, carpeta)
 const salida = {}
 for (const msg of porId.values()) {
   if (msg.conocida) continue

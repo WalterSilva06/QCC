@@ -94,6 +94,21 @@ test('recuperar: ignora <synthetic> y suma subagents/ en la clave modelo||sub', 
   })
 })
 
+test('recuperar: una carpeta llamada subagents en la raíz no marca subagentes', () => {
+  const dir = carpeta(path.join('subagents', 'cuenta', 'projects'))
+  escribir(path.join(dir, 'principal.jsonl'), [
+    entrada({ id: 'm-main', sesion: 's1', t: H0 + 2, uso: [1, 2, 3, 4] }),
+  ])
+  escribir(path.join(dir, 'subagents', 'sub.jsonl'), [
+    entrada({ id: 'm-sub', sesion: 's2', t: H0 + 3, uso: [10, 20, 30, 40] }),
+  ])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], conocidas('rec-raiz-sub.json', []))))
+  assert.deepEqual(datos, {
+    s1: { [String(H0)]: { 'claude-opus-4|': [1, 2, 3, 4] } },
+    s2: { [String(H0)]: { 'claude-opus-4||sub': [10, 20, 30, 40] } },
+  })
+})
+
 test('recuperar: una sesión conocida no sale y sus message.id copiados en otra tampoco', () => {
   const dir = carpeta('rec-conocida')
   const lista = conocidas('rec-conocida.json', ['conocida'])
