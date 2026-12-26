@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe, prefijoOpencode } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas de `./qcc-flujos` del marketplace del repo, en su orden. */
@@ -658,6 +658,53 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
     assert.equal(ultima().resultado, 's/d')
     assert.equal('fallas' in ultima(), false)
   }
+})
+
+test('prefijoOpencode usa el id de la sesión y sin-sesion si falta o trae otros caracteres', () => {
+  const tmp = temporal('prefijo')
+  const previo = Object.fromEntries(['QCC_IMPL_TMP', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]))
+  process.env.QCC_IMPL_TMP = tmp
+  try {
+    process.env.CLAUDE_CODE_SESSION_ID = 'sesion_1-a'
+    assert.equal(prefijoOpencode(), path.join(tmp, 'sesion_1-a.opencode-'))
+    for (const id of ['../fuera', 'a/b', 'a\\b', 'con espacio', '']) {
+      process.env.CLAUDE_CODE_SESSION_ID = id
+      assert.equal(prefijoOpencode(), path.join(tmp, 'sin-sesion.opencode-'), JSON.stringify(id))
+    }
+    delete process.env.CLAUDE_CODE_SESSION_ID
+    assert.equal(prefijoOpencode(), path.join(tmp, 'sin-sesion.opencode-'))
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('--inicio y --fin con un id de sesión que es una ruta no escriben ni borran fuera del temporal', () => {
+  const dir = repo()
+  const carpeta = temporal('sesion-ruta')
+  const tmp = path.join(carpeta, 'tmp')
+  const config = path.join(carpeta, 'config')
+  const registros = path.join(carpeta, 'registros')
+  fs.mkdirSync(tmp)
+  fs.mkdirSync(config)
+  fs.mkdirSync(registros)
+  const ajeno = path.join(carpeta, 'fuera.json')
+  fs.writeFileSync(ajeno, 'ajeno')
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'no-existe.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: '../fuera', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' })
+  const inicio = correr('--inicio')
+  assert.equal(inicio.status, 0, inicio.stderr)
+  const estado = path.join(tmp, 'sin-sesion.json')
+  assert.equal(fs.existsSync(estado), true)
+  assert.equal(fs.readFileSync(ajeno, 'utf8'), 'ajeno')
+  const fin = correr('--fin', '--resultado', 'COMPLETO')
+  assert.equal(fin.status, 0, fin.stderr)
+  assert.equal(fs.existsSync(estado), false)
+  assert.equal(fs.readFileSync(ajeno, 'utf8'), 'ajeno')
+  const filas = fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n')
+  assert.equal(filas.length, 1)
 })
 
 test('pedidoDe halla el transcript en otra carpeta de projects cuando el cwd no la tiene', () => {
