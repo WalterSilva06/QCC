@@ -415,7 +415,7 @@ function invocacionesDe(eventos) {
     }
     if (e.type !== 'assistant' || !Array.isArray(c)) return []
     return c
-      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && RE_SKILL.test(b.input?.skill ?? ''))
+      .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && typeof b.input?.skill === 'string' && RE_SKILL.test(b.input.skill))
       .map((b) => {
         const skill = b.input.skill.replace(/^\//, '')
         return { t: e.timestamp, skill, flujo: flujoDe(skill), args: typeof b.input.args === 'string' ? b.input.args : '' }

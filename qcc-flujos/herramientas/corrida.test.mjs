@@ -528,6 +528,40 @@ test('consumoDe lee el pedido y el modo cuando la sesión lanza la skill con Ski
   assert.equal(r.modo, 'normal')
 })
 
+test('consumoDe y pedidoDe ignoran un Skill cuyo nombre no es texto', () => {
+  const carpeta = temporal('skill-no-texto')
+  const cwd = path.join(carpeta, 'repo')
+  const proyecto = path.join(carpeta, 'config', 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const previo = Object.fromEntries(['QCC_IMPL_TMP', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { QCC_IMPL_TMP: carpeta, CLAUDE_CODE_SESSION_ID: 'sesion-skill', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config') })
+  try {
+    const t = '2026-11-14T01:00:00Z'
+    fs.writeFileSync(path.join(carpeta, 'sesion-skill.json'), JSON.stringify({ t, cwd }))
+    const transcript = path.join(proyecto, 'sesion-skill.jsonl')
+    const bloques = [
+      { type: 'tool_use', name: 'Skill', input: { skill: ['impl-n:n'] } },
+      { type: 'tool_use', name: 'Skill', input: { skill: 7 } },
+      { type: 'tool_use', name: 'Skill', input: { skill: null } },
+      { type: 'tool_use', name: 'Skill' },
+    ]
+    fs.writeFileSync(transcript, [
+      { type: 'user', timestamp: t, message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p arregla el login</command-args>' } },
+      { type: 'assistant', timestamp: '2026-11-14T01:00:30Z', message: { id: 'm1', model: 'claude-opus-5-5', usage: { output_tokens: 1 }, content: bloques } },
+    ].map((e) => JSON.stringify(e)).join('\n'))
+    const r = consumoDe(transcript, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+    assert.equal(r.pedido, '-p arregla el login')
+    assert.equal(r.modo, 'normal')
+    assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 1, modelos: { 'claude-opus-5-5': 1 }, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 1 } })
+    assert.equal(pedidoDe(), 'arregla el login')
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
 test('pedidoDe lee del transcript el pedido de la corrida en curso, sin el -p inicial', () => {
   const carpeta = temporal('pedido')
   const cwd = path.join(carpeta, 'repo')
