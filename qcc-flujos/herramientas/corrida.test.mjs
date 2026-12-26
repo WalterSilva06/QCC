@@ -294,6 +294,38 @@ test('arbolActual y --diff incluyen lo sin seguimiento y no tocan el índice rea
   assert.equal(arbolActual(temporal('sin-git')), null)
 })
 
+test('un repo sin commits ni índice da árbol, mapa, archivos y diff', () => {
+  const VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+  const dir = temporal('sin-commits')
+  git(dir, 'init', '-q')
+  assert.equal(arbolActual(dir), VACIO)
+  assert.deepEqual(filasDe(dir, arbolActual(dir)), [])
+  assert.deepEqual(mapaDe(dir, arbolActual(dir)), ['MAPA: 0 líneas de texto (versionadas y sin commit, sin lockfiles):'])
+  // Todo el estado de la corrida va en otra carpeta: el repo recién creado queda vacío.
+  const estado = temporal('sin-commits-estado')
+  const env = {
+    ...process.env,
+    QCC_LIMITES: path.join(estado, 'no-existe.json'),
+    QCC_IMPL_TMP: path.join(estado, 'tmp'),
+    CLAUDE_CONFIG_DIR: path.join(estado, 'config'),
+    FLUJOS_REGISTROS: path.join(estado, 'registros'),
+    CLAUDE_CODE_SESSION_ID: 'sesion-nueva',
+  }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' })
+  const inicio = correr('--inicio')
+  assert.equal(inicio.status, 0, inicio.stderr)
+  assert.ok(inicio.stdout.includes(`BASE: ${VACIO}`), inicio.stdout)
+  const archivos = correr('--archivos')
+  assert.equal(archivos.status, 0, archivos.stderr)
+  assert.ok(archivos.stdout.includes('ARCHIVOS: ninguno'), archivos.stdout)
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'uno\n')
+  assert.deepEqual(filasDe(dir, arbolActual(dir)), [{ ruta: 'a.txt', lineas: 1 }])
+  const diff = correr('--diff', VACIO, '--', 'a.txt')
+  assert.equal(diff.status, 0, diff.stderr)
+  assert.match(diff.stdout, /^\+uno\r?$/m)
+  assert.equal(fs.existsSync(path.join(dir, '.git', 'index')), false)
+})
+
 test('consumoDe ignora cifras de usage que no son números', () => {
   const sesion = path.join(temporal('consumo-cifras'), 's.jsonl')
   const comando = { type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p arregla el login</command-args>' } }
