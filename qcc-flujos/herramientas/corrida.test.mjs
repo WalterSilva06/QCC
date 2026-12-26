@@ -266,6 +266,16 @@ test('verificacionDe deduce los pasos de package.json con pnpm-lock.yaml y desca
   assert.deepEqual(verificacionDe(dir), mensaje)
 })
 
+test('verificacionDe lee package.json y la configuración que empiezan con BOM', () => {
+  const dir = temporal('verificar-bom')
+  fs.writeFileSync(path.join(dir, 'pnpm-lock.yaml'), '')
+  fs.writeFileSync(path.join(dir, 'package.json'), '\uFEFF' + JSON.stringify({ scripts: { test: 'node --test' } }))
+  assert.deepEqual(verificacionDe(dir), ['VERIFICAR (deducido de package.json):', '- test: `pnpm test`', 'y los del CLAUDE.md o AGENTS.md'])
+  fs.mkdirSync(path.join(dir, '.claude'))
+  fs.writeFileSync(path.join(dir, '.claude', 'qcc-implementador.json'), '\uFEFF' + JSON.stringify({ verificar: [{ nombre: 'test', cmd: 'node --test' }] }))
+  assert.deepEqual(verificacionDe(dir), ['VERIFICAR (.claude/qcc-implementador.json):', '- test: `node --test`'])
+})
+
 test('arbolActual y --diff incluyen lo sin seguimiento y no tocan el índice real', () => {
   const dir = repo()
   const antes = git(dir, 'status', '--porcelain')

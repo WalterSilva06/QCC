@@ -320,6 +320,12 @@ export function mapaDe(cwd, base) {
 }
 
 /**
+ * Lee y parsea un JSON guardado que puede empezar con BOM: PowerShell 5.1 deja el BOM U+FEFF al escribir en UTF-8 y
+ * `JSON.parse` falla con él.
+ */
+const leerSinBom = (archivo) => JSON.parse(fs.readFileSync(archivo, 'utf8').replace(/^\uFEFF/, ''))
+
+/**
  * Las líneas de VERIFICAR, de `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`); sin ellos, los
  * pasos deducidos de `package.json` con `deducir` si los hay, y si no, el mensaje que remite a CLAUDE.md o AGENTS.md.
  * Un archivo que no es JSON o con un paso sin `cmd` o con `rutas` que no es una lista sale como `roto (<motivo>)`.
@@ -330,7 +336,7 @@ export function verificacionDe(raiz) {
     if (!fs.existsSync(archivo)) continue
     let pasos
     try {
-      pasos = JSON.parse(fs.readFileSync(archivo, 'utf8')).verificar
+      pasos = leerSinBom(archivo).verificar
     } catch (e) {
       return [`VERIFICAR: .claude/${nombre} roto (${e.message}): los del CLAUDE.md o AGENTS.md`]
     }
@@ -341,7 +347,7 @@ export function verificacionDe(raiz) {
   try {
     const pkg = path.join(raiz, 'package.json')
     if (fs.existsSync(pkg)) {
-      const lineas = lineasDeducidas(deducir(JSON.parse(fs.readFileSync(pkg, 'utf8')), fs.readdirSync(raiz)))
+      const lineas = lineasDeducidas(deducir(leerSinBom(pkg), fs.readdirSync(raiz)))
       if (lineas.length) return lineas
     }
   } catch {}
