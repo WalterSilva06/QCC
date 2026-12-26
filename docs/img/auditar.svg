@@ -25,8 +25,8 @@
   <path d="M161,118 H175" class="linea" marker-end="url(#flecha)"/>
   <rect x="178" y="84" width="136" height="68" rx="10" class="claude"/>
   <text x="246" y="105" class="b m">Inspectores</text>
-  <text x="246" y="123" class="dim chico m">Haiku low</text>
-  <text x="246" y="139" class="dim chico m">≤24 × ~2.000 lín.</text>
+  <text x="246" y="123" class="dim chico m">≤24 Haiku medium</text>
+  <text x="246" y="139" class="dim chico m">+ 1 Opus de flujos</text>
   <path d="M315,118 H329" class="linea" marker-end="url(#flecha)"/>
   <rect x="332" y="84" width="136" height="68" rx="10" class="claude"/>
   <text x="400" y="105" class="b m">Verificador</text>

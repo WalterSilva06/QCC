@@ -4,6 +4,8 @@
 //   node <plugin>/herramientas/corrida.mjs --inicio                 la skill lo corre al cargar: imprime LÍMITES, BASE,
 //                                                                   MAPA, VERIFICAR (del config o deducido de package.json),
 //                                                                   REGLAS y MEMORIA y anota la lectura
+//                                          [--descartes]            con `--descartes` (/auditar), además `DESCARTES: <ruta>`
+//                                                                   con los de auditorías anteriores que siguen valiendo
 //   node <plugin>/herramientas/corrida.mjs --arbol                  imprime el árbol git del estado actual (sucios incluidos)
 //   node <plugin>/herramientas/corrida.mjs --diff <árbol> [args]    `git diff <árbol> <estado actual> [args]`, con los
 //                                                                   archivos sin seguimiento (args: `--stat`, `-- <rutas>`);
@@ -15,7 +17,8 @@
 //                                                                   (con la cuenta, la parte, las fallas del flujo que
 //                                                                   llegan por stdin, la espera de AskUserQuestion y los
 //                                                                   comandos colgados) y, tras anotar la fila, borra la
-//                                                                   lectura inicial, las sospechas y el estado de opencode
+//                                                                   lectura inicial, las sospechas, los descartes y el estado
+//                                                                   de opencode
 //   node <plugin>/herramientas/corrida.mjs --archivos [carpetas]    imprime `<líneas> <ruta>` de cada archivo de texto de la
 //                                                                   `BASE`, solo los de esas carpetas si las hay, con los
 //                                                                   nombres del MAPA (`docs/`, `'src/*'`: solo los sueltos)
@@ -26,7 +29,8 @@
 //                                          [--areas < áreas]        `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`
 //                                                                   junto a los registros, fuera del repo; con `--areas` lo
 //                                                                   escribe con la respuesta del verificador y las áreas no
-//                                                                   miradas que llegan por stdin, y sin él no crea nada
+//                                                                   miradas que llegan por stdin y guarda sus descartes en
+//                                                                   `descartes.jsonl`, al lado; sin él no crea nada
 //
 // Límites: una lectura sin snapshot o rota es «sin dato» (`s/d`, nunca ceros); una de más de 10 minutos sale `s/d` al
 // empezar, pero guarda su % y el gasto sale aproximado (`≈+`). Un reinicio de la ventana dentro de la corrida da la cota
@@ -65,6 +69,8 @@ const sesionId = () => (/^[\w-]+$/.test(process.env.CLAUDE_CODE_SESSION_ID ?? ''
 const rutaInicio = () => path.join(dirInicio(), `${sesionId()}.json`)
 /** Las sospechas de los inspectores de /auditar, que `--sospechas` escribe para el verificador. */
 const rutaSospechas = () => path.join(dirInicio(), `${sesionId()}.sospechas.md`)
+/** Los descartes de auditorías anteriores que siguen valiendo, que `--inicio --descartes` escribe para los inspectores. */
+const rutaDescartes = () => path.join(dirInicio(), `${sesionId()}.descartes.md`)
 /** El comienzo de los archivos de estado de `trabajar.mjs` (`/impl-o:o`): `<prefijo><frente>.json` y el mensaje `<prefijo><frente>.md`. */
 export const prefijoOpencode = () => path.join(dirInicio(), `${sesionId()}.opencode-`)
 /** Carpeta de `projects/` de un directorio: Claude Code la nombra con la ruta, cada carácter no alfanumérico como `-`. */
@@ -490,8 +496,11 @@ function agentesDe(sesion, desde, hasta) {
   return agentes.sort((a, b) => (a.t0 < b.t0 ? -1 : 1))
 }
 
-/** Los roles de la fila, por el `agentType` de cada subagente; cualquier otro va en `otros`. */
-const ROLES = ['explorador', 'revisor', 'asesor', 'trabajador', 'inspector', 'verificador']
+/**
+ * Los roles de la fila, por el `agentType` de cada subagente; cualquier otro va en `otros`. Vale el primero que calza:
+ * `inspector-flujos` va antes de `inspector`.
+ */
+const ROLES = ['explorador', 'revisor', 'asesor', 'trabajador', 'inspector-flujos', 'inspector', 'verificador']
 
 /** Los bloques de texto del asistente, en orden. */
 const textosDe = (eventos) =>
@@ -595,7 +604,7 @@ function limpiarViejas(dir, ahora = Date.now()) {
   } catch {}
 }
 
-function inicio() {
+function inicio(argv) {
   const cwd = process.cwd()
   let raiz = cwd
   try {
@@ -616,6 +625,7 @@ function inicio() {
     ...verificacionDe(raiz),
     reglasDe(raiz),
     `MEMORIA: ${memoria ?? 'ninguna'}`,
+    ...(argv.includes('--descartes') ? [lineaDescartes(raiz, base)] : []),
   ].join('\n'))
 }
 
@@ -686,7 +696,7 @@ function fin(argv) {
   const resultado = i >= 0 && argv[i + 1] ? argv[i + 1] : 's/d'
   const ini = leerInicio()
   const { datos: opencode, archivos: archivosOpencode } = opencodeDe()
-  const estado = [rutaInicio(), rutaSospechas(), ...archivosOpencode]
+  const estado = [rutaInicio(), rutaSospechas(), rutaDescartes(), ...archivosOpencode]
   const lectura = leer()
   const cuenta = ini?.cuenta ?? configDe()
   const limites = resumen(ini?.lectura, lectura)
@@ -756,6 +766,72 @@ function nombreProyecto() {
   }
 }
 
+/** La carpeta de los informes de /auditar del proyecto, `auditorias/<proyecto>/` junto a los registros. */
+const dirInformes = () => path.resolve(path.dirname(rutaRegistros()), 'auditorias', nombreProyecto())
+const rutaRegistroDescartes = () => path.join(dirInformes(), 'descartes.jsonl')
+
+/** `Map` de la ruta de cada archivo del árbol `base` a su blob. */
+const blobsDe = (cwd, base) => new Map(git(cwd, ['ls-tree', '-r', '-z', '--full-tree', base]).split('\0').filter(Boolean).map((l) => {
+  const tab = l.indexOf('\t')
+  return [l.slice(tab + 1), l.slice(0, tab).split(' ')[2]]
+}))
+
+/**
+ * Un descarte del verificador, `ruta:línea — motivo`, como `{ texto, archivos }`: el texto con las rutas relativas a
+ * `raiz` y el blob de cada archivo que cita, también en el motivo (el test o el llamador que lo justifica). Una ruta
+ * abreviada vale si calza con un solo archivo. `undefined` si no nombra ninguno antes del motivo, o si una cita
+ * `ruta:línea` no está en `blobs`: no se podría saber si cambió.
+ */
+export function descarteDe(linea, raiz, blobs) {
+  const base = `${raiz.replace(/\\/g, '/').replace(/\/+$/, '')}/`
+  const texto = linea.replace(/\\/g, '/').replace(new RegExp(base.replace(/[.*+?^${}()|[\]]/g, '\\$&'), 'gi'), '')
+  const archivos = {}
+  const corte = texto.indexOf(' — ')
+  let propios = 0
+  // Con línea, cualquier nombre (`Dockerfile:1`); sin ella, solo uno con extensión.
+  for (const m of texto.matchAll(/([^\s`'"«»(),;:]+):\d|[^\s`'"«»(),;:]*\.\w+/g)) {
+    const cita = (m[1] ?? m[0]).replace(/^\.\//, '')
+    const calzan = blobs.has(cita) ? [cita] : [...blobs.keys()].filter((r) => r.endsWith(`/${cita}`))
+    if (calzan.length === 1) {
+      archivos[calzan[0]] = blobs.get(calzan[0])
+      if (corte < 0 || m.index < corte) propios++
+    } else if (m[1]) return undefined
+  }
+  return propios ? { texto, archivos } : undefined
+}
+
+/**
+ * Suma a `descartes.jsonl` los descartes de la `respuesta` del verificador, menos los de motivo «fuera del pedido», que en
+ * otra auditoría pueden ser del pedido.
+ */
+function guardarDescartes(respuesta, { raiz, base }) {
+  if (!base) return
+  const blobs = blobsDe(raiz, base)
+  const seccion = respuesta.split(/^## Descartadas.*$/m)[1]?.split(/^## /m)[0] ?? ''
+  const filas = [...seccion.matchAll(/^- (.+)$/gm)]
+    .filter(([, l]) => !/(fuera|ajen[oa]s?) (del|al) pedido/i.test(l))
+    .flatMap(([, l]) => descarteDe(l.trim(), raiz, blobs) ?? [])
+  if (filas.length) fs.appendFileSync(rutaRegistroDescartes(), filas.map((f) => JSON.stringify(f) + '\n').join(''))
+}
+
+/**
+ * Escribe en `rutaDescartes` los descartes del proyecto cuyos archivos citados tienen en `base` el mismo contenido y
+ * devuelve la línea `DESCARTES:`. Comparar el blob separa también dos repos con el mismo nombre de carpeta.
+ */
+function lineaDescartes(raiz, base) {
+  try {
+    const filas = base ? leerJsonl(rutaRegistroDescartes()) : []
+    const blobs = filas.length ? blobsDe(raiz, base) : undefined
+    const vigentes = new Set(filas.filter((f) => Object.entries(f.archivos).every(([r, b]) => blobs.get(r) === b)).map((f) => f.texto))
+    if (vigentes.size) {
+      fs.writeFileSync(rutaDescartes(), [...vigentes].map((t) => `- ${t}\n`).join(''))
+      return `DESCARTES: ${rutaDescartes()} (${vigentes.size})`
+    }
+    fs.rmSync(rutaDescartes(), { force: true })
+  } catch {}
+  return 'DESCARTES: ninguno'
+}
+
 /** Los subagentes de la corrida en curso cuyo tipo nombra `rol`; `[]` sin lectura inicial. */
 function agentesEnCurso(rol) {
   const ini = leerInicio()
@@ -805,25 +881,32 @@ function archivos(carpetas) {
  * El informe de /auditar, `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md` junto a los registros y fuera del
  * repo, con la fecha y la hora locales y los 8 primeros caracteres del id de la sesión, para que dos auditorías del mismo
  * minuto no se pisen. Imprime su ruta y, con `--areas`, lo escribe con el pedido, la respuesta del último verificador de la
- * corrida que trae `CONTEOS:` y las áreas no miradas de stdin; si no puede, imprime `SIN ESCRIBIR: <motivo>`. Sin
- * `--areas` no crea nada.
+ * corrida que trae `CONTEOS:` y las áreas no miradas de stdin; si no puede, imprime `SIN ESCRIBIR: <motivo>`. Con el
+ * informe escrito guarda sus descartes (`guardarDescartes`); si no puede, `DESCARTES: no (<motivo>)`. Sin `--areas` no
+ * crea nada.
  */
 function informe(argv) {
   const ahora = new Date()
   const dos = (n) => String(n).padStart(2, '0')
   const fecha = `${ahora.getFullYear()}-${dos(ahora.getMonth() + 1)}-${dos(ahora.getDate())}_${dos(ahora.getHours())}${dos(ahora.getMinutes())}`
-  const proyecto = nombreProyecto()
-  const ruta = path.resolve(path.dirname(rutaRegistros()), 'auditorias', proyecto, `${fecha}_${sesionId().slice(0, 8)}.md`)
+  const ruta = path.join(dirInformes(), `${fecha}_${sesionId().slice(0, 8)}.md`)
   console.log(`INFORME: ${ruta}`)
   if (!argv.includes('--areas')) return
+  let respuesta
   try {
-    const respuesta = agentesEnCurso('verificador').map(({ eventos }) => respuestaDe(eventos, RE_CONTEOS)).findLast(Boolean)
+    respuesta = agentesEnCurso('verificador').map(({ eventos }) => respuestaDe(eventos, RE_CONTEOS)).findLast(Boolean)
     if (!respuesta) throw new Error('ningún verificador con CONTEOS')
     const areas = fs.readFileSync(0, 'utf8').trim() || '- ninguna'
     fs.mkdirSync(path.dirname(ruta), { recursive: true })
-    fs.writeFileSync(ruta, `# Auditoría de ${proyecto} · ${fecha}\n\nPedido: ${pedidoDe() || 's/d'}\n\n${respuesta}\n\n## Áreas no miradas\n${areas}\n`)
+    fs.writeFileSync(ruta, `# Auditoría de ${nombreProyecto()} · ${fecha}\n\nPedido: ${pedidoDe() || 's/d'}\n\n${respuesta}\n\n## Áreas no miradas\n${areas}\n`)
   } catch (e) {
     console.log(`SIN ESCRIBIR: ${e.message}`)
+    return
+  }
+  try {
+    guardarDescartes(respuesta, leerInicio())
+  } catch (e) {
+    console.log(`DESCARTES: no (${e.message})`)
   }
 }
 
@@ -832,7 +915,7 @@ function main(argv) {
   // El árbol de `--diff`: el primer argumento hex antes de `--`, en cualquier posición.
   const rutas = argv.indexOf('--')
   const arbol = argv.findIndex((a, i) => i > 0 && (rutas < 0 || i < rutas) && /^[0-9a-f]{7,64}$/.test(a))
-  if (opcion === '--inicio') inicio()
+  if (opcion === '--inicio') inicio(argv)
   else if (opcion === '--fin') fin(argv.slice(1))
   else if (opcion === '--archivos') archivos(argv.slice(1))
   else if (opcion === '--sospechas') sospechas()
@@ -847,7 +930,7 @@ function main(argv) {
     }
     process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
   } else {
-    console.error('uso: corrida.mjs --inicio | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --archivos [carpetas] | --sospechas | --informe [--areas < áreas]')
+    console.error('uso: corrida.mjs --inicio [--descartes] | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --archivos [carpetas] | --sospechas | --informe [--areas < áreas]')
     process.exitCode = 2
   }
 }

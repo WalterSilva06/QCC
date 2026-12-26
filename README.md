@@ -181,8 +181,8 @@ Responde «¿qué está mal o se puede mejorar?» sin editar el proyecto ni corr
 /auditar-n:n -p el módulo de pagos
 ```
 
-1. **Reparte** el repo en hasta 24 áreas, con sus tests y documentos.
-2. **Inspecciona:** cada inspector lee su área y anota sospechas de bugs, seguridad, riesgos, tests faltantes, rendimiento, velocidad, UX y código sobrante.
+1. **Reparte** el repo en hasta 24 áreas de código y documentos. Los tests se consultan desde el código que prueban; se reparten solo si el pedido es sobre ellos.
+2. **Inspecciona:** cada inspector, Haiku medium, lee su área y anota hasta 8 sospechas de bugs, seguridad, riesgos, tests faltantes, rendimiento, velocidad, UX y código sobrante, después de buscar quién llama a ese código, si un test lo cubre y si es a propósito. Con dos áreas o más, un inspector Opus medium sigue los flujos críticos de un archivo a otro. Ninguno repite lo que otra auditoría descartó en archivos que no cambiaron.
 3. **Verifica:** un solo verificador, Opus high, abre cada sospecha en el código, une las repetidas y la marca `CONFIRMADA`, `SIN CONFIRMAR` o `DESCARTADA`. Cada confirmada lleva severidad, prueba, arreglo mínimo, qué pasa si no se arregla y esfuerzo.
 4. **Informa** en `~/.claude/flujos/auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`, fuera del repo, para que un hallazgo de seguridad no termine en un commit. Lo que no se alcanzó a mirar va en «Áreas no miradas».
 
@@ -235,7 +235,7 @@ En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el
 | `~/.claude/flujos/registros/auditar.jsonl` | Lo mismo, por auditoría. |
 | `~/.claude/flujos/registros/commit.jsonl` | Una fila por repo en cada `/commit`: modo, commits, push, error y excluidos. |
 | `~/.claude/flujos/registros/opencode-sesiones.jsonl` | Una línea JSON por sesión nueva de opencode: el vínculo entre la sesión de Claude y la de opencode, que escribe `trabajar.mjs` en `~/.claude/flujos/registros` o en la carpeta de `FLUJOS_REGISTROS`. |
-| `~/.claude/flujos/auditorias/<proyecto>/` | Los informes de `/auditar`. |
+| `~/.claude/flujos/auditorias/<proyecto>/` | Los informes de `/auditar` y `descartes.jsonl`, lo que descartó, para no repetirlo mientras el código no cambie. |
 | `qcc-limites.json`, en la carpeta de la cuenta (`~/.claude` o `CLAUDE_CONFIG_DIR`) | El último % que vio el panel. |
 
 Los registros se comparten entre cuentas, y la base local de opencode es una sola para todas las cuentas de Claude. Qué mide cada límite y cómo se calcula el % está en [LIMITES.md](LIMITES.md).

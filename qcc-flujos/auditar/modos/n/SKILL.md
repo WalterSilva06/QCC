@@ -1,6 +1,6 @@
 ---
 name: n
-description: "Flujo /auditar-n:n: audita el proyecto sin editarlo; hasta 24 inspectores Haiku low en paralelo buscan sospechas, un verificador Opus high las confirma o descarta, el informe queda fuera del repo, en ~/.claude/flujos/auditorias, con el % de los límites que gastó y una fila en registros/auditar.jsonl. Solo cuando el usuario escribe /auditar-n:n; nunca por iniciativa propia."
+description: "Flujo /auditar-n:n: audita el proyecto sin editarlo; hasta 24 inspectores Haiku medium, uno por área, y uno Opus medium que sigue los flujos críticos entre archivos buscan sospechas en paralelo, un verificador Opus high las confirma o descarta, el informe queda fuera del repo, en ~/.claude/flujos/auditorias, con el % de los límites que gastó y una fila en registros/auditar.jsonl. Solo cuando el usuario escribe /auditar-n:n; nunca por iniciativa propia."
 argument-hint: "[-p] [qué auditar]"
 model: opus
 allowed-tools: Read, Glob, Grep, Write, Agent, AskUserQuestion, Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*)
@@ -12,7 +12,7 @@ Respondes «¿qué está mal o se puede mejorar?» sin editar el proyecto audita
 
 **Pedido:** $ARGUMENTS
 
-**Al empezar:** !`node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --inicio || echo "s/d (no corrió corrida.mjs)"`
+**Al empezar:** !`node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --inicio --descartes || echo "s/d (no corrió corrida.mjs)"`
 
 El `BASE`, el `VERIFICAR` y el árbol no se usan.
 
@@ -26,21 +26,24 @@ Si el pedido empieza con la palabra `-p`, la quitas (el pedido es lo que sigue) 
 - Si tu herramienta Agent no tiene el parámetro `run_in_background`, fork mode está activo y el verificador perdería Opus: dilo (se apaga con `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json`, reiniciando Claude Code) y termina.
 - **Límites:** con `MARGEN BAJO` en `LÍMITES`, con `-p` vas directo al cierre con `DETENIDO (límite: 5h <n> %)`; sin `-p`, AskUserQuestion si seguir.
 - **Reglas del proyecto:** de la línea `REGLAS`, los inspectores reciben la del explorador y el verificador la del revisor (con la forma «para todos», ese archivo para ambos); `MEMORIA` va al verificador.
+- **Descartes previos:** la ruta de la línea `DESCARTES` (lo que otras auditorías descartaron en archivos que no cambiaron) va a los inspectores; no la lees tú.
 
 ## 1. Inspección
 
 - Siempre por inspectores, al menos uno, por chico que sea el `MAPA`.
-- **Reparto:** las líneas del `MAPA` que toca el pedido (`todo el repo` = todas), con sus tests y documentos. Cada inspector cubre ~2.000 líneas, nunca más de 2.200, con su `ÁREA` por carpeta y sin solapar; una línea del `MAPA` que pasa de eso se parte por grupos de archivos, con las líneas de cada uno que da `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --archivos '<carpeta>' …` (los nombres del `MAPA`, entre comillas simples; con «… N carpetas más», sin carpetas, que da el repo entero). Un archivo que solo pasa de 2.200 va en rangos `ruta:desde-hasta` de ~2.000 líneas, uno por inspector. Con `MAPA` `s/d`, listas con Glob. Hasta 24, todos en un mismo mensaje; uno que el harness no deja arrancar lo relanzas cuando termina otro.
-- **No caben en 24:** con `-p`, el código antes que los tests y la documentación; sin `-p`, AskUserQuestion qué acotar. Lo que queda fuera va a «Áreas no miradas».
+- **Reparto:** las líneas del `MAPA` que toca el pedido (`todo el repo` = todas), con sus documentos y sin los archivos de test: cada inspector los consulta desde el código que prueban. Los tests se reparten solo si el pedido es sobre los tests mismos (su calidad, su velocidad); «código sin tests» reparte el código. Cada inspector cubre ~2.000 líneas, nunca más de 2.200, con su `ÁREA` por carpeta y sin solapar; una línea del `MAPA` que pasa de eso se parte por grupos de archivos, con las líneas de cada uno que da `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --archivos '<carpeta>' …` (los nombres del `MAPA`, entre comillas simples; con «… N carpetas más», sin carpetas, que da el repo entero). Un archivo que solo pasa de 2.200 va en rangos `ruta:desde-hasta` de ~2.000 líneas, uno por inspector. Con `MAPA` `s/d`, listas con Glob. Hasta 24, todos en un mismo mensaje; uno que el harness no deja arrancar lo relanzas cuando termina otro.
+- **No caben en 24:** con `-p`, el código antes que la documentación; sin `-p`, AskUserQuestion qué acotar. Lo que queda fuera va a «Áreas no miradas».
 - Agent `auditar-n:qcc-inspector`, sin overrides y con `run_in_background: false`, con este prompt, nada más:
 
 ```
 PEDIDO: <literal, sin -p | todo el repo>
 ÁREA: <carpetas, archivos o un rango ruta:desde-hasta>
 REGLAS: <la ruta del explorador en REGLAS | ninguna>
+DESCARTES: <la ruta de DESCARTES, sin el conteo | ninguno>
 ```
 
-- Un inspector sin el bloque `SOSPECHAS` se relanza una vez; si vuelve a fallar, su área va a «Áreas no miradas».
+- **Flujos críticos:** con dos áreas o más, en ese mismo mensaje y aparte de los 24, un solo Agent `auditar-n:qcc-inspector-flujos`, sin overrides y con `run_in_background: false`, con el mismo prompt y en `ÁREA` todas las carpetas repartidas. Con una sola área no se lanza: su inspector ya la lee entera.
+- Un inspector sin el bloque `SOSPECHAS` se relanza una vez; si vuelve a fallar, su área va a «Áreas no miradas» (el de flujos, como `flujos entre archivos`).
 
 ## 2. Verificación
 
@@ -59,7 +62,7 @@ SOSPECHAS EN: <la ruta que imprimió --sospechas>
 
 ## 3. Informe
 
-- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --informe --areas <<'FIN'`, con las áreas no miradas por heredoc (una por línea, `- <ruta — por qué>`, de los NO MIRADO de los inspectores y lo que quedó sin repartir; `- ninguna` si no hay), cerrado por `FIN`, escribe el informe con la respuesta del verificador e imprime `INFORME: <ruta>`. Va antes que `--fin`, en otro mensaje: `--fin` borra lo que necesita.
+- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --informe --areas <<'FIN'`, con las áreas no miradas por heredoc (una por línea, `- <ruta — por qué>`, de los NO MIRADO de los inspectores y lo que quedó sin repartir, también los tests, en una línea: `- tests — solo consultados desde el código`; `- ninguna` si no hay), cerrado por `FIN`, escribe el informe con la respuesta del verificador e imprime `INFORME: <ruta>`. Va antes que `--fin`, en otro mensaje: `--fin` borra lo que necesita. Guarda además los descartes para las próximas auditorías; si imprime `DESCARTES: no (…)`, el informe vale igual y lo dices como una falla del flujo.
 - Solo si no hubo verificador o imprime `SIN ESCRIBIR: …`, lo escribes tú con Write, a esa ruta:
 
 ```

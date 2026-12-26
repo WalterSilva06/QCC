@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas de `./qcc-flujos` del marketplace del repo, en su orden. */
@@ -980,6 +980,81 @@ test('--informe --areas escribe el informe con la respuesta del verificador y --
   const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8'))
   assert.deepEqual(fila.hallazgos, { confirmados: 1, sinConfirmar: 0, descartados: 2 })
   assert.equal('asesor' in fila, false)
+})
+
+test('--informe --areas guarda los descartes y --inicio --descartes da solo los de archivos sin cambios', () => {
+  const { dir, carpeta, tmp, iniciar, correr, agente } = auditoria('descartes')
+  const archivo = path.join(tmp, 'sesion-a.descartes.md')
+  const escribir = (ruta, texto) => {
+    fs.mkdirSync(path.dirname(path.join(dir, ruta)), { recursive: true })
+    fs.writeFileSync(path.join(dir, ruta), texto)
+  }
+  for (const r of ['src/a.js', 'src/b.js', 'src/c.js', 'tests/a.test.js', 'uno/x.js', 'dos/x.js']) escribir(r, `// ${r}\n`)
+  assert.match(correr(['--inicio', '--descartes']), /\nDESCARTES: ninguno$/)
+  assert.doesNotMatch(correr(['--inicio']), /DESCARTES/)
+  iniciar()
+  agente('v1', 'verificador', [
+    'CONTEOS: 0 confirmados · 1 sin confirmar · 7 descartados',
+    '## Confirmados', 'ninguno',
+    '## Sin confirmar', '- src/a.js:9 · bug — x — falta: y',
+    '## Descartadas',
+    '- src/a.js:1 · sin test — lo cubre `a.test.js:1`',
+    `- ${path.join(dir, 'src', 'b.js')}:2 · puede ser null — a propósito`,
+    '- src/c.js:3 · repetido — fuera del pedido',
+    '- src/c.js:4 · repetido — duplicación, ajena al pedido',
+    '- src/c.js:5 · sin guarda — lo valida no-esta.js:8',
+    '- x.js:1 · ambigua — hay dos',
+    '- la función — no nombra un archivo',
+  ].join('\n'))
+  // Un segundo informe de la misma corrida no repite las líneas al leerlas.
+  for (let i = 0; i < 2; i++) assert.match(correr(['--informe', '--areas']), /^INFORME: [^\n]+$/)
+  correr(['--fin', '--resultado', 'COMPLETO'])
+  const [A, B] = ['- src/a.js:1 · sin test — lo cubre `a.test.js:1`\n', '- src/b.js:2 · puede ser null — a propósito\n']
+  assert.ok(correr(['--inicio', '--descartes']).endsWith(`\nDESCARTES: ${archivo} (2)`))
+  assert.equal(fs.readFileSync(archivo, 'utf8'), A + B)
+  // Cambia el test que justificaba el primero: ya no vale, aunque su código siga igual.
+  escribir('tests/a.test.js', '// otro\n')
+  assert.ok(correr(['--inicio', '--descartes']).endsWith(`\nDESCARTES: ${archivo} (1)`))
+  assert.equal(fs.readFileSync(archivo, 'utf8'), B)
+  correr(['--fin'])
+  assert.equal(fs.existsSync(archivo), false)
+  fs.rmSync(path.join(dir, 'src', 'b.js'))
+  assert.match(correr(['--inicio', '--descartes']), /\nDESCARTES: ninguno$/)
+  assert.ok(fs.existsSync(path.join(carpeta, 'auditorias', path.basename(dir), 'descartes.jsonl')))
+})
+
+test('descarteDe reconoce archivos sin extensión y no guarda una cita con línea que no encuentra', () => {
+  const blobs = new Map([['src/a.js', '1'], ['Dockerfile', '2'], ['bin/tool', '3'], ['.gitignore', '4'], ['MODS.md', '5']])
+  const archivos = (linea) => descarteDe(linea, '/repo', blobs)?.archivos
+  assert.deepEqual(archivos('src/a.js:1 · corre como root — Dockerfile:1 fija el usuario'), { 'src/a.js': '1', Dockerfile: '2' })
+  assert.deepEqual(archivos('bin/tool:8 · x — lo ignora .gitignore:3 y lo dice MODS.md.'), { 'bin/tool': '3', '.gitignore': '4', 'MODS.md': '5' })
+  assert.deepEqual(archivos('`tool:8` · x — a propósito'), { 'bin/tool': '3' })
+  assert.equal(archivos('src/a.js:1 · x — lo valida Makefile:3'), undefined)
+  // Sin línea, una palabra con punto que no es un archivo no estorba.
+  assert.deepEqual(archivos('src/a.js:1 · x — `lista.length` nunca es 0'), { 'src/a.js': '1' })
+  assert.equal(archivos('la función — la prueba src/a.js:1'), undefined)
+})
+
+test('si no puede guardar los descartes, --informe --areas lo dice y el informe queda escrito', () => {
+  const { dir, carpeta, iniciar, correr, agente } = auditoria('descartes-falla')
+  iniciar()
+  agente('v1', 'verificador', 'CONTEOS: 0 confirmados · 0 sin confirmar · 1 descartados\n## Descartadas\n- a.txt:1 · x — y')
+  fs.mkdirSync(path.join(carpeta, 'auditorias', path.basename(dir), 'descartes.jsonl'), { recursive: true })
+  const salida = correr(['--informe', '--areas'])
+  assert.match(salida, /^INFORME: [^\n]+\nDESCARTES: no \(/)
+  assert.ok(fs.existsSync(salida.split('\n')[0].slice('INFORME: '.length)))
+})
+
+test('el inspector de flujos entra en --sospechas y tiene su propio rol en la fila', () => {
+  const { carpeta, iniciar, correr, agente } = auditoria('inspector-flujos')
+  iniciar()
+  agente('i1', 'inspector', 'SOSPECHAS\n- a.js:1 · bug — x — y')
+  agente('f1', 'inspector-flujos', 'SOSPECHAS\n- b.js:1 · riesgo — x — y')
+  assert.match(correr(['--sospechas']), /\nBLOQUES: 2 de 2 inspectores$/)
+  correr(['--fin', '--resultado', 'COMPLETO'])
+  const { roles } = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8'))
+  assert.equal(roles.inspector.agentes, 1)
+  assert.equal(roles['inspector-flujos'].agentes, 1)
 })
 
 test('--archivos da las líneas de cada archivo de la base, con los nombres de carpeta del MAPA', () => {

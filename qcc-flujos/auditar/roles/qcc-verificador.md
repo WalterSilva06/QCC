@@ -31,6 +31,6 @@ CONTEOS: <n> confirmados · <n> sin confirmar · <n> descartados
 ## Sin confirmar
 - ruta:línea · tipo — qué pasa — falta: <qué>
 ## Descartadas
-- ruta:línea — motivo
+- ruta:línea · qué se sospechaba, en pocas palabras — motivo (con las `ruta:línea` que lo prueban; si es ajena al PEDIDO, empieza por «fuera del pedido»)
 
 (Confirmados numerados y ordenados por severidad, alta primero)

@@ -9,17 +9,17 @@
     {
       "name": "auditar-n",
       "source": "./qcc-flujos",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "license": "MIT",
       "author": { "name": "WalterSilva06" },
-      "description": "/auditar-n:n: audita el proyecto sin editarlo; hasta 24 inspectores Haiku buscan sospechas, un verificador Opus high las confirma o descarta, el informe queda fuera del repo en ~/.claude/flujos/auditorias y anota la corrida en registros/auditar.jsonl",
+      "description": "/auditar-n:n: audita el proyecto sin editarlo; hasta 24 inspectores Haiku, uno por área, y uno Opus que sigue los flujos críticos buscan sospechas, un verificador Opus high las confirma o descarta, el informe queda fuera del repo en ~/.claude/flujos/auditorias y anota la corrida en registros/auditar.jsonl",
       "skills": ["./auditar/modos/n"],
-      "agents": ["./auditar/roles/qcc-inspector.md", "./auditar/roles/qcc-verificador.md"]
+      "agents": ["./auditar/roles/qcc-inspector.md", "./auditar/roles/qcc-inspector-flujos.md", "./auditar/roles/qcc-verificador.md"]
     },
     {
       "name": "impl-n",
       "source": "./qcc-flujos",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "license": "MIT",
       "author": { "name": "WalterSilva06" },
       "description": "/impl-n:n: sin plan ni aprobación; explora con hasta 24 Haiku, un asesor Opus revisa el enfoque antes de editar, la sesión implementa en Opus con el esfuerzo de /effort, verifica, cierra con una revisión independiente en Opus high, dice el % de los límites que gastó y anota la corrida en registros/impl.jsonl",
@@ -29,7 +29,7 @@
     {
       "name": "impl-o",
       "source": "./qcc-flujos",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "license": "MIT",
       "author": { "name": "WalterSilva06" },
       "description": "/impl-o:o, /impl-n:n gastando menos de Claude: la sesión, en Sonnet high, no explora ni edita; en opencode deepseek-v4.1-flash (build 1214), el único modelo de DeepSeek que usa, explora e implementa cada frente sin archivos en común, con un trabajador Opus de escalada; un asesor Opus revisa el enfoque antes del primer frente y cierra un solo revisor Opus high",
