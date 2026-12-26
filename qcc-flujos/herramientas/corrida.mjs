@@ -651,24 +651,25 @@ function opencodeDe() {
     if (archivo.endsWith('.json')) {
       try {
         const e = JSON.parse(fs.readFileSync(archivo, 'utf8'))
-        if (e && typeof e === 'object') estados.push(e)
+        if (e && typeof e === 'object' && !Array.isArray(e)) estados.push(e)
       } catch {}
     }
   }
   if (!estados.length) return { datos: undefined, archivos }
+  const num = (n) => (Number.isFinite(n) ? n : 0)
   const r = { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
-  const roles = {}
+  const roles = Object.create(null)
   for (const e of estados) {
     r.agentes++
-    r.pedidos += e.pedidos ?? 0
-    for (const k of Object.keys(r.tokens)) r.tokens[k] += e.tokens?.[k] ?? 0
-    r.costo += e.costo ?? 0
-    if (e.rol) {
+    r.pedidos += num(e.pedidos)
+    for (const k of Object.keys(r.tokens)) r.tokens[k] += num(e.tokens?.[k])
+    r.costo += num(e.costo)
+    if (typeof e.rol === 'string' && e.rol) {
       const acc = (roles[e.rol] ??= { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 })
       acc.agentes += 1
-      acc.pedidos += e.pedidos ?? 0
-      for (const k of Object.keys(acc.tokens)) acc.tokens[k] += e.tokens?.[k] ?? 0
-      acc.costo += e.costo ?? 0
+      acc.pedidos += num(e.pedidos)
+      for (const k of Object.keys(acc.tokens)) acc.tokens[k] += num(e.tokens?.[k])
+      acc.costo += num(e.costo)
     }
   }
   const redondeo = (costo) => Math.round(costo * 1e6) / 1e6

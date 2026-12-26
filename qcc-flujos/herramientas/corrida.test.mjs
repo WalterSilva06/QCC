@@ -1481,15 +1481,19 @@ test('pedidoDe lee el pedido aunque el transcript traiga líneas corruptas', () 
   }
 })
 
-test('--fin ignora estados de opencode corruptos, anota el sano y borra los tres', () => {
+/**
+ * Prepara una sesión de opencode con estados crudos `{ id: contenido }` en tmp, corre `--inicio` y
+ * `--fin --resultado COMPLETO`, y devuelve su código y salida, las filas de impl.jsonl y la carpeta tmp.
+ */
+function finOpencode(estados) {
   const dir = repo()
-  const carpeta = temporal('e2e-opencode-corrupto')
+  const carpeta = temporal('e2e-opencode')
   const config = path.join(carpeta, 'config')
   const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
   const tmp = path.join(carpeta, 'tmp')
   fs.mkdirSync(tmp)
   const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-oc', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
-  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' })
   const t = new Date().toISOString()
   const sub = path.join(proyecto, 'sesion-oc', 'subagents')
   fs.mkdirSync(sub, { recursive: true })
@@ -1497,19 +1501,46 @@ test('--fin ignora estados de opencode corruptos, anota el sano y borra los tres
   fs.writeFileSync(path.join(sub, 'agent-t.meta.json'), JSON.stringify({ agentType: 'impl-o:qcc-trabajador' }))
   fs.writeFileSync(path.join(sub, 'agent-t.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: 'PEDIDO: x\nFRENTE: 1 · a' } }))
   correr('--inicio')
+  for (const [id, contenido] of Object.entries(estados)) fs.writeFileSync(path.join(tmp, `sesion-oc.opencode-${id}.json`), contenido)
+  const fin = correr('--fin', '--resultado', 'COMPLETO')
+  const ruta = path.join(carpeta, 'registros', 'impl.jsonl')
+  const filas = fs.existsSync(ruta) ? fs.readFileSync(ruta, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
+  return { codigo: fin.status, salida: fin.stdout.trim(), filas, tmp }
+}
+
+test('--fin ignora estados de opencode corruptos, anota el sano y borra los tres', () => {
   const estados = {
     nul: 'null',
     roto: '{',
     sano: JSON.stringify({ frente: '1', rol: 'frente', sesion: 'ses_f1', archivos: [], correcciones: 0, pedidos: 3, tokens: { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, costo: 0.001 }),
   }
-  for (const [frente, contenido] of Object.entries(estados)) fs.writeFileSync(path.join(tmp, `sesion-oc.opencode-${frente}.json`), contenido)
-  const salida = correr('--fin', '--resultado', 'COMPLETO')
+  const { salida, filas, tmp } = finOpencode(estados)
   assert.match(salida, /^LÍMITES: /)
   assert.doesNotMatch(salida, /REGISTRO: no/)
-  const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'impl.jsonl'), 'utf8'))
+  assert.equal(filas.length, 1)
+  const fila = filas[0]
   assert.equal(fila.roles.opencode.pedidos, 3)
   assert.equal(fila.roles.opencode.agentes, 1)
   for (const frente of Object.keys(estados)) assert.equal(fs.existsSync(path.join(tmp, `sesion-oc.opencode-${frente}.json`)), false)
+})
+
+test('--fin no cae ni ensucia la fila con cifras o rol inválidos en los estados de opencode', () => {
+  const { codigo, salida, filas, tmp } = finOpencode({
+    sano: JSON.stringify({ frente: '1', rol: 'frente', pedidos: 3, tokens: { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, costo: 0.001 }),
+    constructor: JSON.stringify({ rol: 'constructor', pedidos: '2', tokens: { entrada: '9', leidos: null }, costo: 'x' }),
+    rol7: JSON.stringify({ rol: 7, tokens: 7 }),
+    lista: '[]',
+  })
+  assert.equal(codigo, 0)
+  assert.match(salida, /^LÍMITES: /)
+  assert.doesNotMatch(salida, /REGISTRO: no/)
+  assert.equal(filas.length, 1)
+  const opencode = filas[0].roles.opencode
+  assert.equal(opencode.pedidos, 3)
+  assert.deepEqual(opencode.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 7 })
+  assert.equal(opencode.costo, 0.001)
+  assert.equal(opencode.roles.frente.pedidos, 3)
+  assert.deepEqual(fs.readdirSync(tmp), [])
 })
 
 test('--inicio --descartes descarta filas corruptas y conserva solo la sana', () => {
