@@ -1,6 +1,6 @@
 import { after, mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,6 +13,26 @@ const IMPL = JSON.parse(fs.readFileSync(new URL('../../.claude-plugin/marketplac
 const RESET_5H = '2026-11-14T05:00:00.000Z'
 const RESET_SEM = '2026-11-16T09:00:00.000Z'
 const lectura = (t, pct5, pctSem, reset5 = RESET_5H, resetSem = RESET_SEM) => ({ t, five_hour: { pct: pct5, resetsAt: reset5 }, seven_day: { pct: pctSem, resetsAt: resetSem } })
+
+/**
+ * Lanza `corrida.mjs` sin bloquear el proceso de tests y resuelve con su salida y su código cuando cierra.
+ * `errores` guarda stderr aparte para los mensajes de los asserts; stdin se cierra siempre para que `--informe --areas` no espere.
+ */
+function lanzar(args, { cwd, env, entrada } = {}) {
+  return new Promise((resolve, reject) => {
+    const hijo = spawn(process.execPath, [SCRIPT, ...args], { cwd, env, windowsHide: true })
+    let salida = ''
+    let errores = ''
+    hijo.stdout.setEncoding('utf8')
+    hijo.stderr.setEncoding('utf8')
+    hijo.stdout.on('data', (d) => { salida += d })
+    hijo.stderr.on('data', (d) => { errores += d })
+    hijo.stdin.on('error', () => {})
+    hijo.stdin.end(entrada ?? '')
+    hijo.on('error', reject)
+    hijo.on('close', (codigo) => resolve({ salida, codigo, errores }))
+  })
+}
 /** Las carpetas de `temporal`: se borran al terminar el archivo. */
 const temporales = []
 const temporal = (nombre) => {
@@ -1567,4 +1587,165 @@ test('partesDe con límites o costos undefined da undefined', () => {
 
 test('descarteDe con texto vacío da undefined', () => {
   assert.equal(descarteDe('', '/repo', new Map()), undefined)
+})
+
+/** Repo temporal y sesiones de /auditar-n:n que comparten config, proyecto, QCC_IMPL_TMP y registros. */
+function auditoriaCompartida(nombre, sesiones = ['sesion-a', 'sesion-b']) {
+  const dir = repo()
+  const carpeta = temporal(nombre)
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const registros = path.join(carpeta, 'registros')
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  const sesion = (id) => {
+    const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: id, CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+    const sub = path.join(proyecto, id, 'subagents')
+    const agente = (nombreAgente, rol, ...textos) => subagente(sub, nombreAgente, `auditar-n:qcc-${rol}`, new Date().toISOString(), ...textos)
+    const correr = async (args, entrada) => {
+      const r = await lanzar(args, { cwd: dir, env, entrada })
+      assert.equal(r.codigo, 0, `${id} ${args.join(' ')}: ${r.errores}`)
+      return r.salida.trim()
+    }
+    const transcript = (args = 'los permisos') => fs.writeFileSync(path.join(proyecto, `${id}.jsonl`), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: `<command-name>/auditar-n:n</command-name>\n<command-args>${args}</command-args>` } }))
+    const estadoOpencode = (frente = '1') => fs.writeFileSync(path.join(tmp, `${id}.opencode-${frente}.json`), JSON.stringify({ frente, rol: 'frente', sesion: `ses_${frente}`, archivos: [], correcciones: 0, pedidos: 1, tokens: { entrada: 1, leidos: 0, escritos: 0, salida: 1 }, costo: 0.000001 }))
+    return { id, env, sub, agente, correr, transcript, estadoOpencode }
+  }
+  return { dir, carpeta, tmp, registros, config, proyecto, snapshot, sesiones: sesiones.map(sesion) }
+}
+
+test('corridas simultáneas de A y B no se pisan lecturas, sospechas, descartes ni estado de opencode', async () => {
+  const { tmp, registros, sesiones: [a, b] } = auditoriaCompartida('simultaneas-a-b')
+  const foto = () => Object.fromEntries(fs.readdirSync(tmp).sort().map((f) => [f, fs.readFileSync(path.join(tmp, f))]))
+  await b.correr(['--inicio'])
+  b.transcript()
+  b.agente('i1', 'inspector', 'SOSPECHAS\n- b.txt:1 · bug — sospecha B')
+  b.agente('v1', 'verificador', 'CONTEOS: 0 confirmados · 0 sin confirmar · 1 descartados\n## Descartadas\n- suelto.txt:1 · x — motivo B')
+  assert.match(await b.correr(['--sospechas']), /BLOQUES: 1 de 1 inspectores$/)
+  assert.match(await b.correr(['--informe', '--areas'], '- dist/ — generado\n'), /^INFORME: /)
+  assert.match(await b.correr(['--inicio', '--descartes']), /\nDESCARTES: .+ \(1\)$/)
+  b.estadoOpencode()
+  const deB = foto()
+  const nombres = Object.keys(deB)
+  assert.equal(nombres.length, 4)
+  assert.equal(nombres.filter((n) => n.endsWith('.sospechas.md')).length, 1)
+  assert.equal(nombres.filter((n) => n.endsWith('.descartes.md')).length, 1)
+  assert.equal(nombres.filter((n) => n.includes('.opencode-')).length, 1)
+  assert.equal(nombres.filter((n) => n.endsWith('.json') && !n.includes('.opencode-')).length, 1)
+
+  a.estadoOpencode()
+  await a.correr(['--inicio'])
+  assert.equal(fs.existsSync(path.join(tmp, `${a.id}.opencode-1.json`)), false)
+  for (const [n, bytes] of Object.entries(deB)) assert.deepEqual(fs.readFileSync(path.join(tmp, n)), bytes)
+  a.transcript()
+  a.agente('i1', 'inspector', 'SOSPECHAS\n- a.txt:1 · bug — sospecha A')
+  a.agente('v1', 'verificador', 'CONTEOS: 0 confirmados · 0 sin confirmar · 1 descartados\n## Descartadas\n- a.txt:1 · x — motivo A')
+  assert.match(await a.correr(['--sospechas']), /BLOQUES: 1 de 1 inspectores$/)
+  assert.match(await a.correr(['--inicio', '--descartes']), /\nDESCARTES: .+ \(1\)$/)
+  a.estadoOpencode()
+  const deAmbos = foto()
+  assert.equal(Object.keys(deAmbos).length, 8)
+  for (const [n, bytes] of Object.entries(deB)) assert.deepEqual(deAmbos[n], bytes)
+  const sospechas = Object.entries(deAmbos).filter(([n]) => n.endsWith('.sospechas.md')).map(([, bytes]) => bytes.toString('utf8')).sort()
+  assert.equal(sospechas.length, 2)
+  assert.match(sospechas[0], /sospecha A/)
+  assert.match(sospechas[1], /sospecha B/)
+
+  await a.correr(['--fin', '--resultado', 'COMPLETO'])
+  assert.deepEqual(foto(), deB)
+  await b.correr(['--fin', '--resultado', 'COMPLETO'])
+  assert.deepEqual(fs.readdirSync(tmp), [])
+  const texto = fs.readFileSync(path.join(registros, 'auditar.jsonl'), 'utf8')
+  assert.ok(texto.endsWith('\n'))
+  const filas = texto.trimEnd().split('\n').map((l) => JSON.parse(l))
+  assert.equal(filas.length, 2)
+  assert.deepEqual(filas.map((f) => path.basename(f.sesion, '.jsonl')), [a.id, b.id])
+})
+
+test('seis sesiones a la vez escriben sus seis lecturas y sus seis filas de impl sin mezclarse', async () => {
+  const dir = repo()
+  const carpeta = temporal('simultaneas-seis')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const tmp = path.join(carpeta, 'tmp')
+  const registros = path.join(carpeta, 'registros')
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  const ids = Array.from({ length: 6 }, (_, i) => `sesion-${i + 1}`)
+  const sesiones = ids.map((id) => {
+    const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: id, CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+    const correr = async (args, entrada) => {
+      const r = await lanzar(args, { cwd: dir, env, entrada })
+      assert.equal(r.codigo, 0, `${id} ${args.join(' ')}: ${r.errores}`)
+      return r.salida.trim()
+    }
+    return { id, correr }
+  })
+  await Promise.all(sesiones.map((s) => s.correr(['--inicio'])))
+  const lecturas = fs.readdirSync(tmp)
+  assert.equal(lecturas.length, 6)
+  for (const f of lecturas) JSON.parse(fs.readFileSync(path.join(tmp, f), 'utf8'))
+  for (const s of sesiones) fs.writeFileSync(path.join(proyecto, `${s.id}.jsonl`), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p seis</command-args>' } }))
+  await Promise.all(sesiones.map((s) => s.correr(['--fin', '--resultado', 'COMPLETO'])))
+  assert.deepEqual(fs.readdirSync(tmp), [])
+  const texto = fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8')
+  assert.ok(texto.endsWith('\n'))
+  const filas = texto.trimEnd().split('\n').map((l) => JSON.parse(l))
+  assert.equal(filas.length, 6)
+  assert.deepEqual(filas.map((f) => path.basename(f.sesion, '.jsonl')).sort(), [...ids].sort())
+})
+
+test('seis --arbol a la vez dan el mismo árbol y no tocan el índice ni el estado de git', async () => {
+  const dir = repo()
+  const carpeta = temporal('simultaneas-arbol')
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: path.join(carpeta, 'tmp'), CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const hash = arbolActual(dir)
+  const estado = git(dir, 'status', '--porcelain')
+  const indice = fs.readFileSync(path.join(dir, '.git', 'index'))
+  const resultados = await Promise.all(Array.from({ length: 6 }, () => lanzar(['--arbol'], { cwd: dir, env })))
+  for (const r of resultados) {
+    assert.equal(r.codigo, 0, r.errores)
+    assert.equal(r.salida.trim(), hash)
+  }
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.git', 'index')), indice)
+  assert.equal(git(dir, 'status', '--porcelain'), estado)
+})
+
+test('dos --informe --areas a la vez escriben sus informes y descartes.jsonl íntegro', async () => {
+  const { dir, carpeta, sesiones: [a, b] } = auditoriaCompartida('simultaneas-informe')
+  await Promise.all([a.correr(['--inicio']), b.correr(['--inicio'])])
+  a.transcript()
+  b.transcript()
+  a.agente('v1', 'verificador', 'CONTEOS: 0 confirmados · 0 sin confirmar · 1 descartados\n## Confirmados\n1. [baja] a.txt:1 · bug — MARCADOR-A\n## Descartadas\n- a.txt:1 · x — motivo A')
+  b.agente('v1', 'verificador', 'CONTEOS: 0 confirmados · 0 sin confirmar · 1 descartados\n## Confirmados\n1. [baja] suelto.txt:1 · bug — MARCADOR-B\n## Descartadas\n- suelto.txt:1 · x — motivo B')
+  const [ra, rb] = await Promise.all([
+    a.correr(['--informe', '--areas'], '- área MARCADOR-A\n'),
+    b.correr(['--informe', '--areas'], '- área MARCADOR-B\n'),
+  ])
+  const rutaDe = (salida) => {
+    const m = salida.match(/^INFORME: (.+)$/m)
+    assert.ok(m, salida)
+    return m[1]
+  }
+  const rutaA = rutaDe(ra)
+  const rutaB = rutaDe(rb)
+  assert.notEqual(rutaA, rutaB)
+  const informeA = fs.readFileSync(rutaA, 'utf8')
+  const informeB = fs.readFileSync(rutaB, 'utf8')
+  assert.match(informeA, /MARCADOR-A/)
+  assert.doesNotMatch(informeA, /MARCADOR-B/)
+  assert.match(informeB, /MARCADOR-B/)
+  assert.doesNotMatch(informeB, /MARCADOR-A/)
+  const descartes = path.join(carpeta, 'auditorias', path.basename(dir), 'descartes.jsonl')
+  const texto = fs.readFileSync(descartes, 'utf8')
+  assert.ok(texto.endsWith('\n'))
+  const filas = texto.trimEnd().split('\n').map((l) => JSON.parse(l))
+  assert.equal(filas.length, 2)
+  assert.deepEqual(filas.map((f) => f.texto).sort(), ['a.txt:1 · x — motivo A', 'suelto.txt:1 · x — motivo B'])
 })
