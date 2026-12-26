@@ -98,7 +98,8 @@ const SHELL = /^(bash|shell)$/
  */
 const GIT_ESCRIBE = /^git\b(?:\s+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\s+\S+|(?!-[Cc]\s|--(?:git-dir|work-tree|namespace|config-env|attr-source)\s)-{1,2}[\w-]+(?:=\S+)?))*\s+(?:(?:commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv|merge(?!-base)|rebase|pull|switch|revert|cherry-pick|apply|am|update-ref|gc|prune)\b|reflog\s+(?:expire|delete)\b|remote\s+(?:(?:-v|--verbose)\s+)?(?:add|remove|rm|rename|set-url|set-head|set-branches|prune)\b|config\b(?=(?:\s+(?:(?:-f|--(?:file|blob|type|default|value|comment|url))\s+\S+|(?!(?:-f|--(?:file|blob|type|default|value|comment|url)|-l|--list|--get\S*)(?=\s|$))-[^\s)}]+))*\s+(?:edit(?=[\s)]|$)|(?!(?:get|list)\s|[-#])[^\s)}]+\s+(?!\d*>|[)#}])\S)|(?:[^\s)}]|\s(?!#))*\s(?:-e|--(?:unset|unset-all|add|replace-all|edit|remove-section|rename-section))(?=[\s)]|$))|branch\b(?=(?:\s+(?:--(?:sort|format|contains|no-contains|merged|no-merged|points-at)(?:=\S+|\s+\S+)|(?!(?:--(?:delete|move)|--(?:sort|format|contains|no-contains|merged|no-merged|points-at))(?:\s|=|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$))\S+))*\s+(?:--(?:delete|move)(?=\s|$)|-[A-Za-z]*[dDmM][A-Za-z]*(?=\s|$)))|tag\b(?!\s+(?:-l|--list)(?=\s|$))(?=\s+\S)|worktree\b(?!\s+list(?=\s|$))(?=\s+\S))/
 const PROHIBIDOS = [
-  /^(rm|mv|cp|touch|tee|python\d*(\.\d+)?)(\s|$)/,
+  /^(rm|mv|cp|touch|tee|dd|truncate|python\d*(\.\d+)?)(\s|$)/,
+  /^perl(?:\s+(?:-[acfnlpsStTuUwWX\d]*[eE]\s+\S+|(?!-[acfnlpsStTuUwWX\d]*[eE]\s)-\S+))*\s+-[acfnlpsStTuUwWX\d]*i/,
   /^sed\b.*\s(-i|--in-place)/,
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
   // Comandos de cmd y alias de PowerShell que crean, borran, mueven o copian; admite opciones pegadas como del/q.
@@ -107,6 +108,9 @@ const PROHIBIDOS = [
 
 /** `node -e` y `node -p`: escriben archivos sin pasar por la herramienta de edición. */
 const NODE_EVAL = /^node\b.*\s(-e|--eval|-p|--print)(\s|=|$)/
+
+/** `find -delete` borra archivos: el corte por tramos parte en `(` y `;` aunque vayan escapados y perdería `find . \( -name a -o -name b \) -delete`. */
+const FIND_BORRA = /^find\b.*\s-delete(?=[\s)}]|$)/
 
 /**
  * Lo que corre delante de un comando sin cambiar cuál es: `VAR=x`, `env` y `sudo` con sus opciones, `nohup`,
@@ -185,9 +189,11 @@ const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?
 export const prohibido = (cmd) => {
   if (!cmd) return false
   const { limpio, textos } = sinComillas(cmd)
-  const tramos = limpio.split(/\|\|?|&&?|;|\n|\(|`/).map((t) => t.trim().replace(PREFIJOS, ''))
+  const partir = (texto) => texto.split(/\|\|?|&&?|;|\n|\(|`/).map((t) => t.trim().replace(PREFIJOS, ''))
+  const tramos = partir(limpio)
   if (/(^|[^\w.-])\.env/.test(cmd)) return true
   if (tramos.some(escribeGit)) return true
+  if (partir(limpio.replace(/\\[();]/g, ' ')).some((t) => FIND_BORRA.test(t))) return true
   return redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || NODE_EVAL.test(t) || prohibido(envuelto(t, textos)))
 }
 
