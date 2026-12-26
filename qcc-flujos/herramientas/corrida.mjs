@@ -374,7 +374,8 @@ const leerJsonl = (archivo) => {
   try {
     return fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).flatMap((l) => {
       try {
-        return [JSON.parse(l)]
+        const v = JSON.parse(l)
+        return v !== null && typeof v === 'object' ? [v] : []
       } catch {
         return []
       }
@@ -645,7 +646,8 @@ function opencodeDe() {
   for (const archivo of archivos) {
     if (archivo.endsWith('.json')) {
       try {
-        estados.push(JSON.parse(fs.readFileSync(archivo, 'utf8')))
+        const e = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+        if (e && typeof e === 'object') estados.push(e)
       } catch {}
     }
   }
@@ -822,7 +824,10 @@ function lineaDescartes(raiz, base) {
   try {
     const filas = base ? leerJsonl(rutaRegistroDescartes()) : []
     const blobs = filas.length ? blobsDe(raiz, base) : undefined
-    const vigentes = new Set(filas.filter((f) => Object.entries(f.archivos).every(([r, b]) => blobs.get(r) === b)).map((f) => f.texto))
+    const vigentes = new Set(filas
+      .filter((f) => typeof f?.texto === 'string' && f.archivos && typeof f.archivos === 'object' && Object.keys(f.archivos).length)
+      .filter((f) => Object.entries(f.archivos).every(([r, b]) => blobs.get(r) === b))
+      .map((f) => f.texto))
     if (vigentes.size) {
       fs.writeFileSync(rutaDescartes(), [...vigentes].map((t) => `- ${t}\n`).join(''))
       return `DESCARTES: ${rutaDescartes()} (${vigentes.size})`

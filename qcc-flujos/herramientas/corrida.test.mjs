@@ -1307,3 +1307,143 @@ test('--fin deja la línea de límites sin parte y anota la cuenta cuando no hay
   assert.equal('parte' in fila, false)
   assert.equal(fila.limites, '5h +4 % · sem +0 %')
 })
+
+test('consumoDe ignora líneas corruptas del transcript y conserva las sanas', () => {
+  const sesion = path.join(temporal('consumo-corrupto'), 's.jsonl')
+  const comando = { type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p arregla el login</command-args>' } }
+  const uso = { type: 'assistant', timestamp: '2026-11-14T01:00:05Z', message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 5 } } }
+  fs.writeFileSync(sesion, ['null', '7', JSON.stringify(comando), JSON.stringify(uso), '{"type":"assist'].join('\n'))
+  const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+  assert.equal(r.pedido, '-p arregla el login')
+  assert.equal(r.modo, 'normal')
+  assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 1, modelos: { 'claude-opus-5-5': 1 }, tokens: { entrada: 1, leidos: 100, escritos: 10, salida: 5 } })
+})
+
+test('costosDeCuenta ignora líneas corruptas y da ceros sin dueño o sin projects', () => {
+  const config = temporal('costos-corrupto')
+  const proyecto = path.join(config, 'projects', 'p')
+  fs.mkdirSync(proyecto, { recursive: true })
+  const HORA = 3_600_000
+  const desde = new Date(Date.now() - HORA).toISOString()
+  const hasta = new Date(Date.now() + HORA).toISOString()
+  const t = new Date().toISOString()
+  const duenio = { type: 'session-owner', timestamp: t, accountUuid: 'cuenta-a' }
+  const uso = (id, millones) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: millones * 1_000_000 } } })
+  const linea = (...eventos) => eventos.map((e) => JSON.stringify(e)).join('\n')
+  const corrupta = (...eventos) => ['null', '7', ...eventos.map((e) => JSON.stringify(e)), '{"type":"assist'].join('\n')
+  const sesion = path.join(proyecto, 'sesion-propia.jsonl')
+  const ajena = path.join(proyecto, 'sesion-ajena.jsonl')
+  fs.writeFileSync(sesion, linea(duenio, uso('m1', 1)))
+  fs.writeFileSync(ajena, linea(duenio, uso('a1', 0.5)))
+  const sin = costosDeCuenta(config, sesion, desde, hasta)
+  assert.deepEqual(sin, { propio: 4, total: 6 })
+  fs.writeFileSync(sesion, corrupta(duenio, uso('m1', 1)))
+  fs.writeFileSync(ajena, corrupta(duenio, uso('a1', 0.5)))
+  const con = costosDeCuenta(config, sesion, desde, hasta)
+  assert.deepEqual(con, sin)
+  assert.ok(con.total > con.propio && con.propio > 0)
+  fs.writeFileSync(sesion, corrupta(uso('m1', 1)))
+  assert.deepEqual(costosDeCuenta(config, sesion, desde, hasta), { propio: 0, total: 0 })
+  const fuera = path.join(config, 'fuera.jsonl')
+  fs.writeFileSync(fuera, linea(duenio, uso('m2', 1)))
+  fs.rmSync(path.join(config, 'projects'), { recursive: true, force: true })
+  assert.deepEqual(costosDeCuenta(config, fuera, desde, hasta), { propio: 0, total: 0 })
+})
+
+test('pedidoDe lee el pedido aunque el transcript traiga líneas corruptas', () => {
+  const carpeta = temporal('pedido-corrupto')
+  const cwd = path.join(carpeta, 'repo')
+  const proyecto = path.join(carpeta, 'config', 'projects', path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const previo = Object.fromEntries(['QCC_IMPL_TMP', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CONFIG_DIR'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { QCC_IMPL_TMP: carpeta, CLAUDE_CODE_SESSION_ID: 'sesion-pc', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config') })
+  try {
+    const t = '2026-11-14T01:00:00Z'
+    fs.writeFileSync(path.join(carpeta, 'sesion-pc.json'), JSON.stringify({ t, cwd }))
+    const comando = { type: 'user', timestamp: t, message: { content: '<command-name>/impl-o:o</command-name>\n<command-args>-p cambia a.mjs</command-args>' } }
+    fs.writeFileSync(path.join(proyecto, 'sesion-pc.jsonl'), ['null', '7', JSON.stringify(comando), '{"type":"assist'].join('\n'))
+    assert.equal(pedidoDe(), 'cambia a.mjs')
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('--fin ignora estados de opencode corruptos, anota el sano y borra los tres', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-opencode-corrupto')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-oc', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  const t = new Date().toISOString()
+  const sub = path.join(proyecto, 'sesion-oc', 'subagents')
+  fs.mkdirSync(sub, { recursive: true })
+  fs.writeFileSync(path.join(proyecto, 'sesion-oc.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: '<command-name>/impl-o:o</command-name>\n<command-args>aplica plan.md</command-args>' } }))
+  fs.writeFileSync(path.join(sub, 'agent-t.meta.json'), JSON.stringify({ agentType: 'impl-o:qcc-trabajador' }))
+  fs.writeFileSync(path.join(sub, 'agent-t.jsonl'), JSON.stringify({ type: 'user', timestamp: t, message: { content: 'PEDIDO: x\nFRENTE: 1 · a' } }))
+  correr('--inicio')
+  const estados = {
+    nul: 'null',
+    roto: '{',
+    sano: JSON.stringify({ frente: '1', rol: 'frente', sesion: 'ses_f1', archivos: [], correcciones: 0, pedidos: 3, tokens: { entrada: 10, leidos: 100, escritos: 5, salida: 7 }, costo: 0.001 }),
+  }
+  for (const [frente, contenido] of Object.entries(estados)) fs.writeFileSync(path.join(tmp, `sesion-oc.opencode-${frente}.json`), contenido)
+  const salida = correr('--fin', '--resultado', 'COMPLETO')
+  assert.match(salida, /^LÍMITES: /)
+  assert.doesNotMatch(salida, /REGISTRO: no/)
+  const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.roles.opencode.pedidos, 3)
+  assert.equal(fila.roles.opencode.agentes, 1)
+  for (const frente of Object.keys(estados)) assert.equal(fs.existsSync(path.join(tmp, `sesion-oc.opencode-${frente}.json`)), false)
+})
+
+test('--inicio --descartes descarta filas corruptas y conserva solo la sana', () => {
+  const { dir, carpeta, tmp, correr } = auditoria('descartes-corruptas')
+  const ruta = path.join(carpeta, 'auditorias', path.basename(dir), 'descartes.jsonl')
+  fs.mkdirSync(path.dirname(ruta), { recursive: true })
+  const hash = git(dir, 'hash-object', 'a.txt')
+  const filas = [
+    'null',
+    '{}',
+    JSON.stringify({ texto: 'x', archivos: {} }),
+    JSON.stringify({ texto: 'y' }),
+    JSON.stringify({ texto: 'z', archivos: null }),
+    JSON.stringify({ archivos: { 'a.txt': hash } }),
+    '{"texto":"truncada"',
+    JSON.stringify({ texto: 'sana', archivos: { 'a.txt': hash } }),
+  ]
+  fs.writeFileSync(ruta, filas.join('\n') + '\n')
+  const archivo = path.join(tmp, 'sesion-a.descartes.md')
+  const salida = correr(['--inicio', '--descartes'])
+  assert.ok(salida.endsWith(`\nDESCARTES: ${archivo} (1)`), salida)
+  assert.equal(fs.readFileSync(archivo, 'utf8'), '- sana\n')
+})
+
+test('leer da snapshot roto con null o lista, sin snapshot con JSON truncado y omite la ventana con pct no numérico', () => {
+  const archivo = path.join(temporal('leer-corrupto'), 'qcc-limites.json')
+  const ahora = Date.parse('2026-11-14T01:00:00Z')
+  const reciente = '2026-11-14T00:59:00Z'
+  for (const contenido of ['null', '[]']) {
+    fs.writeFileSync(archivo, contenido)
+    assert.equal(leer(archivo, ahora).sinDato, 'snapshot roto')
+  }
+  fs.writeFileSync(archivo, '{"t":"2026-11-14T00:59:00Z","five_ho')
+  assert.equal(leer(archivo, ahora).sinDato, 'sin snapshot del panel')
+  fs.writeFileSync(archivo, JSON.stringify({ t: reciente, five_hour: { pct: '40', resetsAt: RESET_5H }, seven_day: { pct: 10, resetsAt: RESET_SEM } }))
+  const r = leer(archivo, ahora)
+  assert.equal(r.five_hour, undefined)
+  assert.deepEqual(r.seven_day, { pct: 10, resetsAt: RESET_SEM })
+})
+
+test('consumoDe sin transcript da tokens en cero, pedido vacío y modo s/d', () => {
+  const sesion = path.join(temporal('consumo-sin'), 'no-esta.jsonl')
+  const r = consumoDe(sesion, '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
+  assert.equal(r.pedido, '')
+  assert.equal(r.modo, 's/d')
+  assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
+})
