@@ -58,4 +58,4 @@ export function mensajesDe(eventos, desde, hasta) {
 export const costoEventos = (eventos, desde, hasta) => mensajesDe(eventos, desde, hasta).reduce((c, m) => c + costoDe(m.usage, m.model), 0)
 
 /** La parte propia del aumento: `delta` × costo propio / costo de toda la cuenta en el intervalo; `undefined` sin datos. */
-export const parteDe = (delta, propio, total) => (Number.isFinite(delta) && total > 0 ? Math.round(delta * Math.min(1, propio / total) * 10) / 10 : undefined)
+export const parteDe = (delta, propio, total) => (Number.isFinite(delta) && Number.isFinite(propio) && total > 0 ? Math.round(delta * Math.min(1, propio / total) * 10) / 10 : undefined)

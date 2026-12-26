@@ -67,6 +67,14 @@ test('parteDe reparte el delta por costo y se cuida de totales vacíos', () => {
   assert.equal(parteDe(30, 0, 4), 0)
 })
 
+test('parteDe da undefined si el costo propio no es un número', () => {
+  for (const propio of [undefined, null, NaN, '1']) {
+    assert.strictEqual(parteDe(30, propio, 4), undefined)
+  }
+  assert.strictEqual(parteDe(30, 1, undefined), undefined)
+  assert.strictEqual(parteDe(30, 1, NaN), undefined)
+})
+
 test('lineaParte con parte null, NaN o ventanas no numéricas deja igual el texto', () => {
   const l = '5h +12 % · sem +3 %'
   assert.equal(lineaParte(l, null), l)
