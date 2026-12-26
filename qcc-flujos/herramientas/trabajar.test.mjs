@@ -993,6 +993,27 @@ test('trabajar --rol corre el agente de solo lectura en MODELO con esfuerzo low,
   await assert.rejects(trabajar(['--rol', 'explorador', '--frente', '../x'], 'x', ejecutar('')), /^Error: uso:/)
 })
 
+test('--rol sin valor da el uso sin correr nada, suelto y en lote', async () => {
+  const tmp = temporal('rol-vacio')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-rol-vacio'
+  let llamadas = 0
+  const ejecutar = async () => {
+    llamadas++
+    return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+  }
+  await assert.rejects(trabajar(['--frente', '1', '--rol'], 'PEDIDO: x\nÁREA: a', ejecutar), /^Error: uso:/)
+  await assert.rejects(trabajar(['--rol'], 'PEDIDO: x\nÁREA: a', ejecutar), /^Error: uso:/)
+  await assert.rejects(trabajar(['--frente', '1', '--rol', ''], 'PEDIDO: x\nÁREA: a', ejecutar), /^Error: uso:/)
+  for (const args of [['--lote', '--rol'], ['--rol', '--lote']]) {
+    const salida = await lote(args, '>>> 1\nPEDIDO: x\nÁREA: a\n>>> 2\nPEDIDO: x\nÁREA: b', ejecutar)
+    assert.match(salida, /^>>> 1\nERROR: uso:/, args.join(' '))
+    assert.match(salida, /\n\n>>> 2\nERROR: uso:/, args.join(' '))
+  }
+  assert.equal(llamadas, 0)
+  assert.deepEqual(fs.readdirSync(tmp), [])
+})
+
 test('trabajar con la sesión en una subcarpeta cuenta lo editado en el resto de la raíz de git', async () => {
   const repo = repoGit('trabajar-sub')
   const sub = path.join(repo, 'sub')

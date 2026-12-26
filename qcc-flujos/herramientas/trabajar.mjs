@@ -551,7 +551,7 @@ async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = []) {
 export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell = correr) {
   const frente = valor(argv, '--frente')
   const rol = valor(argv, '--rol')
-  if ((rol ? rol !== 'explorador' : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
+  if ((argv.includes('--rol') ? rol !== 'explorador' : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
   if (!entrada.trim()) throw new Error('sin encargo: la entrada está vacía')
   const id = rol + frente
   const corregir = corrige(argv, entrada)
