@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lineaParte, costoDe, costoEventos, parteDe } from './compartido.mjs'
+import { lineaParte, costoDe, costoEventos, parteDe, mensajesDe } from './compartido.mjs'
 
 test('lineaParte reescribe cada ventana con la parte propia y el total de la cuenta', () => {
   assert.equal(
@@ -49,4 +49,57 @@ test('parteDe reparte el delta por costo y se cuida de totales vacíos', () => {
   assert.equal(parteDe(30, 5, 4), 30)
   assert.equal(parteDe(30, 1, 0), undefined)
   assert.equal(parteDe(NaN, 1, 4), undefined)
+  assert.equal(parteDe(30, 0, 4), 0)
+})
+
+test('lineaParte con parte null, NaN o ventanas no numéricas deja igual el texto', () => {
+  const l = '5h +12 % · sem +3 %'
+  assert.equal(lineaParte(l, null), l)
+  assert.equal(lineaParte(l, NaN), l)
+  assert.equal(lineaParte(l, { five_hour: null, seven_day: NaN }), l)
+})
+
+test('lineaParte muestra las ventanas propias en 0', () => {
+  assert.equal(
+    lineaParte('5h +12 % · sem +3 %', { five_hour: 0, seven_day: 0 }),
+    '5h +0 % (de +12 % de la cuenta) · sem +0 % (de +3 % de la cuenta)',
+  )
+})
+
+test('mensajesDe sin eventos da una lista vacía', () => {
+  assert.deepEqual(mensajesDe([], '2026-12-16T02:00:00Z', '2026-12-16T02:10:00Z'), [])
+})
+
+test('mensajesDe incluye los timestamps en los límites de la ventana', () => {
+  const m = (id, t) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { output_tokens: 1 } } })
+  const ev = [
+    m('a', '2026-12-16T02:00:00Z'),
+    m('b', '2026-12-16T02:10:00Z'),
+    m('c', '2026-12-16T01:59:59Z'),
+    m('d', '2026-12-16T02:10:01Z'),
+  ]
+  assert.deepEqual(mensajesDe(ev, '2026-12-16T02:00:00Z', '2026-12-16T02:10:00Z').map((x) => x.id), ['a', 'b'])
+})
+
+test('mensajesDe descarta eventos que no son del asistente con usage, mensaje y hora', () => {
+  const base = { type: 'assistant', timestamp: '2026-12-16T02:05:00Z', message: { id: 'a', model: 'claude-opus-5-5', usage: { output_tokens: 1 } } }
+  const ev = [
+    { ...base, type: 'user' },
+    { ...base, message: { id: 'b', model: 'claude-opus-5-5' } },
+    { type: 'assistant', timestamp: '2026-12-16T02:05:00Z' },
+    { type: 'assistant', message: { id: 'c', model: 'claude-opus-5-5', usage: { output_tokens: 1 } } },
+  ]
+  assert.deepEqual(mensajesDe(ev, '2026-12-16T02:00:00Z', '2026-12-16T02:10:00Z'), [])
+})
+
+test('mensajesDe conserva el primer usage de un id repetido', () => {
+  const m = (usage) => ({ type: 'assistant', timestamp: '2026-12-16T02:05:00Z', message: { id: 'a', model: 'claude-opus-5-5', usage } })
+  const ev = [m({ output_tokens: 1 }), m({ output_tokens: 2 })]
+  assert.deepEqual(mensajesDe(ev, '2026-12-16T02:00:00Z', '2026-12-16T02:10:00Z').map((x) => x.usage), [{ output_tokens: 1 }])
+})
+
+test('costoDe sin modelo o con usage vacío da 0, y costoEventos sin eventos da 0', () => {
+  assert.equal(costoDe(), 0)
+  assert.equal(costoDe({}, 'claude-opus-5-6'), 0)
+  assert.equal(costoEventos([]), 0)
 })

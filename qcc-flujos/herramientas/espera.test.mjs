@@ -63,3 +63,46 @@ test('colgadosDe cuenta el aviso al principio de una línea y no el texto citado
   assert.equal(con([{ type: 'image', source: {} }]), 0)
   assert.equal(con(undefined), 0)
 })
+
+test('cubierto une contiguos, descarta invertidos y NaN y ordena desordenados', () => {
+  assert.equal(cubierto([[0, 10], [10, 20]], 0, 100), 20)
+  assert.equal(cubierto([[10, 0]], 0, 100), 0)
+  assert.equal(cubierto([[NaN, 5]], 0, 100), 0)
+  assert.equal(cubierto([[NaN, 10], [0, NaN], [30, 40]], 0, 100), 10)
+  assert.equal(cubierto([[20, 30], [0, 10]], 0, 100), 20)
+})
+
+test('esperaDe sin eventos da todo en cero', () => {
+  assert.deepEqual(esperaDe([]), { espera: 0, preguntas: 0, sinRespuesta: 0 })
+})
+
+test('esperaDe con respuesta anterior a la pregunta suma 0', () => {
+  const r = esperaDe([pregunta('a', T(10)), respuesta('a', T(5))], T(0), T(20))
+  assert.deepEqual(r, { espera: 0, preguntas: 1, sinRespuesta: 0 })
+})
+
+test('esperaDe con un id de pregunta repetido cuenta la primera', () => {
+  const r = esperaDe([pregunta('a', T(0)), pregunta('a', T(5)), respuesta('a', T(10))], T(0), T(20))
+  assert.deepEqual(r, { espera: 10, preguntas: 1, sinRespuesta: 0 })
+})
+
+test('colgadosDe sin eventos da 0', () => {
+  assert.equal(colgadosDe([], T(0), T(30)), 0)
+})
+
+test('colgadosDe ignora eventos sin hora', () => {
+  const aviso = 'Command did not complete within its 60s timeout'
+  const sinHora = { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: aviso }] } }
+  assert.equal(colgadosDe([sinHora], T(0), T(30)), 0)
+})
+
+test('colgadosDe incluye los bordes exactos de la ventana', () => {
+  const aviso = (t) => respuesta('a', t, { content: 'Command did not complete within its 60s timeout' })
+  assert.equal(colgadosDe([aviso(T(0)), aviso(T(30))], T(0), T(30)), 2)
+})
+
+test('colgadosDe suma varios tool_result de un mismo evento', () => {
+  const bloque = (s) => ({ type: 'tool_result', tool_use_id: 'x', content: `Command did not complete within its ${s}s timeout` })
+  const ev = { type: 'user', timestamp: T(5), message: { content: [bloque(30), bloque(90)] } }
+  assert.equal(colgadosDe([ev], T(0), T(30)), 2)
+})
