@@ -499,3 +499,13 @@ test('hooks.json declara solo-git para Bash y PowerShell, y el agente no declara
   const cabecera = fs.readFileSync(new URL('../agents/qcc-generador-commit.md', import.meta.url), 'utf8').split('\n---')[0]
   assert.doesNotMatch(cabecera, /^hooks:/m)
 })
+
+test('esNombreSecreto y motivoDe tratan los archivos p12 como secretos', () => {
+  assert.equal(esNombreSecreto('certs/cliente.p12'), true)
+  assert.equal(esNombreSecreto('respaldo.P12'), true)
+  assert.match(motivoDe('git diff HEAD -- certs/cliente.p12') ?? '', /tiene nombre de secreto o es un \.npmrc/)
+})
+
+test('motivoDe niega un secreto partido por una barra invertida que Bash quita al interpretar el argumento', () => {
+  assert.match(motivoDe('git diff HEAD -- .e\\nv', undefined, 'Bash') ?? '', /tiene nombre de secreto/)
+})

@@ -684,3 +684,45 @@ test('--anidados junto a --repo sale con 2 sin commitear en ningún repo', () =>
   assert.match(git(dir, 'status', '--short'), /^\?\? padre\.txt$/m)
   assert.equal(git(anidado.dir, 'status', '--short'), 'M base.txt')
 })
+
+test('una viñeta de 72 caracteres con «- » no avisa y una de 73 sí', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  const justa = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a', ['a'.repeat(70)]]] }))
+  assert.equal(justa.status, 0, justa.stdout + justa.stderr)
+  assert.doesNotMatch(justa.stdout, /viñeta de/)
+  escribir(dir, 'b.txt', 'b\n')
+  const larga = correr(dir, 'solo', respuesta({ commits: [[['b.txt'], 'Agrega b', ['b'.repeat(71)]]] }))
+  assert.equal(larga.status, 0, larga.stdout + larga.stderr)
+  assert.match(larga.stdout, /^Aviso: viñeta de 73 caracteres \(tope 72\) en «Agrega b»$/m)
+})
+
+test('un borrado real en stage que no va en ningún commit queda sin commit y no como sacado del índice', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  git(dir, 'rm', '-q', '--', 'base.txt')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Quedó sin commit \(no debía\): base\.txt\. Corre \/commit de nuevo\.$/m)
+  assert.doesNotMatch(r.stdout, /siguen versionados/)
+})
+
+test('lo sacado por estar en una carpeta con nombre de secreto se avisa como posible secreto, no como olvidado', () => {
+  const { dir } = repo()
+  escribir(dir, '.env/dato.txt', 'CLAVE=1\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['.env/'], 'Agrega datos']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): \.env\/dato\.txt$/m)
+  assert.doesNotMatch(r.stdout, /Quedó sin commit/)
+})
+
+test('si el stage se devuelve bien tras un fallo sin commits, no avisa que no pudo devolverlo', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'en stage\n')
+  git(dir, 'add', '--', 'a.txt')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt', 'no-existe.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: quedaron en stage: a\.txt$/m)
+  assert.doesNotMatch(r.stdout, /no pude devolver el stage/)
+  assert.equal(git(dir, 'status', '--short'), 'A  a.txt')
+})
