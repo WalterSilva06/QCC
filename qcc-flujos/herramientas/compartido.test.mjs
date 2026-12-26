@@ -29,6 +29,21 @@ test('costoDe pondera por modelo y separa caché de 1 h; Haiku largo cambia de t
   assert.equal(costoDe(u, 'deepseek-v4.1-flash'), 0)
 })
 
+test('costoDe cuenta 0 las cifras de usage que no son números', () => {
+  const malos = ['9', null, 'x', {}]
+  const sano = { output_tokens: 1_000_000 }
+  for (const campo of ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']) {
+    for (const malo of malos) {
+      assert.equal(costoDe({ ...sano, [campo]: malo }, 'claude-opus-5-5'), costoDe(sano, 'claude-opus-5-5'))
+    }
+  }
+  for (const malo of malos) {
+    assert.equal(costoDe({ ...sano, cache_creation: { ephemeral_1h_input_tokens: malo } }, 'claude-opus-5-5'), costoDe(sano, 'claude-opus-5-5'))
+    const esperado = costoDe({ input_tokens: 1_000_000 }, 'claude-opus-5-5')
+    assert.equal(costoDe({ input_tokens: 1_000_000, output_tokens: malo }, 'claude-opus-5-5'), esperado)
+  }
+})
+
 test('costoDe cambia la tarifa de Haiku por encima de 100.000 tokens de entrada, caché incluida', () => {
   const costo = (usage) => costoDe({ input_tokens: 50_000, ...usage }, 'claude-haiku-5-5')
   const cerca = (real, esperado) => assert.ok(Math.abs(real - esperado) < 1e-12, `${real} ≠ ${esperado}`)

@@ -294,6 +294,20 @@ test('arbolActual y --diff incluyen lo sin seguimiento y no tocan el índice rea
   assert.equal(arbolActual(temporal('sin-git')), null)
 })
 
+test('consumoDe ignora cifras de usage que no son números', () => {
+  const sesion = path.join(temporal('consumo-cifras'), 's.jsonl')
+  const comando = { type: 'user', timestamp: '2026-11-14T01:00:00Z', message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p arregla el login</command-args>' } }
+  const sano = { input_tokens: 1, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 5 }
+  const uso = (id, usage) => ({ type: 'assistant', timestamp: '2026-11-14T01:00:05Z', message: { id, model: 'claude-opus-5-5', usage } })
+  for (const campo of ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens']) {
+    for (const malo of ['9', 'x', {}]) {
+      fs.writeFileSync(sesion, [JSON.stringify(comando), JSON.stringify(uso('sano', sano)), JSON.stringify(uso('malo', { [campo]: malo }))].join('\n'))
+      const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+      assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 2, modelos: { 'claude-opus-5-5': 2 }, tokens: { entrada: 1, leidos: 100, escritos: 10, salida: 5 } })
+    }
+  }
+})
+
 test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', () => {
   const dir = temporal('consumo')
   const sesion = path.join(dir, 's.jsonl')
@@ -1458,6 +1472,28 @@ test('costosDeCuenta ignora líneas corruptas y da ceros sin dueño o sin projec
   fs.writeFileSync(fuera, linea(duenio, uso('m2', 1)))
   fs.rmSync(path.join(config, 'projects'), { recursive: true, force: true })
   assert.deepEqual(costosDeCuenta(config, fuera, desde, hasta), { propio: 0, total: 0 })
+})
+
+test('costosDeCuenta conserva la parte propia y el total finitos con un transcript ajeno de cifras no numéricas', () => {
+  const config = temporal('costos-cifras')
+  const proyecto = path.join(config, 'projects', 'p')
+  fs.mkdirSync(proyecto, { recursive: true })
+  const HORA = 3_600_000
+  const desde = new Date(Date.now() - HORA).toISOString()
+  const hasta = new Date(Date.now() + HORA).toISOString()
+  const t = new Date().toISOString()
+  const duenio = { type: 'session-owner', timestamp: t, accountUuid: 'cuenta-a' }
+  const uso = (id, usage) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage } })
+  const linea = (...eventos) => eventos.map((e) => JSON.stringify(e)).join('\n')
+  const sesion = path.join(proyecto, 'sesion-propia.jsonl')
+  fs.writeFileSync(sesion, linea(duenio, uso('m1', { input_tokens: 1_000_000 })))
+  const solo = costosDeCuenta(config, sesion, desde, hasta)
+  assert.deepEqual(solo, { propio: 4, total: 4 })
+  const todos = (valor) => ({ input_tokens: valor, cache_read_input_tokens: valor, cache_creation_input_tokens: valor, output_tokens: valor, cache_creation: { ephemeral_1h_input_tokens: valor } })
+  fs.writeFileSync(path.join(proyecto, 'sesion-ajena.jsonl'), linea(duenio, uso('a1', todos('x')), uso('a2', todos({}))))
+  const con = costosDeCuenta(config, sesion, desde, hasta)
+  assert.deepEqual(con, { propio: 4, total: 4 })
+  assert.ok(Number.isFinite(con.propio) && Number.isFinite(con.total))
 })
 
 test('pedidoDe lee el pedido aunque el transcript traiga líneas corruptas', () => {

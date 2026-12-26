@@ -44,7 +44,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { deducir, lineasDeducidas } from './verificar.mjs'
 import { esperaDe, colgadosDe } from './espera.mjs'
-import { costoEventos, mensajesDe, parteDe, lineaParte } from './compartido.mjs'
+import { costoEventos, mensajesDe, parteDe, lineaParte, num } from './compartido.mjs'
 
 const VENTANAS = [['5h', 'five_hour'], ['sem', 'seven_day']]
 /** Más vieja que esto (segundos), la lectura del snapshot es «sin dato». */
@@ -470,10 +470,10 @@ function tokensDe(eventos, desde, hasta) {
   for (const m of mensajesDe(eventos, desde, hasta)) {
     r.pedidos++
     if (m.model) r.modelos[m.model] = (r.modelos[m.model] ?? 0) + 1
-    r.tokens.entrada += m.usage.input_tokens ?? 0
-    r.tokens.leidos += m.usage.cache_read_input_tokens ?? 0
-    r.tokens.escritos += m.usage.cache_creation_input_tokens ?? 0
-    r.tokens.salida += m.usage.output_tokens ?? 0
+    r.tokens.entrada += num(m.usage.input_tokens)
+    r.tokens.leidos += num(m.usage.cache_read_input_tokens)
+    r.tokens.escritos += num(m.usage.cache_creation_input_tokens)
+    r.tokens.salida += num(m.usage.output_tokens)
   }
   return r
 }
@@ -656,7 +656,6 @@ function opencodeDe() {
     }
   }
   if (!estados.length) return { datos: undefined, archivos }
-  const num = (n) => (Number.isFinite(n) ? n : 0)
   const r = { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const roles = Object.create(null)
   for (const e of estados) {

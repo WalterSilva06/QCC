@@ -28,16 +28,19 @@ const PRECIOS = {
   haikuLargo: [0.5, 0.625, 1, 0.05, 2.5],
 }
 
+/** La cifra `n` si es un número finito; `0` para cualquier otro valor. */
+export const num = (n) => (Number.isFinite(n) ? n : 0)
+
 /** Costo de API equivalente (USD) de un mensaje: el peso del modelo en los límites. `0` para modelos desconocidos. */
 export function costoDe(usage = {}, modelo = '') {
   const familia = /opus/.test(modelo) ? 'opus' : /sonnet/.test(modelo) ? 'sonnet' : /haiku/.test(modelo) ? 'haiku' : null
   if (!familia) return 0
-  const ent = usage.input_tokens ?? 0
-  const lei = usage.cache_read_input_tokens ?? 0
-  const esc = usage.cache_creation_input_tokens ?? 0
-  const esc1h = usage.cache_creation?.ephemeral_1h_input_tokens ?? 0
+  const ent = num(usage.input_tokens)
+  const lei = num(usage.cache_read_input_tokens)
+  const esc = num(usage.cache_creation_input_tokens)
+  const esc1h = num(usage.cache_creation?.ephemeral_1h_input_tokens)
   const p = PRECIOS[familia === 'haiku' && ent + lei + esc > 100_000 ? 'haikuLargo' : familia]
-  return (ent * p[0] + (esc - esc1h) * p[1] + esc1h * p[2] + lei * p[3] + (usage.output_tokens ?? 0) * p[4]) / 1e6
+  return (ent * p[0] + (esc - esc1h) * p[1] + esc1h * p[2] + lei * p[3] + num(usage.output_tokens) * p[4]) / 1e6
 }
 
 /** Los mensajes que cuentan: del asistente, con `usage`, entre `desde` y `hasta`, sin repetir id ni `<synthetic>`. */
