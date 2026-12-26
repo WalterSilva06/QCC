@@ -709,6 +709,52 @@ test('--inicio desde una subcarpeta y --fin leen el transcript y los subagentes 
   assert.equal(fila.roles.explorador.agentes, 1)
 })
 
+test('--fin no pierde la fila con bloques nulos ni un agentType que no es texto', () => {
+  const dir = repo()
+  const carpeta = temporal('fin-raro')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const registros = path.join(carpeta, 'registros')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-rara', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' })
+  const t = new Date().toISOString()
+  const uso = (id, salida, extra = {}) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: salida }, ...extra } })
+  const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
+  fs.writeFileSync(path.join(proyecto, 'sesion-rara.jsonl'), lineas([
+    { type: 'user', timestamp: t, message: { content: '<command-name>/impl-n:n</command-name>\n<command-args>-p algo raro</command-args>' } },
+    uso('m1', 9, { content: [null, { type: 'text', text: 7 }] }),
+  ]))
+  const subagents = path.join(proyecto, 'sesion-rara', 'subagents')
+  fs.mkdirSync(subagents, { recursive: true })
+  fs.writeFileSync(path.join(subagents, 'agent-t1.meta.json'), JSON.stringify({ agentType: 'impl-n:qcc-trabajador' }))
+  fs.writeFileSync(path.join(subagents, 'agent-t1.jsonl'), lineas([
+    { type: 'user', timestamp: t, message: { content: [null, { type: 'text', text: 'FRENTE: 1' }] } },
+    uso('t1-1', 3, { content: [{ type: 'text', text: 'ESTADO: HECHO' }] }),
+  ]))
+  fs.writeFileSync(path.join(subagents, 'agent-r1.meta.json'), JSON.stringify({ agentType: 'impl-n:qcc-revisor' }))
+  fs.writeFileSync(path.join(subagents, 'agent-r1.jsonl'), lineas([
+    uso('r1-1', 4, { content: [null, { type: 'text', text: 'VEREDICTO: APROBADO' }] }),
+  ]))
+  fs.writeFileSync(path.join(subagents, 'agent-x1.meta.json'), JSON.stringify({ agentType: 7 }))
+  fs.writeFileSync(path.join(subagents, 'agent-x1.jsonl'), lineas([uso('x1-1', 1)]))
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+  const fin = spawnSync(process.execPath, [SCRIPT, '--fin'], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  assert.equal(fin.includes('REGISTRO: no'), false, fin)
+  const filas = fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n')
+  assert.equal(filas.length, 1)
+  const fila = JSON.parse(filas[0])
+  assert.deepEqual(fila.veredictos, ['APROBADO'])
+  assert.equal(fila.roles.otros.agentes, 1)
+  assert.equal(fila.roles.trabajador.agentes, 1)
+  assert.equal(fila.roles.revisor.agentes, 1)
+})
+
 test('carpetaDeSesion devuelve la del cwd si no hay transcript en otra carpeta y la fila sale s/d', () => {
   const dir = repo()
   const sub = path.join(dir, 'sub')
@@ -969,6 +1015,19 @@ test('--sospechas junta los bloques de los inspectores de la corrida y --fin bor
   correr(['--fin', '--resultado', 'COMPLETO'])
   assert.deepEqual(fs.readdirSync(tmp), [])
   assert.equal(JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8')).roles.inspector.agentes, 3)
+})
+
+test('--sospechas tolera un null en el content de un inspector', () => {
+  const { dir, carpeta, iniciar, correr, agente } = auditoria('sospechas-rara')
+  iniciar()
+  agente('i1', 'inspector', 'SOSPECHAS\n- a.js:1 · bug — x — y')
+  const sub = path.join(carpeta, 'config', 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'), 'sesion-a', 'subagents')
+  fs.writeFileSync(path.join(sub, 'agent-i1.jsonl'), JSON.stringify({
+    type: 'assistant',
+    timestamp: new Date().toISOString(),
+    message: { id: 'i1-0', model: 'claude-opus-5-6', content: [null, { type: 'text', text: 'SOSPECHAS\n- a.js:1 · bug — x — y' }], usage: { output_tokens: 1 } },
+  }))
+  assert.match(correr(['--sospechas']), /BLOQUES: 1 de 1 inspectores/)
 })
 
 test('--sospechas sin ningún bloque da s/d y no deja un archivo de otra vez', () => {

@@ -28,6 +28,7 @@ export function esperaDe(eventos, desde, hasta) {
     const c = e.message?.content
     if (!Array.isArray(c)) continue
     for (const b of c) {
+      if (!b || typeof b !== 'object') continue
       if (e.type === 'assistant' && b.type === 'tool_use' && b.name === 'AskUserQuestion' && !usos.has(b.id)) usos.set(b.id, e.timestamp)
       if (e.type === 'user' && b.type === 'tool_result' && !resultados.has(b.tool_use_id)) resultados.set(b.tool_use_id, e.timestamp)
     }
@@ -59,7 +60,8 @@ export function colgadosDe(eventos, desde, hasta) {
     const c = e.message?.content
     if (!Array.isArray(c)) continue
     for (const b of c) {
-      const txt = b.type !== 'tool_result' ? '' : typeof b.content === 'string' ? b.content : (b.content ?? []).map((x) => x.text ?? '').join('\n')
+      if (!b || typeof b !== 'object') continue
+      const txt = b.type !== 'tool_result' ? '' : typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x) => (typeof x?.text === 'string' ? x.text : '')).join('\n') : ''
       const m = txt.match(/^Command did not complete within its (\d+)s timeout/m)
       if (m) s += Number(m[1])
     }

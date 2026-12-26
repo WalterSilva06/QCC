@@ -106,3 +106,26 @@ test('colgadosDe suma varios tool_result de un mismo evento', () => {
   const ev = { type: 'user', timestamp: T(5), message: { content: [bloque(30), bloque(90)] } }
   assert.equal(colgadosDe([ev], T(0), T(30)), 2)
 })
+
+test('esperaDe tolera bloques nulos o raros en el content', () => {
+  const ev = [pregunta('a', T(3)), respuesta('a', T(7))]
+  const sucio = (e) => ({ ...e, message: { content: [null, 7, ...e.message.content] } })
+  const r = esperaDe([sucio(ev[0]), sucio(ev[1])], T(0), T(20))
+  assert.deepEqual(r, esperaDe(ev, T(0), T(20)))
+})
+
+test('colgadosDe tolera bloques nulos, content raro y elementos sin texto', () => {
+  const ev = {
+    type: 'user',
+    timestamp: T(5),
+    message: {
+      content: [
+        null,
+        { type: 'tool_result', tool_use_id: 'x', content: {} },
+        { type: 'tool_result', tool_use_id: 'y', content: [null, { text: 7 }] },
+        { type: 'tool_result', tool_use_id: 'z', content: 'Command did not complete within its 120s timeout' },
+      ],
+    },
+  }
+  assert.equal(colgadosDe([ev], T(0), T(30)), 2)
+})

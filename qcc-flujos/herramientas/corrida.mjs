@@ -375,7 +375,9 @@ const leerJsonl = (archivo) => {
     return fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).flatMap((l) => {
       try {
         const v = JSON.parse(l)
-        return v !== null && typeof v === 'object' ? [v] : []
+        if (v === null || typeof v !== 'object') return []
+        if (Array.isArray(v.message?.content)) v.message.content = v.message.content.filter((x) => x && typeof x === 'object')
+        return [v]
       } catch {
         return []
       }
@@ -416,7 +418,7 @@ function invocacionesDe(eventos) {
       .filter((b) => b.type === 'tool_use' && b.name === 'Skill' && RE_SKILL.test(b.input?.skill ?? ''))
       .map((b) => {
         const skill = b.input.skill.replace(/^\//, '')
-        return { t: e.timestamp, skill, flujo: flujoDe(skill), args: b.input.args ?? '' }
+        return { t: e.timestamp, skill, flujo: flujoDe(skill), args: typeof b.input.args === 'string' ? b.input.args : '' }
       })
   })
 }
@@ -489,7 +491,8 @@ function agentesDe(sesion, desde, hasta) {
       if (!(t0 >= desde && t0 <= hasta)) continue
       let tipo = ''
       try {
-        tipo = JSON.parse(fs.readFileSync(path.join(carpeta, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')).agentType ?? ''
+        const leido = JSON.parse(fs.readFileSync(path.join(carpeta, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')).agentType
+        tipo = typeof leido === 'string' ? leido : ''
       } catch {}
       agentes.push({ t0, tipo, eventos })
     }
@@ -508,7 +511,7 @@ const textosDe = (eventos) =>
   eventos
     .filter((e) => e.type === 'assistant')
     .flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []))
-    .filter((b) => b.type === 'text')
+    .filter((b) => b.type === 'text' && typeof b.text === 'string')
     .map((b) => b.text)
 
 /**
