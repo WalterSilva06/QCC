@@ -367,6 +367,62 @@ test('trabajar corre el frente, guarda su estado y --corregir sigue su sesión c
   assert.match(await trabajar(['--frente', '4'], encargo, ejecutar('', { codigo: 1, error: 'boom' })), /NOTAS: opencode salió con código 1: boom\n/)
 })
 
+test('dos sesiones que corren el mismo frente a la vez guardan cada encargo y estado en su sesión', async () => {
+  const previo = { QCC_IMPL_TMP: process.env.QCC_IMPL_TMP, CLAUDE_CODE_SESSION_ID: process.env.CLAUDE_CODE_SESSION_ID }
+  const tmp = temporal('dos-sesiones')
+  try {
+    process.env.QCC_IMPL_TMP = tmp
+    const entradaA = 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: src/a.mjs\nTAREA: texto A'
+    const entradaB = 'PEDIDO: x\nFRENTE: 1 · b\nARCHIVOS: src/b.mjs\nTAREA: texto B'
+    let listas = 0
+    let soltar
+    const barrera = new Promise((r) => { soltar = r })
+    const vistos = []
+    const ejecutar = async (args) => {
+      const mensaje = fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8')
+      vistos.push(mensaje)
+      const sesion = mensaje.includes('texto A') ? 'ses_a' : 'ses_b'
+      const tokens = sesion === 'ses_a' ? paso(10, 1, 0, 100, 5, 0.001) : paso(20, 2, 0, 200, 6, 0.002)
+      listas++
+      if (listas === 2) soltar()
+      await barrera
+      return { salida: jsonl({ ...texto(BLOQUE), sessionID: sesion }, { ...tokens, sessionID: sesion }), error: '', codigo: 0, vencida: false }
+    }
+    process.env.CLAUDE_CODE_SESSION_ID = 'sesion-a'
+    const promesaA = trabajar(['--frente', '1'], entradaA, ejecutar)
+    process.env.CLAUDE_CODE_SESSION_ID = 'sesion-b'
+    const promesaB = trabajar(['--frente', '1'], entradaB, ejecutar)
+    await Promise.all([promesaA, promesaB])
+    assert.ok(vistos[0].includes('texto A') && !vistos[0].includes('texto B'))
+    assert.ok(vistos[1].includes('texto B') && !vistos[1].includes('texto A'))
+    const encargoA = fs.readFileSync(path.join(tmp, 'sesion-a.opencode-1.md'), 'utf8')
+    const encargoB = fs.readFileSync(path.join(tmp, 'sesion-b.opencode-1.md'), 'utf8')
+    assert.ok(encargoA.includes('texto A') && !encargoA.includes('texto B'))
+    assert.ok(encargoB.includes('texto B') && !encargoB.includes('texto A'))
+    const estadoA = JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-a.opencode-1.json'), 'utf8'))
+    const estadoB = JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-b.opencode-1.json'), 'utf8'))
+    assert.equal(estadoA.sesion, 'ses_a')
+    assert.equal(estadoB.sesion, 'ses_b')
+    assert.deepEqual(estadoA.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 1 })
+    assert.deepEqual(estadoB.tokens, { entrada: 20, leidos: 200, escritos: 6, salida: 2 })
+    const sesiones = []
+    const corregir = async (args) => {
+      sesiones.push(args[args.indexOf('--session') + 1])
+      return { salida: jsonl({ ...texto(BLOQUE), sessionID: sesiones.at(-1) }), error: '', codigo: 0, vencida: false }
+    }
+    process.env.CLAUDE_CODE_SESSION_ID = 'sesion-a'
+    await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: corrige A', corregir)
+    process.env.CLAUDE_CODE_SESSION_ID = 'sesion-b'
+    await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: corrige B', corregir)
+    assert.deepEqual(sesiones, ['ses_a', 'ses_b'])
+  } finally {
+    for (const k of Object.keys(previo)) {
+      if (previo[k] === undefined) delete process.env[k]
+      else process.env[k] = previo[k]
+    }
+  }
+})
+
 test('un frente nuevo que repite número no hereda los ARCHIVOS previos, pero su corrección sí', async () => {
   const tmp = temporal('estado-repetido')
   process.env.QCC_IMPL_TMP = tmp
