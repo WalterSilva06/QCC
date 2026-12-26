@@ -599,12 +599,19 @@ function version() {
   }
 }
 
+/** Borra una ruta si `sirve` lo dice; si falla, sigue con las demás. */
+function borrar(ruta, sirve = () => true) {
+  try {
+    if (sirve()) fs.rmSync(ruta, { force: true })
+  } catch {}
+}
+
 /** Borra las lecturas iniciales de corridas cortadas (más de `VIDA_INICIO_MS`). */
 function limpiarViejas(dir, ahora = Date.now()) {
   try {
     for (const f of fs.readdirSync(dir)) {
       const archivo = path.join(dir, f)
-      if (ahora - fs.statSync(archivo).mtimeMs > VIDA_INICIO_MS) fs.rmSync(archivo, { force: true })
+      borrar(archivo, () => ahora - fs.statSync(archivo).mtimeMs > VIDA_INICIO_MS)
     }
   } catch {}
 }
@@ -683,7 +690,7 @@ function limpiarEstadoOpencode() {
   const prefijo = path.basename(prefijoOpencode())
   try {
     for (const f of fs.readdirSync(dirInicio())) {
-      if (f.startsWith(prefijo)) fs.rmSync(path.join(dirInicio(), f), { force: true })
+      if (f.startsWith(prefijo)) borrar(path.join(dirInicio(), f))
     }
   } catch {}
 }
@@ -714,9 +721,7 @@ function fin(argv) {
   }
   console.log(`LÍMITES: ${partes ? lineaParte(limites, partes) : limites}${ini ? '' : ' (sin lectura inicial)'}`)
   if (!ini) {
-    try {
-      for (const f of estado) fs.rmSync(f, { force: true })
-    } catch {}
+    for (const f of estado) borrar(f)
     return
   }
   try {
@@ -754,9 +759,7 @@ function fin(argv) {
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
     fs.appendFileSync(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
-    try {
-      for (const f of estado) fs.rmSync(f, { force: true })
-    } catch {}
+    for (const f of estado) borrar(f)
   } catch (e) {
     console.log(`REGISTRO: no (${e.message})`)
   }

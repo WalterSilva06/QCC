@@ -892,6 +892,7 @@ test('--fin sin lectura inicial o ilegible borra la lectura y el estado de openc
   const estado = path.join(tmp, 's1.opencode-1.json')
   const pedido = path.join(tmp, 's1.opencode-pedido.txt')
   const lecturaInicial = path.join(tmp, 's1.json')
+  fs.mkdirSync(path.join(tmp, 's1.opencode-0.json'))
   for (const inicial of [null, '{', '{}', '7', 'null', '{"cwd":"x","t":"ayer"}']) {
     if (inicial) fs.writeFileSync(lecturaInicial, inicial)
     else fs.rmSync(lecturaInicial, { force: true })
@@ -921,12 +922,60 @@ test('--fin no marca REGISTRO: no si falla un borrado tras anotar la fila', () =
   correr('--inicio')
   // Un directorio con el nombre del estado hace fallar `rmSync` sin `recursive`.
   fs.mkdirSync(path.join(tmp, 's1.opencode-1.json'))
+  fs.writeFileSync(path.join(tmp, 's1.opencode-2.json'), JSON.stringify({ rol: 'frente', agentes: 1, pedidos: 2, tokens: { entrada: 10, leidos: 0, escritos: 0, salida: 20 }, costo: 0.01 }))
   fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
   const salida = correr('--fin', '--resultado', 'COMPLETO')
   assert.equal(salida, 'LÍMITES: 5h +4 % · sem +0 %')
+  assert.doesNotMatch(salida, /REGISTRO: no/)
   const lineas = fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n')
   assert.equal(lineas.length, 1)
   assert.equal(fs.existsSync(path.join(tmp, 's1.json')), false)
+  assert.equal(fs.existsSync(path.join(tmp, 's1.opencode-2.json')), false)
+})
+
+test('--inicio borra los archivos viejos aunque una carpeta vieja falle', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-viejas')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-viejas', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  const vieja = path.join(tmp, 'a-carpeta')
+  const archivo = path.join(tmp, 'z.json')
+  fs.mkdirSync(vieja)
+  fs.writeFileSync(archivo, '{}')
+  const dosDias = (Date.now() - 2 * 86_400_000) / 1000
+  fs.utimesSync(vieja, dosDias, dosDias)
+  fs.utimesSync(archivo, dosDias, dosDias)
+  const salida = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  assert.match(salida, /^LÍMITES: /)
+  assert.equal(fs.existsSync(archivo), false)
+  assert.equal(fs.existsSync(vieja), true)
+})
+
+test('--inicio borra los estados de opencode aunque una carpeta con el nombre de uno falle', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-opencode')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 's2', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  const estado = path.join(tmp, 's2.opencode-2.json')
+  fs.mkdirSync(path.join(tmp, 's2.opencode-1.json'))
+  fs.writeFileSync(estado, JSON.stringify({ rol: 'frente', agentes: 1, pedidos: 2, tokens: { entrada: 10, leidos: 0, escritos: 0, salida: 20 }, costo: 0.01 }))
+  const salida = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+  assert.match(salida, /^LÍMITES: /)
+  assert.equal(fs.existsSync(estado), false)
 })
 
 test('--fin de una corrida de auditar anota la fila en registros/auditar.jsonl y no en impl.jsonl', () => {
