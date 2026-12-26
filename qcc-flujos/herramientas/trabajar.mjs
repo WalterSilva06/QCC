@@ -278,6 +278,7 @@ export function analizar(salida, archivos = [], cwd = process.cwd()) {
     } catch {
       continue
     }
+    if (!e || typeof e !== 'object') continue
     r.sesion ||= e.sessionID ?? ''
     const p = e.part ?? {}
     if (e.type === 'text' && p.text) {
@@ -538,6 +539,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const frente = valor(argv, '--frente')
   const rol = valor(argv, '--rol')
   if ((rol ? rol !== 'explorador' : !frente) || !/^\w*$/.test(frente)) throw new Error(USO)
+  if (!entrada.trim()) throw new Error('sin encargo: la entrada está vacía')
   const id = rol + frente
   const corregir = corrige(argv, entrada)
   const ruta = prefijoOpencode() + id
@@ -570,7 +572,13 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
     // Un cierre con el bloque del rol vale como su respuesta; sin él, queda el texto parcial.
     if (BLOQUE_ROL.test(texto)) [r.texto, corte, motivo] = [texto, `${motivo}; respondió sin herramientas con lo que tenía`, '']
   }
-  const previo = estado ?? { correcciones: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
+  const previo = {
+    correcciones: estado?.correcciones ?? 0,
+    pedidos: estado?.pedidos ?? 0,
+    tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0, ...estado?.tokens },
+    costo: estado?.costo ?? 0,
+    sesion: estado?.sesion ?? '',
+  }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({
     frente,
     rol: rol || 'frente',

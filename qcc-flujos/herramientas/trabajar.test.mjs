@@ -1221,3 +1221,182 @@ test('opencode() reenvía los trozos reales al vínculo y el rol lo ve antes de 
     process.env.FLUJOS_REGISTROS = REGISTROS
   }
 })
+
+test('analizar ignora líneas que no son objetos y una última truncada, y conserva los eventos sanos', () => {
+  const sanos = jsonl({ type: 'step_start' }, texto('hola'), paso(10, 4, 2, 100, 5, 0.001))
+  const conRuido = [
+    JSON.stringify({ type: 'step_start', sessionID: 'ses_abc' }),
+    'null',
+    '7',
+    'texto suelto',
+    JSON.stringify(texto('hola')),
+    JSON.stringify({ ...paso(10, 4, 2, 100, 5, 0.001), sessionID: 'ses_abc' }),
+    '{"type":"text","sessi',
+  ].join('\r\n')
+  const r = analizar(conRuido, [], CWD)
+  const esperado = analizar(sanos, [], CWD)
+  assert.equal(r.sesion, esperado.sesion)
+  assert.equal(r.texto, esperado.texto)
+  assert.deepEqual(r.tokens, esperado.tokens)
+  assert.equal(r.pedidos, esperado.pedidos)
+  assert.deepEqual(r.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 6 })
+})
+
+test('un frente nuevo tolera un estado previo vacío, null o roto y guarda pedidos y tokens', async () => {
+  for (const [i, previo] of ['{}', 'null', '{'].entries()) {
+    const tmp = temporal(`estado-corrupto-${i}`)
+    const sesion = `sesion-corrupta-${i}`
+    process.env.QCC_IMPL_TMP = tmp
+    process.env.CLAUDE_CODE_SESSION_ID = sesion
+    const archivo = path.join(tmp, `${sesion}.opencode-1.json`)
+    fs.writeFileSync(archivo, previo)
+    let llamado = 0
+    const ejecutar = async () => {
+      llamado++
+      return { salida: jsonl(texto(BLOQUE), paso(10, 4, 2, 100, 5, 0.001)), error: '', codigo: 0, vencida: false }
+    }
+    const r = await trabajar(['--frente', '1'], 'FRENTE: 1', ejecutar)
+    assert.equal(llamado, 1, previo)
+    assert.match(r, /^ESTADO: HECHO\n/, previo)
+    const estado = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+    assert.equal(estado.pedidos, 1, previo)
+    assert.deepEqual(estado.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 6 }, previo)
+  }
+})
+
+test('--corregir con estado roto rechaza sin sesión y con sesión corre y suma la corrección', async () => {
+  const tmp = temporal('corregir-roto')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-croto'
+  const archivo = path.join(tmp, 'sesion-croto.opencode-1.json')
+  fs.writeFileSync(archivo, '{')
+  let llamado = 0
+  const ejecutar = async () => {
+    llamado++
+    return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+  }
+  await assert.rejects(trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: x', ejecutar), /sin sesión de opencode de 1/)
+  assert.equal(llamado, 0)
+  fs.writeFileSync(archivo, JSON.stringify({ sesion: 'ses_abc' }))
+  const argsVistos = []
+  const corregir = async (args) => {
+    argsVistos.push(args)
+    return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+  }
+  await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: x', corregir)
+  assert.ok(argsVistos[0].includes('--session'))
+  assert.equal(argsVistos[0][argsVistos[0].indexOf('--session') + 1], 'ses_abc')
+  assert.equal(JSON.parse(fs.readFileSync(archivo, 'utf8')).correcciones, 1)
+})
+
+test('trabajar rechaza una entrada vacía o solo con espacios sin llamar a ejecutar ni escribir archivos', async () => {
+  for (const [i, entrada] of ['', ' \n'].entries()) {
+    const tmp = temporal(`entrada-vacia-${i}`)
+    process.env.QCC_IMPL_TMP = tmp
+    process.env.CLAUDE_CODE_SESSION_ID = 'sesion-vacia'
+    let llamado = 0
+    const ejecutar = async () => {
+      llamado++
+      return { salida: '', error: '', codigo: 0, vencida: false }
+    }
+    await assert.rejects(trabajar(['--frente', '1'], entrada, ejecutar, 'pedido x'), (e) => {
+      assert.equal(e.message, 'sin encargo: la entrada está vacía')
+      return true
+    })
+    assert.equal(llamado, 0)
+    assert.equal(fs.existsSync(path.join(tmp, 'sesion-vacia.opencode-1.md')), false)
+    assert.equal(fs.existsSync(path.join(tmp, 'sesion-vacia.opencode-1.json')), false)
+  }
+})
+
+test('la línea de comandos rechaza --lote con stdin vacío con código 2 y --lote sin partes', () => {
+  const dir = temporal('cli-lote-vacio')
+  execFileSync('git', ['init', '-q', dir])
+  const env = corrida('sesion-lote-vacio')
+  const r = spawnSync(process.execPath, [SCRIPT, '--lote'], { cwd: dir, input: '', encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /^--lote sin partes: /)
+  assert.equal(r.stdout, '')
+})
+
+test('vinculoDe ignora líneas rotas, null e ids sin ses_ y anota el primero válido', () => {
+  const leer = registrosNuevos('vinculo-ruido')
+  try {
+    const alTrozo = vinculoDe('claude-ruido')
+    alTrozo(`${'{roto\nnull\n7\n'}${JSON.stringify({ sessionID: 'otro' })}\r\n${JSON.stringify({ sessionID: 42 })}\r\n`)
+    assert.equal(fs.existsSync(path.join(process.env.FLUJOS_REGISTROS, 'opencode-sesiones.jsonl')), false)
+    alTrozo(`${JSON.stringify({ sessionID: 'ses_uno' })}\n${JSON.stringify({ sessionID: 'ses_dos' })}\n`)
+    const lineas = leer()
+    assert.equal(lineas.length, 1)
+    assertVinculo(lineas[0], 'claude-ruido', 'ses_uno')
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('dos vinculos con trozos intercalados escriben cada uno su linea integra', () => {
+  const leer = registrosNuevos('vinculo-intercalado')
+  try {
+    const [a1, a2] = eventoPartido({ type: 'step_start', sessionID: 'ses_uno' })
+    const [b1, b2] = eventoPartido({ type: 'step_start', sessionID: 'ses_dos' })
+    const v1 = vinculoDe('claude-uno')
+    const v2 = vinculoDe('claude-dos')
+    v1(a1)
+    v2(b1)
+    v1(`${a2}\n`)
+    v2(`${b2}\n`)
+    const lineas = leer()
+    assert.equal(lineas.length, 2)
+    assert.deepEqual(lineas.map((l) => [l.claude, l.opencode]).sort(), [['claude-dos', 'ses_dos'], ['claude-uno', 'ses_uno']])
+    for (const linea of lineas) assertVinculo(linea, linea.claude, linea.opencode)
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
+test('pedidoLiteral de dos sesiones con el mismo QCC_IMPL_TMP deja cada pedido en su archivo', () => {
+  const e1 = corrida('sesion-p1', '-p uno')
+  const e2 = corrida('sesion-p2', '-p dos')
+  const previo = { QCC_IMPL_TMP: process.env.QCC_IMPL_TMP, CLAUDE_CODE_SESSION_ID: process.env.CLAUDE_CODE_SESSION_ID, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
+  try {
+    fs.copyFileSync(path.join(e2.QCC_IMPL_TMP, 'sesion-p2.json'), path.join(e1.QCC_IMPL_TMP, 'sesion-p2.json'))
+    Object.assign(process.env, e1, { QCC_IMPL_TMP: e1.QCC_IMPL_TMP })
+    const uno = pedidoLiteral()
+    Object.assign(process.env, e2, { QCC_IMPL_TMP: e1.QCC_IMPL_TMP })
+    const dos = pedidoLiteral()
+    assert.notEqual(uno.archivo, dos.archivo)
+    assert.equal(uno.archivo, path.join(e1.QCC_IMPL_TMP, 'sesion-p1.opencode-pedido.txt'))
+    assert.equal(dos.archivo, path.join(e1.QCC_IMPL_TMP, 'sesion-p2.opencode-pedido.txt'))
+    assert.equal(fs.readFileSync(uno.archivo, 'utf8'), 'uno')
+    assert.equal(fs.readFileSync(dos.archivo, 'utf8'), 'dos')
+  } finally {
+    for (const k of Object.keys(previo)) {
+      if (previo[k] === undefined) delete process.env[k]
+      else process.env[k] = previo[k]
+    }
+  }
+})
+
+test('prohibido de un comando vacío es false', () => {
+  assert.equal(prohibido(''), false)
+})
+
+test('la línea de comandos con --preflight y opencode falso que falla en --version dice que no corrió', () => {
+  const bin = opencodeFalso()
+  const previoPath = process.env.PATH
+  const env = corrida('sesion-preflight')
+  try {
+    process.env.PATH = `${bin}${path.delimiter}${previoPath ?? ''}`
+    const r = spawnSync(process.execPath, [SCRIPT, '--preflight'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } })
+    assert.equal(r.status, 0)
+    assert.equal(r.stdout, 'OPENCODE: no (opencode --version no corrió)\n')
+  } finally {
+    if (previoPath === undefined) delete process.env.PATH
+    else process.env.PATH = previoPath
+  }
+})
+
+test('preflight sin stdout en models dice que no lista MODELO', () => {
+  const correr = (arg) => (arg === '--version' ? { status: 0, stdout: '1.0' } : {})
+  assert.equal(preflight(correr), `OPENCODE: no (opencode models no lista ${MODELO})`)
+})
