@@ -1447,3 +1447,124 @@ test('consumoDe sin transcript da tokens en cero, pedido vacío y modo s/d', () 
   assert.equal(r.modo, 's/d')
   assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
 })
+
+test('--diff con un árbol inexistente da un error sin traza ni stderr de git', () => {
+  const dir = repo()
+  const arbol = '0'.repeat(40)
+  const r = spawnSync(process.execPath, [SCRIPT, '--diff', arbol], { cwd: dir, encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.equal(r.stdout, '')
+  assert.equal(r.stderr, `git diff falló con ${arbol}\n`)
+})
+
+test('--diff fuera de git dice que no es un repo git', () => {
+  const carpeta = temporal('diff-sin-git')
+  const cwd = path.join(carpeta, 'suelta')
+  fs.mkdirSync(cwd)
+  const env = { ...process.env, GIT_CEILING_DIRECTORIES: carpeta }
+  const r = spawnSync(process.execPath, [SCRIPT, '--diff', '0'.repeat(40)], { cwd, env, encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /no es un repo git/)
+})
+
+test('--fin --resultado --fallas anota s/d y lee la falla por stdin', () => {
+  const dir = repo()
+  const carpeta = temporal('fin-resultado-flag')
+  const config = path.join(carpeta, 'config')
+  const tmp = path.join(carpeta, 'tmp')
+  const registros = path.join(carpeta, 'registros')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-rf', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (args, input) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8', input })
+  correr(['--inicio'])
+  const fin = correr(['--fin', '--resultado', '--fallas'], 'algo falló\n')
+  assert.equal(fin.status, 0)
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n').at(-1))
+  assert.equal(fila.resultado, 's/d')
+  assert.equal(fila.fallas, 'algo falló')
+})
+
+test('--arbol imprime el árbol actual y, fuera de git, s/d', () => {
+  const dir = repo()
+  const esperado = arbolActual(dir)
+  const dentro = spawnSync(process.execPath, [SCRIPT, '--arbol'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(dentro.status, 0)
+  assert.equal(dentro.stdout.trim(), esperado)
+  const carpeta = temporal('arbol-sin-git')
+  const cwd = path.join(carpeta, 'suelta')
+  fs.mkdirSync(cwd)
+  const env = { ...process.env, GIT_CEILING_DIRECTORIES: carpeta }
+  const fuera = spawnSync(process.execPath, [SCRIPT, '--arbol'], { cwd, env, encoding: 'utf8' })
+  assert.equal(fuera.status, 0)
+  assert.equal(fuera.stdout.trim(), 's/d (no es un repo git)')
+})
+
+test('sin opción y con una opción desconocida imprime el uso y sale con 2', () => {
+  const dir = temporal('uso')
+  for (const args of [[], ['--nada']]) {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8' })
+    assert.equal(r.status, 2, args.join(' '))
+    assert.match(r.stderr, /^uso: corrida\.mjs /, args.join(' '))
+  }
+})
+
+test('--inicio y --archivos fuera de git dan s/d', () => {
+  const carpeta = temporal('inicio-sin-git')
+  const cwd = path.join(carpeta, 'suelta')
+  fs.mkdirSync(cwd)
+  const config = path.join(carpeta, 'config')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, GIT_CEILING_DIRECTORIES: carpeta, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-sg', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, env, encoding: 'utf8' }).stdout.trim()
+  const salida = correr('--inicio').split('\n')
+  assert.ok(salida.includes('BASE: s/d (no es un repo git)'), salida.join('\n'))
+  assert.ok(salida.includes('MAPA: s/d (sin git)'), salida.join('\n'))
+  assert.equal(correr('--archivos'), 'ARCHIVOS: s/d (sin git)')
+})
+
+test('mapa corta en 60 carpetas y suma la línea con las que faltan', () => {
+  const filas = Array.from({ length: 65 }, (_, i) => ({ ruta: `c${String(i).padStart(2, '0')}/a.txt`, lineas: 20 }))
+  const salida = mapa(filas, 10)
+  assert.ok(salida.length > 60)
+  assert.equal(salida[0].startsWith('MAPA:'), true)
+  const carpetas = salida.slice(1, 61)
+  assert.equal(carpetas.length, 60)
+  for (const linea of carpetas) assert.match(linea, /^- c\d+\/ — 20 \(/)
+  assert.equal(salida.at(-1), '- … 5 carpetas más')
+})
+
+test('memoriaDe sin memoria da null', () => {
+  const carpeta = temporal('memoria-sin')
+  const cwd = path.join(carpeta, 'repo')
+  fs.mkdirSync(cwd)
+  const previo = Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]))
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), CLAUDE_CODE_SESSION_ID: 'sesion-sin' })
+  try {
+    assert.equal(memoriaDe(cwd), null)
+  } finally {
+    for (const [k, v] of Object.entries(previo)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('verificacionDe con verificar vacío o ausente dice sin pasos en «verificar»', () => {
+  const dir = temporal('verificar-sin-pasos')
+  fs.mkdirSync(path.join(dir, '.claude'))
+  const archivo = path.join(dir, '.claude', 'qcc-implementador.json')
+  for (const contenido of [{ verificar: [] }, {}]) {
+    fs.writeFileSync(archivo, JSON.stringify(contenido))
+    assert.deepEqual(verificacionDe(dir), ['VERIFICAR: .claude/qcc-implementador.json sin pasos en «verificar»'])
+  }
+})
+
+test('partesDe con límites o costos undefined da undefined', () => {
+  assert.equal(partesDe(undefined, { propio: 1, total: 8 }), undefined)
+  assert.equal(partesDe('5h +28 %', undefined), undefined)
+})
+
+test('descarteDe con texto vacío da undefined', () => {
+  assert.equal(descarteDe('', '/repo', new Map()), undefined)
+})

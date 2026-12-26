@@ -695,7 +695,7 @@ export function fallasEnLinea(texto = '') {
 
 function fin(argv) {
   const i = argv.indexOf('--resultado')
-  const resultado = i >= 0 && argv[i + 1] ? argv[i + 1] : 's/d'
+  const resultado = i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 's/d'
   const ini = leerInicio()
   const { datos: opencode, archivos: archivosOpencode } = opencodeDe()
   const estado = [rutaInicio(), rutaSospechas(), rutaDescartes(), ...archivosOpencode]
@@ -933,7 +933,12 @@ function main(argv) {
       process.exitCode = 1
       return
     }
-    process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
+    try {
+      process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
+    } catch {
+      console.error(`git diff falló con ${argv[arbol]}`)
+      process.exitCode = 1
+    }
   } else {
     console.error('uso: corrida.mjs --inicio [--descartes] | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --archivos [carpetas] | --sospechas | --informe [--areas < áreas]')
     process.exitCode = 2
