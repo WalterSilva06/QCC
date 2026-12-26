@@ -157,6 +157,15 @@ describe('agentes de opencode (puro)', () => {
     }
     expect(resumenAgentes([claude], [], 10_000, 30).agentes[0]?.detalle).toBe('  sal 2k · total 100k · Sonnet high')
   })
+
+  test('el detalle que mide justo el ancho sale entero y con uno menos se recorta con «…»', () => {
+    const detalle = (ancho: number) => resumenAgentes([], [], 10_000, ancho, [opencode({ total: 950 })]).agentes[0]?.detalle ?? ''
+    const completo = detalle(200)
+
+    expect(completo).toBe('  total 950 · DeepSeek 4.1 medium')
+    expect(detalle(completo.length)).toBe(completo)
+    expect(detalle(completo.length - 1).endsWith('…')).toBe(true)
+  })
 })
 
 describe('formato de opencode (puro)', () => {

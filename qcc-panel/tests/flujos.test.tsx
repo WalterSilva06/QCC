@@ -186,4 +186,22 @@ describe('resumen de corridas de los flujos', () => {
     expect(partirFallo('20 h 34 min · 80 %…', 2)).toEqual(['20 h 34 min · 80 %…', ''])
     expect(partirFallo('2 d 3 h · 80 % aprobadas · 2 detenidas', 2)).toEqual(['2 d 3 h · 80 % aprobadas · ', '2 detenidas'])
   })
+
+  test('resumenFlujos: a igualdad de tokens va primero el de más corridas', () => {
+    const lista = [
+      corrida({ flujo: 'commit', tokens: 300 }),
+      corrida({ flujo: 'auditar', tokens: 200 }),
+      corrida({ flujo: 'auditar', tokens: 100 }),
+      corrida({ flujo: 'impl-n', tokens: 100 }),
+      corrida({ flujo: 'impl-n', tokens: 100 }),
+      corrida({ flujo: 'impl-n', tokens: 100 }),
+    ]
+    expect(resumenFlujos(lista, 100).map(f => f.flujo)).toEqual(['impl-n', 'auditar', 'commit'])
+  })
+
+  test('haceCuanto trunca las horas, no las redondea hacia arriba', () => {
+    const hora = 3_600_000
+    expect(haceCuanto(0, hora + 59 * 60_000)).toBe('hace 1 h')
+    expect(haceCuanto(0, 24 * hora - 1)).toBe('hace 23 h')
+  })
 })

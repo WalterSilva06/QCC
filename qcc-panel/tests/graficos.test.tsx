@@ -211,6 +211,20 @@ describe('cabeceraConsumo', () => {
     })
     expect(cabeceraConsumo(semana, 'semana', 60)[1]).toBe('desde jue 11, 21:00 · total incluye caché')
   })
+
+  test('a las 10:10 la hora y los minutos van sin cero delante', () => {
+    const c = consumo({ desde: new Date(2026, 5, 11, 10, 10).getTime() })
+
+    expect(cabeceraConsumo(c, 'hoy', 60)[1]).toBe('desde 10:10 · total incluye caché')
+    expect(cabeceraConsumo(c, 'semana', 60)[1]).toBe('desde jue 11, 10:10 · total incluye caché')
+  })
+
+  test('la comparación corta cabe justo con un espacio de separación', () => {
+    const linea = 'HOY 12,4M · sal 96k ▲ 18 %'
+    const c = consumo({ desde: DESDE_HOY, total: 12_400_000, salida: 96_000, anterior: 10_500_000 })
+
+    expect(cabeceraConsumo(c, 'hoy', linea.length)[0]).toBe(linea)
+  })
 })
 
 describe('resumenPeriodo', () => {
@@ -481,6 +495,12 @@ describe('composicion', () => {
     expect(filas[1]?.leyenda).toBe('caché 91% · sal 1%')
     expect(filas[1]?.leyenda.includes('…')).toBe(false)
     expect(impresa(filas[1]!)).toHaveLength(32)
+  })
+
+  test('una leyenda que mide justo lo disponible conserva el espacio ante el %', () => {
+    const filas = composicion({ directo: 50, subagentes: 50, opencode: 0 }, [8, 1, 80, 11], 36)
+
+    expect(filas[0]?.leyenda).toBe('directo 50 % · sub 50 %')
   })
 })
 

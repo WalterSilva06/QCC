@@ -562,6 +562,12 @@ describe('formato', () => {
     expect(etiquetasAlineadas(filas, 0)).toEqual(['…', '…'])
     expect(etiquetasAlineadas(filas, 12).map(s => s.length)).toEqual([12, 12])
   })
+
+  test('aDesglose ordena usado, libre y reserva aunque lleguen al revés', () => {
+    const partes = aDesglose({ ...DESGLOSE, categories: [...DESGLOSE.categories].reverse() }, false).partes.map(p => p.nombre)
+
+    expect(partes.slice(-2)).toEqual(['Libre', 'Reserva compactación'])
+  })
 })
 
 describe('panel', () => {
@@ -2946,6 +2952,20 @@ describe('leyenda de colores en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
 
     expect((await ui.find({ type: 'Box', key: 'sesion-tabla' }))?.props.marginTop ?? 0).toBe(0)
+    expect(await ui.find({ type: 'Box', key: 'nota-n' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('Inicio: la primera fila de la sesión va pegada y la siguiente, tras una línea en blanco', async ($, on) => {
+    preparar(on)
+    await $.session.measure(MEDIDA)
+    await paso($, 'claude-opus-5-5', 'medium')
+    await paso($, 'claude-opus-5-5', 'high')
+
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    const filas = (await ui.findAll({ type: 'Box' })).filter(n => /^n-Opus 5\.5-(medium|high)-principal$/.test(String(n.key)))
+
+    expect(filas.map(f => f.props.marginTop)).toEqual([0, 1])
     await ui.unmount()
   })
 })
@@ -5035,6 +5055,22 @@ describe('agentes (puro)', () => {
 
     // Del más reciente al más viejo.
     expect(detalles).toEqual(['  total 950', '  Sonnet high', '  sal 2k · total 100k · Sonnet high', ''])
+  })
+
+  test('anotarAgente: al pasar el tope sale el terminado con el fin más antiguo, no el primero de la lista', () => {
+    const fines = [500, 100, 900]
+    const base: AgenteVisto[] = Array.from({ length: TOPE_AGENTES }, (_, i) => {
+      const fin = fines[i]
+      const agente = { id: `a${i}`, tipo: 'qcc-x', descripcion: '', desde: i + 1, herramientas: 0 }
+
+      return fin === undefined ? { ...agente, estado: 'corriendo' } : { ...agente, estado: 'listo', fin }
+    })
+    const ids = anotarAgente(base, nuevo('nuevo', 1_000)).map(a => a.id)
+
+    expect(ids).toHaveLength(TOPE_AGENTES)
+    expect(ids).toContain('nuevo')
+    expect(ids).toContain('a0')
+    expect(ids).not.toContain('a1')
   })
 })
 

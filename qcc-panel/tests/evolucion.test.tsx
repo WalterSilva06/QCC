@@ -185,4 +185,27 @@ describe('evolución en el tiempo', () => {
     expect(angostos.eje.slice(3, 5)).toBe('23')
     expect(angostos.eje).toHaveLength(10)
   })
+
+  test('10 horas en 4 columnas: los tramos se agrupan y el actual ocupa la última', () => {
+    const fechas = Array.from({ length: 10 }, (_, h) => new Date(2026, 5, 17, h))
+    const ev = evolucion(tramosDe(fechas, fechas.map((_, h) => h + 1)), 'hora', 4, 3, new Date(2026, 5, 17, 9).getTime())
+
+    expect(ev.maximo).toBe(10)
+    expect(ev.eje).toBe('0h6h')
+    expect(ev.actual).toEqual({ ini: 3, fin: 4 })
+  })
+
+  test('años con grosor 4: los cuatro dígitos', () => {
+    const fechas = [2022, 2023, 2024].map(a => new Date(a, 0, 1))
+
+    expect(evolucion(tramosDe(fechas, [1, 1, 1]), 'anio', 12, 2, new Date(2022, 0, 1).getTime()).eje).toBe('202220232024')
+  })
+
+  test('8 meses en 8 columnas: las 8 iniciales, sin el hueco de los 8 días', () => {
+    const fechas = Array.from({ length: 8 }, (_, m) => new Date(2026, m, 1))
+    const ev = evolucion(tramosDe(fechas, fechas.map(() => 1)), 'mes', 8, 2, new Date(2026, 7, 1).getTime())
+
+    expect(ev.eje).toBe('EFMAMJJA')
+    expect(ev.actual).toEqual({ ini: 7, fin: 8 })
+  })
 })

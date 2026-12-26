@@ -119,4 +119,8 @@ describe('formato puro de consumo', () => {
     expect(barraApilada([1, 1, 1, 1], 10).map(s => s.length).reduce((a, b) => a + b, 0)).toBe(10)
     expect(barraApilada([1, 1, 1, 1], 10)[3]?.startsWith('▓')).toBe(true)
   })
+
+  test('barraApilada: la celda de una parte que quedó en 0 sale de la mayor', () => {
+    expect(barraApilada([100, 90, 5], 5)).toEqual(['██', '▒▒', '░'])
+  })
 })

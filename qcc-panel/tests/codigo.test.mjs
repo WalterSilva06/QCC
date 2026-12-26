@@ -312,3 +312,59 @@ test('consumo: Hoy en zonas de media hora empieza a medianoche local y sus tramo
     }
   }
 })
+
+test('recuperar: un consumo no finito cuenta como cero y no anula la suma', () => {
+  const dir = carpeta('rec-no-finito')
+  // JSON.parse lee 1e999 como Infinity.
+  const raro = JSON.stringify(entrada({ id: 'm-raro', t: H0 + 1, uso: ['INF', 0, 0, 'INF'] })).replaceAll('"INF"', '1e999')
+  escribir(path.join(dir, 'a.jsonl'), [raro, entrada({ id: 'm-normal', t: H0 + 2, uso: [1, 2, 3, 4] })])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], conocidas('rec-no-finito.json', []))))
+  assert.deepEqual(datos, { s1: { [String(H0)]: { 'claude-opus-4|': [1, 2, 3, 4] } } })
+})
+
+test('recuperar: salta un usage null y los modelos vacíos, ausentes o que no son texto', () => {
+  const dir = carpeta('rec-raras')
+  const nulo = entrada({ id: 'm-nulo', t: H0 + 1, uso: [9, 9, 9, 9] })
+  nulo.message.usage = null
+  const ausente = entrada({ id: 'm-ausente', t: H0 + 2, uso: [9, 9, 9, 9] })
+  delete ausente.message.model
+  escribir(path.join(dir, 'a.jsonl'), [
+    nulo,
+    ausente,
+    entrada({ id: 'm-vacio', modelo: '', t: H0 + 3, uso: [9, 9, 9, 9] }),
+    entrada({ id: 'm-numero', modelo: 42, t: H0 + 4, uso: [9, 9, 9, 9] }),
+    entrada({ id: 'm-valido', t: H0 + 5, uso: [1, 2, 3, 4] }),
+  ])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], conocidas('rec-raras.json', []))))
+  assert.deepEqual(datos, { s1: { [String(H0)]: { 'claude-opus-4|': [1, 2, 3, 4] } } })
+})
+
+test('recuperar: un mensaje que aparece antes en otra sesión y después en una conocida no se cuenta', () => {
+  const dir = carpeta('rec-conocida-despues')
+  escribir(path.join(dir, 'a.jsonl'), [
+    entrada({ id: 'm-k', sesion: 'otra', t: H0 + 1, uso: [100, 0, 0, 0] }),
+    entrada({ id: 'm-k', sesion: 'conocida', t: H0 + 2, uso: [1, 2, 3, 4] }),
+    entrada({ id: 'm-ok', sesion: 'otra', t: H0 + 3, uso: [5, 0, 0, 0] }),
+  ])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], conocidas('rec-conocida-despues.json', ['conocida']))))
+  assert.deepEqual(datos, { otra: { [String(H0)]: { 'claude-opus-4|': [5, 0, 0, 0] } } })
+})
+
+test('recuperar: ignora un archivo que no termina en .jsonl aunque tenga líneas de uso', () => {
+  const dir = carpeta('rec-extension')
+  escribir(path.join(dir, 'notas.txt'), [entrada({ id: 'm1', t: H0 + 1, uso: [9, 9, 9, 9] })])
+  escribir(path.join(dir, 'valido.jsonl'), [entrada({ id: 'm2', t: H0 + 2, uso: [5, 6, 7, 8] })])
+  const datos = JSON.parse(correr(comandoRecuperar([dir], conocidas('rec-extension.json', []))))
+  assert.deepEqual(datos, { s1: { [String(H0)]: { 'claude-opus-4|': [5, 6, 7, 8] } } })
+})
+
+test('flujos: un rol con tokens nulos se salta y el veredicto ignora los espacios que lo rodean', () => {
+  const dir = carpeta('flujos-raros')
+  const fila = (veredictos, roles = {}) => ({ t: '2026-12-26T10:00:00.000Z', modo: 'normal', minutos: 1, resultado: 'HECHO', veredictos, roles })
+  escribir(path.join(dir, 'impl.jsonl'), [
+    fila(['APROBADO  '], { roto: { tokens: null }, sesion: { tokens: { entrada: 1, leidos: 2, escritos: 3, salida: 4 } } }),
+    fila(['APROBADO', 'RECHAZADO \t']),
+  ])
+  const corridas = JSON.parse(correr(comandoFlujos(dir)))
+  assert.deepEqual(corridas.map(c => [c.tokens, c.aprobado]), [[10, true], [0, false]])
+})

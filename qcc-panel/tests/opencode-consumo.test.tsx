@@ -51,6 +51,12 @@ describe('leerAgentesOpencode', () => {
     expect(leerAgentesOpencode(valor)).toEqual([valido])
     expect(leerDatosOpencode(valor)).toBeNull()
   })
+
+  test('descarta un agente con solo el título inválido o con «desde» no finito', () => {
+    const malos = [{ ...valido, titulo: 42 }, ...[NaN, Infinity, -Infinity].map(desde => ({ ...valido, desde }))]
+
+    expect(leerAgentesOpencode({ agentes: [...malos, valido] })).toEqual([valido])
+  })
 })
 
 describe('leerDatosOpencode', () => {

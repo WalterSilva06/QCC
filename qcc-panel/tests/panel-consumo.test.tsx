@@ -1811,6 +1811,42 @@ describe('pestaña Consumo: apertura y tick de 30 s', () => {
     await esperar()
     await ui.unmount()
   })
+
+  test('con la primera lectura pendiente dice que está leyendo, no que falló', async ($, on) => {
+    const { lecturas } = preparar(on)
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
+    const ui = await montar($)
+    const textos = (await nodosDe(ui)).map(n => n.text)
+    expect(textos).toContain('leyendo consumo…')
+    expect(textos).not.toContain('no se pudo leer el consumo; se reintenta solo')
+    soltar()
+    await esperar()
+    await ui.unmount()
+  })
+
+  test('una sesión con todas sus horas fuera del periodo no se cuenta', async ($, on) => {
+    const { estado } = preparar(on, {
+      ...USO,
+      'uso:s2': { [HORA_ACTUAL - 30 * DIA_MS]: { [K_HAIKU]: [50_000, 0, 0, 0] } },
+    }, undefined, { periodo: 'semana', consumo: null, home: 'C:\\Users\\x' })
+    await $.session.measure(MEDIDA)
+    await esperar()
+    expect(estado.get('consumo')?.value).toMatchObject({ total: 300_000, sesiones: 1 })
+  })
+
+  test('en Inicio el total de la sesión sale solo en la nota de su tabla', async ($, on) => {
+    preparar(on, USO)
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    const textos = (await nodosDe(ui)).filter(n => n.type === 'Text' && n.text.includes('300k · sal 100k')).map(n => n.text)
+    expect(textos).toEqual(['300k · sal 100k · total incluye caché'])
+    await ui.unmount()
+  })
 })
 
 describe('pestaña Consumo: lectura fallida del store', () => {

@@ -115,4 +115,17 @@ describe('historial puro de metadatos por sesión', () => {
     expect(respuestasDesde(metas, 4 * h)).toBe(0)
     expect(respuestasDesde([], 0)).toBe(0)
   })
+
+  test('cuentaDe y proyectoDe recortan los espacios antes de quitar las barras finales', () => {
+    expect(cuentaDe('  /home/x/.claude-dos/  ')).toBe('.claude-dos')
+    expect(cuentaDe('   ')).toBe('.claude')
+    expect(proyectoDe('C:\\Users\\x\\proyecto\\  ')).toBe('proyecto')
+    expect(proyectoDe('   ')).toBe('')
+  })
+
+  test('comoMeta: descarta las respuestas con clave en blanco o valor no finito', () => {
+    const respuestas = { '1000': 2, ' ': 3, '\t': 4, '2000': Infinity, '3000': NaN }
+
+    expect(comoMeta({ cuenta: 'c1', respuestas })?.respuestas).toEqual({ '1000': 2 })
+  })
 })
