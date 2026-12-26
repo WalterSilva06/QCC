@@ -710,6 +710,7 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   assert.deepEqual(fs.readdirSync(tmp), [])
   const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
   assert.equal(fila.version, IMPL[0].version)
+  assert.ok(fila.minutos >= 0 && fila.minutos < 1, String(fila.minutos))
   assert.equal(fila.pedido, '-p cambia algo')
   assert.equal(fila.modo, 'normal')
   assert.equal(fila.esfuerzo, 'high')
@@ -2226,4 +2227,42 @@ test('dos --informe --areas a la vez escriben sus informes y descartes.jsonl ín
   const filas = texto.trimEnd().split('\n').map((l) => JSON.parse(l))
   assert.equal(filas.length, 2)
   assert.deepEqual(filas.map((f) => f.texto).sort(), ['a.txt:1 · x — motivo A', 'suelto.txt:1 · x — motivo B'])
+})
+
+test('costosDeCuenta incluye el transcript modificado justo al empezar la corrida', () => {
+  const config = temporal('costos-mtime-igual')
+  const proyecto = path.join(config, 'projects', 'p')
+  fs.mkdirSync(proyecto, { recursive: true })
+  const desde = '2026-11-14T01:00:00.000Z'
+  const escribir = (nombre, id) => {
+    const ruta = path.join(proyecto, nombre)
+    fs.writeFileSync(ruta, [
+      { type: 'session-owner', timestamp: desde, accountUuid: 'cuenta-a' },
+      { type: 'assistant', timestamp: desde, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1_000_000 } } },
+    ].map((e) => JSON.stringify(e)).join('\n'))
+    fs.utimesSync(ruta, new Date(desde), new Date(desde))
+    return ruta
+  }
+  const propia = escribir('propia.jsonl', 'm1')
+  escribir('ajena.jsonl', 'a1')
+  // Opus: 4 USD por millón de entrada en cada una.
+  assert.deepEqual(costosDeCuenta(config, propia, desde, '2026-11-14T02:00:00.000Z'), { propio: 4, total: 8 })
+})
+
+test('partesDe no reparte con un costo ajeno de exactamente el 5 %', () => {
+  assert.equal(partesDe('5h +28 %', { propio: 95, total: 100 }), undefined)
+  assert.deepEqual(partesDe('5h +28 %', { propio: 94, total: 100 }), { five_hour: 26.3 })
+})
+
+test('mapa nombra como grande un archivo de 300 líneas y no detalla los sueltos que suman justo el tope', () => {
+  assert.equal(mapa([{ ruta: 'grande.js', lineas: 700 }, { ruta: 'exacto.js', lineas: 300 }, { ruta: 'chico.js', lineas: 100 }], 1000)[1], '- ./ — 1100 (3 archivos; grande.js 700, exacto.js 300)')
+  assert.equal(mapa([{ ruta: 'README.md', lineas: 300 }, { ruta: 'src/a.js', lineas: 1 }], 300)[1], '- ./* — 300 (1 archivos sueltos)')
+})
+
+test('--informe --areas no guarda un descarte cuya cita no nombra un archivo', () => {
+  const { dir, carpeta, iniciar, correr, agente } = auditoria('descarte-sin-archivo')
+  iniciar()
+  agente('v1', 'verificador', 'CONTEOS: 0 confirmados · 0 sin confirmar · 1 descartados\n## Descartadas\n- ./:1 — motivo')
+  assert.match(correr(['--informe', '--areas']), /^INFORME: /)
+  assert.equal(fs.existsSync(path.join(carpeta, 'auditorias', path.basename(dir), 'descartes.jsonl')), false)
 })

@@ -1686,3 +1686,24 @@ test('pedidoLiteral con pedido.txt vacío lee el pedido del transcript y lo deja
     }
   }
 })
+
+test('analizar ignora las rutas de edición que no son texto', () => {
+  const r = analizar(jsonl(
+    herramienta('edit', { path: 123 }),
+    herramienta('write', { path: { ruta: 'x' } }),
+    herramienta('edit', { filePath: true }),
+    herramienta('edit', { path: 'src/a.mjs' }),
+  ), ['src/a.mjs'], CWD)
+  assert.deepEqual(r.editados, ['src/a.mjs'])
+  assert.deepEqual(r.fuera, [])
+})
+
+test('TOKENS redondea el costo a la millonésima más cercana', () => {
+  const r = analizar(jsonl(paso(10, 5, 0, 20, 0, 0.0000017), texto(BLOQUE)), ['src/a.mjs'], CWD)
+  assert.match(reporte(r), /^TOKENS: .* · costo 0\.000002$/m)
+})
+
+test('preflight reconoce el modelo aunque su línea traiga espacios alrededor', () => {
+  const correr = (arg) => ({ status: 0, stdout: arg === '--version' ? 'opencode v2.4.3\n' : `otro/modelo\r\n\t${MODELO}  \r\n` })
+  assert.equal(preflight(correr), `OPENCODE: opencode v2.4.3 · ${MODELO}`)
+})

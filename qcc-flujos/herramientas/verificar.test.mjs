@@ -167,3 +167,8 @@ test('lineasDeducidas imprime los pasos con su formato y devuelve vacio sin paso
   assert.deepEqual(lineasDeducidas(deducir({ scripts: { dev: 'vp dev' } }, LOCK)), [])
   assert.deepEqual(lineasDeducidas(deducir({ scripts: { build: 'vp build' } }, ['package-lock.json'])), [])
 })
+
+test('deducir no avisa por un packageManager de pnpm con versión', () => {
+  const r = deducir({ scripts: { test: 'vitest run' }, packageManager: 'pnpm@9.15.0' }, LOCK)
+  assert.deepEqual([cmds(r), r.avisos], [['pnpm test'], []])
+})
