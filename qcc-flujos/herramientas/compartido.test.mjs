@@ -124,6 +124,14 @@ test('mensajesDe conserva el primer usage de un id repetido', () => {
   assert.deepEqual(mensajesDe(ev, '2026-12-16T02:00:00Z', '2026-12-16T02:10:00Z').map((x) => x.usage), [{ output_tokens: 1 }])
 })
 
+test('mensajesDe y costoEventos cuentan cada mensaje sin id', () => {
+  const modelo = 'claude-opus-5-5'
+  const m = (n, extra = {}) => ({ type: 'assistant', timestamp: '2026-12-16T02:05:00Z', message: { ...extra, model: modelo, usage: { output_tokens: n } } })
+  const ev = [m(1), m(2), m(3, { id: null }), m(4, { id: 'a' }), m(5, { id: 'a' })]
+  assert.deepEqual(mensajesDe(ev, '2026-12-16T02:00:00Z', '2026-12-16T02:10:00Z').map((x) => x.usage.output_tokens), [1, 2, 3, 4])
+  assert.ok(Math.abs(costoEventos(ev, '2026-12-16T02:00:00Z', '2026-12-16T02:10:00Z') - costoDe({ output_tokens: 10 }, modelo)) < 1e-12)
+})
+
 test('costoDe sin modelo o con usage vacío da 0, y costoEventos sin eventos da 0', () => {
   assert.equal(costoDe(), 0)
   assert.equal(costoDe({}, 'claude-opus-5-6'), 0)

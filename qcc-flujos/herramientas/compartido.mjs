@@ -60,11 +60,11 @@ export function costoDe(usage = {}, modelo = '') {
   return (ent * p[0] + (esc - esc1h) * p[1] + esc1h * p[2] + lei * p[3] + num(usage.output_tokens) * p[4]) / 1e6
 }
 
-/** Los mensajes que cuentan: del asistente, con `usage`, entre `desde` y `hasta`, sin repetir id ni `<synthetic>`. */
+/** Los mensajes que cuentan: del asistente, con `usage`, entre `desde` y `hasta`, sin repetir id (uno sin id cuenta siempre) ni `<synthetic>`. */
 export function mensajesDe(eventos, desde, hasta) {
   const vistos = new Set()
   return eventos.flatMap(({ type, timestamp, message: m }) => {
-    if (type !== 'assistant' || !m?.usage || m.model === '<synthetic>' || vistos.has(m.id)) return []
+    if (type !== 'assistant' || !m?.usage || m.model === '<synthetic>' || (m.id && vistos.has(m.id))) return []
     if (!(timestamp >= desde && timestamp <= hasta)) return []
     vistos.add(m.id)
     return [m]
