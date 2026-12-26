@@ -1344,6 +1344,89 @@ test('--sospechas y --archivos con lectura inicial de forma mala no dejan traza'
   }
 })
 
+test('--inicio sin poder escribir en el temporal imprime el resumen con LECTURA: no y --fin no deja registro', () => {
+  const dir = repo()
+  const carpeta = temporal('inicio-sin-temp')
+  const archivo = path.join(carpeta, 'no-es-carpeta.txt')
+  fs.writeFileSync(archivo, 'texto\n')
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: archivo, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const r = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  assert.match(r.stdout, /^LÍMITES: /)
+  assert.match(r.stdout, /\nBASE: [0-9a-f]{40}\n/)
+  assert.match(r.stdout, /\nMAPA: /)
+  assert.match(r.stdout, /\nVERIFICAR/)
+  assert.match(r.stdout, /\nREGLAS: /)
+  assert.match(r.stdout, /\nMEMORIA: /)
+  assert.ok(r.stdout.trim().split('\n').at(-1).startsWith('LECTURA: no ('), r.stdout)
+  assert.equal(fs.readFileSync(archivo, 'utf8'), 'texto\n')
+  const fin = spawnSync(process.execPath, [SCRIPT, '--fin'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(fin.status, 0, fin.stderr)
+  assert.equal(fin.stderr, '')
+  assert.match(fin.stdout, /\(sin lectura inicial\)/)
+  assert.equal(fs.existsSync(path.join(carpeta, 'registros', 'impl.jsonl')), false)
+})
+
+test('--sospechas con la ruta del archivo como carpeta dice s/d sin traza', () => {
+  const { dir, carpeta, tmp, iniciar, agente } = auditoria('sospechas-carpeta')
+  iniciar()
+  const archivo = path.join(tmp, 'sesion-a.sospechas.md')
+  fs.mkdirSync(archivo)
+  agente('i1', 'inspector', 'SOSPECHAS\n- a.js:1 · bug — x — y')
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const r = spawnSync(process.execPath, [SCRIPT, '--sospechas'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  assert.match(r.stdout.trim(), /^SOSPECHAS EN: s\/d \(/)
+})
+
+test('--sospechas sin inspectores con la ruta como carpeta dice s/d sin traza', () => {
+  const { dir, carpeta, tmp, iniciar } = auditoria('sospechas-vacias-carpeta')
+  iniciar()
+  fs.mkdirSync(path.join(tmp, 'sesion-a.sospechas.md'))
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const r = spawnSync(process.execPath, [SCRIPT, '--sospechas'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  assert.equal(r.stdout.trim(), 'SOSPECHAS EN: s/d (ningún inspector con el bloque SOSPECHAS)')
+})
+
+test('--informe --areas con auditorias como archivo dice SIN ESCRIBIR sin traza', () => {
+  const { dir, carpeta, iniciar, agente } = auditoria('informe-sin-carpeta')
+  iniciar()
+  agente('v1', 'verificador', 'CONTEOS: 0 confirmados · 0 sin confirmar · 0 descartados\n## Descartadas')
+  const archivo = path.join(carpeta, 'auditorias')
+  fs.writeFileSync(archivo, 'no-es-carpeta\n')
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: path.join(carpeta, 'tmp'), CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const r = spawnSync(process.execPath, [SCRIPT, '--informe', '--areas'], { cwd: dir, env, encoding: 'utf8', input: '' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  assert.match(r.stdout, /^INFORME: [^\n]+\nSIN ESCRIBIR: /)
+  assert.equal(fs.readFileSync(archivo, 'utf8'), 'no-es-carpeta\n')
+})
+
+test('--inicio con una lectura vieja de solo lectura la borra e imprime LECTURA: no', (t) => {
+  const dir = repo()
+  const carpeta = temporal('inicio-vieja')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const viejo = path.join(tmp, 'sesion-a.json')
+  fs.writeFileSync(viejo, '{}')
+  fs.chmodSync(viejo, 0o444)
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const r = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  if (!r.stdout.includes('LECTURA: no (')) {
+    fs.chmodSync(viejo, 0o666)
+    t.skip('el sistema permite escribir un archivo de solo lectura')
+    return
+  }
+  assert.ok(r.stdout.trim().split('\n').at(-1).startsWith('LECTURA: no ('), r.stdout)
+  assert.equal(fs.existsSync(viejo), false)
+})
+
 test('--archivos con base inexistente da s/d sin traza', () => {
   const { dir, carpeta, tmp, iniciar } = auditoria('archivos-base-mala')
   iniciar()

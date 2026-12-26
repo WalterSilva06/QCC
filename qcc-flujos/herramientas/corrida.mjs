@@ -3,7 +3,8 @@
 //
 //   node <plugin>/herramientas/corrida.mjs --inicio                 la skill lo corre al cargar: imprime LÍMITES, BASE,
 //                                                                   MAPA, VERIFICAR (del config o deducido de package.json),
-//                                                                   REGLAS y MEMORIA y anota la lectura
+//                                                                   REGLAS y MEMORIA y anota la lectura; si no puede
+//                                                                   escribirla, suma `LECTURA: no (<motivo>)` al final
 //                                          [--descartes]            con `--descartes` (/auditar), además `DESCARTES: <ruta>`
 //                                                                   con los de auditorías anteriores que siguen valiendo
 //   node <plugin>/herramientas/corrida.mjs --arbol                  imprime el árbol git del estado actual (sucios incluidos)
@@ -24,7 +25,8 @@
 //                                                                   nombres del MAPA (`docs/`, `'src/*'`: solo los sueltos)
 //   node <plugin>/herramientas/corrida.mjs --sospechas              junta en `qcc-impl/<sesión>.sospechas.md` los bloques
 //                                                                   SOSPECHAS de los inspectores de la corrida e imprime
-//                                                                   `SOSPECHAS EN: <ruta>`
+//                                                                   `SOSPECHAS EN: <ruta>`; sin bloques o si no puede
+//                                                                   escribir, `SOSPECHAS EN: s/d (<motivo>)`
 //   node <plugin>/herramientas/corrida.mjs --informe                imprime `INFORME: <ruta>` con el informe de /auditar, en
 //                                          [--areas < áreas]        `auditorias/<proyecto>/<AAAA-MM-DD_HHMM>_<sesión>.md`
 //                                                                   junto a los registros, fuera del repo; con `--areas` lo
@@ -616,6 +618,10 @@ function limpiarViejas(dir, ahora = Date.now()) {
   } catch {}
 }
 
+/**
+ * Imprime LÍMITES, BASE, MAPA, VERIFICAR, REGLAS, MEMORIA y los DESCARTES con `--descartes`, y anota la lectura inicial.
+ * Si no puede escribirla, la borra para que `--fin` no lea una vieja y agrega `LECTURA: no (<motivo>)` al final.
+ */
 function inicio(argv) {
   const cwd = process.cwd()
   let raiz = cwd
@@ -627,8 +633,14 @@ function inicio(argv) {
   limpiarViejas(dirInicio())
   // El estado de opencode que dejó una corrida cortada de esta sesión no es de esta corrida.
   limpiarEstadoOpencode()
-  fs.mkdirSync(dirInicio(), { recursive: true })
-  fs.writeFileSync(rutaInicio(), JSON.stringify({ t: lectura.t, lectura, base, cwd, raiz, cuenta: configDe() }))
+  let error
+  try {
+    fs.mkdirSync(dirInicio(), { recursive: true })
+    fs.writeFileSync(rutaInicio(), JSON.stringify({ t: lectura.t, lectura, base, cwd, raiz, cuenta: configDe() }))
+  } catch (e) {
+    error = e.message
+    borrar(rutaInicio())
+  }
   const memoria = memoriaDe(cwd)
   console.log([
     lineaLimites(lectura),
@@ -638,6 +650,7 @@ function inicio(argv) {
     reglasDe(raiz),
     `MEMORIA: ${memoria ?? 'ninguna'}`,
     ...(argv.includes('--descartes') ? [lineaDescartes(raiz, base)] : []),
+    ...(error !== undefined ? [`LECTURA: no (${error})`] : []),
   ].join('\n'))
 }
 
@@ -852,7 +865,8 @@ function agentesEnCurso(rol) {
 
 /**
  * Junta en `rutaSospechas` el bloque SOSPECHAS de cada inspector de la corrida, sin su NO MIRADO, para que el verificador
- * lo lea. Los dos títulos valen solo como línea entera: una sospecha puede citarlos. Sin ningún bloque no deja archivo.
+ * lo lea. Los dos títulos valen solo como línea entera: una sospecha puede citarlos. Sin ningún bloque borra el archivo
+ * viejo y los dos casos sin archivo imprimen `SOSPECHAS EN: s/d (<motivo>)`.
  */
 function sospechas() {
   const inspectores = agentesEnCurso('inspector')
@@ -862,11 +876,16 @@ function sospechas() {
     .map((texto) => texto.split(/^[#* \t]*NO MIRADO[*: \t]*(?:(?:nada|ningun[ao])\.?)?[ \t]*$/m)[0].trim())
   const archivo = rutaSospechas()
   if (!bloques.length) {
-    fs.rmSync(archivo, { force: true })
+    borrar(archivo)
     console.log('SOSPECHAS EN: s/d (ningún inspector con el bloque SOSPECHAS)')
     return
   }
-  fs.writeFileSync(archivo, bloques.join('\n\n') + '\n')
+  try {
+    fs.writeFileSync(archivo, bloques.join('\n\n') + '\n')
+  } catch (e) {
+    console.log(`SOSPECHAS EN: s/d (${e.message})`)
+    return
+  }
   console.log(`SOSPECHAS EN: ${archivo}\nBLOQUES: ${bloques.length} de ${inspectores.length} inspectores`)
 }
 
