@@ -29,7 +29,7 @@ const VITEST_WATCH = /\b(vitest|vp test)\b(?![^&|;]*(\brun\b|--run\b|--watch\b|\
 const LOCK_AJENO = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lockb', 'bun.lock']
 
 /** Los scripts que `cmd` llama con `pnpm|npm|yarn [run] [opciones] <nombre>` y existen en `scripts`. */
-const llamados = (cmd, scripts) => [...cmd.matchAll(LLAMADA)].map((m) => m[1]).filter((n) => n in scripts)
+const llamados = (cmd, scripts) => [...cmd.matchAll(LLAMADA)].map((m) => m[1]).filter((n) => Object.hasOwn(scripts, n) && typeof scripts[n] === 'string')
 
 /** El motivo por el que `nombre` no se corre, siguiendo los scripts que llama; `null` si es seguro. */
 function peligro(nombre, scripts, vistos = new Set()) {
@@ -49,7 +49,7 @@ function peligro(nombre, scripts, vistos = new Set()) {
 
 /** El aviso de `packageManager` si no es pnpm. */
 function avisoGestor(pkg) {
-  return pkg?.packageManager && !pkg.packageManager.startsWith('pnpm@') ? [`packageManager ${pkg.packageManager}`] : []
+  return typeof pkg?.packageManager === 'string' && pkg.packageManager && !pkg.packageManager.startsWith('pnpm@') ? [`packageManager ${pkg.packageManager}`] : []
 }
 
 /**

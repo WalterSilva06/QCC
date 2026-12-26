@@ -133,6 +133,30 @@ test('sin scripts utiles no hay pasos y no se avisa nada juntos a pnpm-lock.yaml
   assert.deepEqual(deducir({ scripts: { test: 'vitest run' } }, LOCK).pasos, [{ nombre: 'test', cmd: 'pnpm test' }])
 })
 
+test('deducir ignora nombres heredados y scripts llamados que no son texto', () => {
+  for (const scripts of [{ test: 'pnpm toString' }, { test: 'pnpm constructor' }, { test: 'pnpm x', x: 7 }]) {
+    const r = deducir({ scripts }, LOCK)
+    assert.deepEqual([cmds(r), r.omitidos, r.avisos], [['pnpm test'], [], []])
+  }
+})
+
+test('deducir no avisa ni lanza con packageManager que no es texto', () => {
+  const objeto = deducir({ scripts: { test: 'vitest run' }, packageManager: {} }, LOCK)
+  assert.deepEqual([cmds(objeto), objeto.avisos], [['pnpm test'], []])
+  assert.deepEqual(deducir({ scripts: {}, packageManager: '' }, LOCK).avisos, [])
+  assert.deepEqual(deducir({ scripts: {}, packageManager: 7 }, LOCK).avisos, [])
+})
+
+test('deducir da sin pasos con scripts null o pkg null', () => {
+  assert.deepEqual(deducir({ scripts: null }, LOCK).pasos, [])
+  assert.deepEqual(deducir(null, LOCK).pasos, [])
+})
+
+test('deducir salta los pasos cuyo script no es texto y conserva los demás', () => {
+  const r = deducir({ scripts: { lint: 7, test: 'vitest run' } }, LOCK)
+  assert.deepEqual([cmds(r), r.omitidos], [['pnpm test'], []])
+})
+
 test('lineasDeducidas imprime los pasos con su formato y devuelve vacio sin pasos', () => {
   assert.deepEqual(lineasDeducidas(deducir({ scripts: { test: 'vitest', build: 'vp build' } }, LOCK)), [
     'VERIFICAR (deducido de package.json):',
