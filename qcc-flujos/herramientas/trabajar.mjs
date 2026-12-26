@@ -59,6 +59,8 @@ const CONFIG_CIERRE = fileURLToPath(new URL('./opencode.cierre.json', import.met
 const PASOS = JSON.parse(fs.readFileSync(CONFIG, 'utf8')).agents.build.steps
 /** Los minutos de `ms`, con coma decimal. */
 const minutos = (ms) => String(ms / 60_000).replace('.', ',')
+/** Un número finito o 0. */
+const num = (n) => (Number.isFinite(n) ? n : 0)
 const TIEMPO = [
   `TIEMPO: esta corrida se corta a los ${TOPE_MS / 60_000} min y tienes unos ${PASOS} pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Haz primero el código y su test; la documentación, al final. Instala dependencias siempre sin confirmación: \`pnpm install --config.confirm-modules-purge=false\` (y \`CI=true\` en el entorno si el shell lo admite). Un install que pide confirmación cuelga el comando hasta su timeout.`,
   'Si recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque ESTADO…NOTAS del reporte y lo que tengas.',
@@ -279,21 +281,24 @@ export function analizar(salida, archivos = [], cwd = process.cwd()) {
       continue
     }
     if (!e || typeof e !== 'object') continue
-    r.sesion ||= e.sessionID ?? ''
+    if (!r.sesion && typeof e.sessionID === 'string') r.sesion = e.sessionID
     const p = e.part ?? {}
-    if (e.type === 'text' && p.text) {
-      r.texto = p.text
-      r.textos.push(p.text)
+    if (e.type === 'text') {
+      if (typeof p.text === 'string' && p.text) {
+        r.texto = p.text
+        r.textos.push(p.text)
+      }
     } else if (e.type === 'tool_use') {
-      for (const uso of [p, ...(p.state?.metadata?.toolCalls ?? [])]) revisar(uso)
+      const llamadas = p.state?.metadata?.toolCalls
+      for (const uso of [p, ...(Array.isArray(llamadas) ? llamadas.filter((u) => u && typeof u === 'object') : [])]) revisar(uso)
     } else if (e.type === 'step_finish') {
-      const t = p.tokens ?? {}
+      const t = p.tokens && typeof p.tokens === 'object' ? p.tokens : {}
       r.pedidos++
-      r.tokens.entrada += t.input ?? 0
-      r.tokens.leidos += t.cache?.read ?? 0
-      r.tokens.escritos += t.cache?.write ?? 0
-      r.tokens.salida += (t.output ?? 0) + (t.reasoning ?? 0)
-      r.costo += p.cost ?? 0
+      r.tokens.entrada += num(t.input)
+      r.tokens.leidos += num(t.cache?.read)
+      r.tokens.escritos += num(t.cache?.write)
+      r.tokens.salida += num(t.output) + num(t.reasoning)
+      r.costo += num(p.cost)
     }
   }
   return r
@@ -489,14 +494,15 @@ const traePedido = (entrada) => /^\s*PEDIDO:/.test(entrada)
 export const corrige = (argv, entrada) => argv.includes('--corregir') || (!valor(argv, '--rol') && /^ANTERIOR:/m.test(entrada) && !/^FRENTE:/m.test(entrada))
 
 /**
- * El pedido literal de la corrida, `{ archivo, texto }`: el de `<sesión>.opencode-pedido.txt` o, la primera vez, el que
- * `corrida.mjs` lee del transcript, que queda en ese archivo para el asesor y el revisor. Sin pedido, `texto` vacío y
- * sin archivo.
+ * El pedido literal de la corrida, `{ archivo, texto }`: el de `<sesión>.opencode-pedido.txt` o, la primera vez o si el
+ * archivo está vacío o en blanco, el que `corrida.mjs` lee del transcript, que queda en ese archivo para el asesor y el
+ * revisor. Sin pedido, `texto` vacío y sin archivo.
  */
 export function pedidoLiteral() {
   const archivo = `${prefijoOpencode()}pedido.txt`
   try {
-    return { archivo, texto: fs.readFileSync(archivo, 'utf8') }
+    const texto = fs.readFileSync(archivo, 'utf8')
+    if (texto.trim()) return { archivo, texto }
   } catch {}
   const texto = pedidoDe()
   if (texto) {
@@ -544,10 +550,11 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   const corregir = corrige(argv, entrada)
   const ruta = prefijoOpencode() + id
   const estado = leerJson(`${ruta}.json`)
-  if (corregir && !estado?.sesion) throw new Error(`sin sesión de opencode de ${id}: lánzalo como ${rol ? 'rol' : 'frente'} nuevo, sin --corregir${rol ? '' : ' y con FRENTE:'}`)
-  const archivos = [...new Set([...(corregir ? estado?.archivos ?? [] : []), ...(rol ? [] : archivosDe(entrada))])]
+  if (corregir && !(typeof estado?.sesion === 'string' && estado.sesion)) throw new Error(`sin sesión de opencode de ${id}: lánzalo como ${rol ? 'rol' : 'frente'} nuevo, sin --corregir${rol ? '' : ' y con FRENTE:'}`)
+  const previos = corregir && Array.isArray(estado?.archivos) ? estado.archivos.filter((a) => typeof a === 'string') : []
+  const archivos = [...new Set([...previos, ...(rol ? [] : archivosDe(entrada))])]
   // Una corrección no trae `TESTS`: su `ANTERIOR` puede citar la línea `TESTS` de un reporte, que no es un comando.
-  const tests = rol ? '' : corregir ? estado.tests : testsDe(entrada)
+  const tests = rol ? '' : corregir ? (typeof estado.tests === 'string' ? estado.tests : '') : testsDe(entrada)
   const cuerpo = fs.readFileSync(agente(rol || 'trabajador'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim()
   fs.mkdirSync(path.dirname(ruta), { recursive: true })
   // `ARCHIVOS` sale de `entrada` sola: una línea del pedido que empiece igual no cuenta.
@@ -572,12 +579,12 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
     // Un cierre con el bloque del rol vale como su respuesta; sin él, queda el texto parcial.
     if (BLOQUE_ROL.test(texto)) [r.texto, corte, motivo] = [texto, `${motivo}; respondió sin herramientas con lo que tenía`, '']
   }
+  const tokensPrevios = estado?.tokens && typeof estado.tokens === 'object' ? estado.tokens : {}
   const previo = {
-    correcciones: estado?.correcciones ?? 0,
-    pedidos: estado?.pedidos ?? 0,
-    tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0, ...estado?.tokens },
-    costo: estado?.costo ?? 0,
-    sesion: estado?.sesion ?? '',
+    correcciones: num(estado?.correcciones),
+    pedidos: num(estado?.pedidos),
+    costo: num(estado?.costo),
+    sesion: typeof estado?.sesion === 'string' ? estado.sesion : '',
   }
   fs.writeFileSync(`${ruta}.json`, JSON.stringify({
     frente,
@@ -586,7 +593,7 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
     archivos,
     correcciones: previo.correcciones + (corregir ? 1 : 0),
     pedidos: previo.pedidos + r.pedidos,
-    tokens: Object.fromEntries(Object.entries(previo.tokens).map(([k, v]) => [k, v + r.tokens[k]])),
+    tokens: Object.fromEntries(Object.keys(r.tokens).map((k) => [k, num(tokensPrevios[k]) + r.tokens[k]])),
     costo: previo.costo + r.costo,
     ...(tests ? { tests } : {}),
   }))

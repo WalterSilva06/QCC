@@ -1400,3 +1400,78 @@ test('preflight sin stdout en models dice que no lista MODELO', () => {
   const correr = (arg) => (arg === '--version' ? { status: 0, stdout: '1.0' } : {})
   assert.equal(preflight(correr), `OPENCODE: no (opencode models no lista ${MODELO})`)
 })
+
+test('analizar tolera toolCalls, textos y cifras con forma mala y conserva lo sano', () => {
+  const r = analizar(jsonl(
+    herramienta('write', { path: 'src/a.mjs' }, { metadata: { toolCalls: {} } }),
+    herramienta('read', {}, { metadata: { toolCalls: [null, { tool: 'write', state: { status: 'completed', input: { path: 'src/fuera.mjs' } } }] } }),
+    texto('sano'),
+    texto(7),
+    texto(''),
+    { type: 'step_finish', part: { tokens: { input: '9' }, cost: 'x' } },
+    paso(10, 4, 2, 100, 5, 0.001),
+  ), ['src/a.mjs'], CWD)
+  assert.equal(r.sesion, 'ses_abc')
+  assert.equal(r.texto, 'sano')
+  assert.deepEqual(r.textos, ['sano'])
+  assert.deepEqual(r.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 6 })
+  assert.equal(r.costo, 0.001)
+  assert.equal(r.pedidos, 2)
+  assert.deepEqual(r.fuera, ['src/fuera.mjs'])
+  assert.doesNotThrow(() => reporte(r))
+})
+
+test('--corregir con estado previo de campos con forma mala sanea cifras, tokens y archivos', async () => {
+  const tmp = temporal('corregir-malo')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-mala'
+  const archivo = path.join(tmp, 'sesion-mala.opencode-1.json')
+  fs.writeFileSync(archivo, JSON.stringify({
+    sesion: 'ses_abc',
+    archivos: {},
+    pedidos: '2',
+    costo: 'x',
+    correcciones: null,
+    tokens: { entrada: '9', otra: 1 },
+  }))
+  const ejecutar = async () => ({ salida: jsonl(texto(BLOQUE), paso(10, 4, 2, 100, 5, 0.001)), error: '', codigo: 0, vencida: false })
+  await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: x', ejecutar)
+  const estado = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+  assert.equal(estado.correcciones, 1)
+  assert.equal(estado.pedidos, 1)
+  assert.equal(estado.costo, 0.001)
+  assert.deepEqual(estado.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 6 })
+  assert.deepEqual(estado.archivos, [])
+})
+
+test('--corregir con sesión previa que no es texto se rechaza sin llamar a ejecutar', async () => {
+  const tmp = temporal('corregir-sesion-numero')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-cnum'
+  const archivo = path.join(tmp, 'sesion-cnum.opencode-1.json')
+  fs.writeFileSync(archivo, JSON.stringify({ sesion: 7 }))
+  let llamado = 0
+  const ejecutar = async () => {
+    llamado++
+    return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+  }
+  await assert.rejects(trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: x', ejecutar), /sin sesión de opencode de 1/)
+  assert.equal(llamado, 0)
+})
+
+test('pedidoLiteral con pedido.txt vacío lee el pedido del transcript y lo deja en el archivo', () => {
+  const env = corrida('sesion-pvacio', '-p pedido del transcript')
+  const previo = { QCC_IMPL_TMP: process.env.QCC_IMPL_TMP, CLAUDE_CODE_SESSION_ID: process.env.CLAUDE_CODE_SESSION_ID, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
+  try {
+    Object.assign(process.env, env)
+    const archivo = path.join(env.QCC_IMPL_TMP, 'sesion-pvacio.opencode-pedido.txt')
+    fs.writeFileSync(archivo, '')
+    assert.deepEqual(pedidoLiteral(), { archivo, texto: 'pedido del transcript' })
+    assert.equal(fs.readFileSync(archivo, 'utf8'), 'pedido del transcript')
+  } finally {
+    for (const k of Object.keys(previo)) {
+      if (previo[k] === undefined) delete process.env[k]
+      else process.env[k] = previo[k]
+    }
+  }
+})
