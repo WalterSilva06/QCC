@@ -726,3 +726,196 @@ test('si el stage se devuelve bien tras un fallo sin commits, no avisa que no pu
   assert.doesNotMatch(r.stdout, /no pude devolver el stage/)
   assert.equal(git(dir, 'status', '--short'), 'A  a.txt')
 })
+
+test('desde web/, ../.env sacado con git rm --cached entra en su commit y deja de versionarse', () => {
+  const { dir } = repo()
+  escribir(dir, '.env', 'CLAVE=ficticia\n')
+  escribir(dir, 'web/app.txt', 'app\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Env y app')
+  git(dir, 'rm', '-q', '--cached', '--', '.env')
+  const r = correr(path.join(dir, 'web'), 'solo', respuesta({ commits: [[['../.env'], 'Deja de versionar .env']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-status', '--format=', 'HEAD'), 'D\t.env')
+  assert.equal(git(dir, 'ls-files', '--', '.env'), '')
+  assert.ok(fs.existsSync(path.join(dir, '.env')))
+})
+
+test('desde web/, ../notas.md modificado y sacado del índice se deja de versionar sin agregar su contenido', () => {
+  const { dir } = repo()
+  escribir(dir, 'notas.md', 'uno\n')
+  escribir(dir, 'web/app.txt', 'app\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Notas')
+  escribir(dir, 'notas.md', 'dos\n')
+  git(dir, 'rm', '-q', '--cached', '--', 'notas.md')
+  const r = correr(path.join(dir, 'web'), 'solo', respuesta({ commits: [[['../notas.md'], 'Deja de versionar notas']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-status', '--format=', 'HEAD'), 'D\tnotas.md')
+  assert.equal(git(dir, 'ls-files', '--', 'notas.md'), '')
+  assert.equal(fs.readFileSync(path.join(dir, 'notas.md'), 'utf8'), 'dos\n')
+})
+
+test('desde web/, avisa si ../.env sacado del índice no va en ningún grupo', () => {
+  const { dir } = repo()
+  escribir(dir, '.env', 'CLAVE=ficticia\n')
+  escribir(dir, 'web/app.txt', 'uno\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Env y app')
+  git(dir, 'rm', '-q', '--cached', '--', '.env')
+  escribir(dir, 'web/app.txt', 'dos\n')
+  const r = correr(path.join(dir, 'web'), 'solo', respuesta({ commits: [[['app.txt'], 'Cambia app']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: siguen versionados, aunque estaban sacados del índice: \.\.\/\.env$/m)
+})
+
+test('x.js agregado al stage y borrado del disco no frena el grupo con otro archivo modificado', () => {
+  const { dir } = repo()
+  escribir(dir, 'base.txt', 'cambiada\n')
+  escribir(dir, 'x.js', 'x\n')
+  git(dir, 'add', '--', 'x.js')
+  fs.rmSync(path.join(dir, 'x.js'))
+  const r = correr(dir, 'solo', respuesta({ commits: [[['base.txt', 'x.js'], 'Cambia la base']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-status', '--format=', 'HEAD'), 'M\tbase.txt')
+  assert.equal(git(dir, 'status', '--short'), '')
+})
+
+test('x.js solo en su grupo se salta con aviso y el segundo grupo se commitea', () => {
+  const { dir } = repo()
+  escribir(dir, 'base.txt', 'cambiada\n')
+  escribir(dir, 'x.js', 'x\n')
+  git(dir, 'add', '--', 'x.js')
+  fs.rmSync(path.join(dir, 'x.js'))
+  const r = correr(dir, 'solo', respuesta({ commits: [[['x.js'], 'Agrega x'], [['base.txt'], 'Cambia la base']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: «Agrega x» no tenía nada que commitear: lo salté$/m)
+  assert.equal(git(dir, 'log', '--format=%s'), 'Cambia la base\nBase')
+})
+
+test('una carpeta cuyo único archivo agregado al stage se borró del disco se salta con aviso', () => {
+  const { dir } = repo()
+  escribir(dir, 'base.txt', 'cambiada\n')
+  escribir(dir, 'dir/x.js', 'x\n')
+  git(dir, 'add', '--', 'dir/x.js')
+  fs.rmSync(path.join(dir, 'dir/x.js'))
+  const r = correr(dir, 'solo', respuesta({ commits: [[['dir/'], 'Agrega dir'], [['base.txt'], 'Cambia la base']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: «Agrega dir» no tenía nada que commitear: lo salté$/m)
+  assert.equal(git(dir, 'log', '--format=%s'), 'Cambia la base\nBase')
+})
+
+test('un renombre en stage con el destino borrado del disco commitea el borrado sin abortar', () => {
+  const { dir } = repo()
+  escribir(dir, 'viejo.txt', 'texto\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Viejo')
+  git(dir, 'mv', 'viejo.txt', 'nuevo.txt')
+  fs.rmSync(path.join(dir, 'nuevo.txt'))
+  const r = correr(dir, 'solo', respuesta({ commits: [[['viejo.txt -> nuevo.txt'], 'Renombra viejo']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-status', '--format=', 'HEAD'), 'D\tviejo.txt')
+})
+
+for (const [caso, cwd, commits] of [
+  ['en un grupo', '.', [[['a.js -> web/b.js', 'a.js'], 'Mueve a']]],
+  ['en dos grupos', '.', [[['a.js -> web/b.js'], 'Mueve a'], [['a.js'], 'Reescribe a']]],
+  ['desde web/', 'web', [[['../a.js -> b.js', '../a.js'], 'Mueve a']]],
+]) {
+  test(`el origen de un renombre en stage que se volvió a crear entra con su contenido nuevo, ${caso}`, () => {
+    const { dir } = repo()
+    escribir(dir, 'a.js', 'uno\ndos\ntres\n')
+    escribir(dir, 'web/app.txt', 'app\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'A')
+    git(dir, 'mv', 'a.js', 'web/b.js')
+    escribir(dir, 'a.js', 'nuevo\n')
+    const r = correr(path.join(dir, cwd), 'solo', respuesta({ commits }))
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(git(dir, 'show', 'HEAD:a.js'), 'nuevo')
+    assert.equal(git(dir, 'show', 'HEAD:web/b.js'), 'uno\ndos\ntres')
+    assert.equal(git(dir, 'status', '--short'), '')
+    const avisos = r.stdout.split(/\r?\n/).filter((l) => l.includes('origen de un renombre'))
+    assert.equal(avisos.length, 1, r.stdout)
+    assert.ok(avisos[0].startsWith('Aviso: ') && avisos[0].includes(`: ${cwd === 'web' ? '../a.js' : 'a.js'}. `), avisos[0])
+    assert.match(avisos[0], /a propósito, agrégalo a \.gitignore/)
+  })
+}
+
+for (const [caso, cwd, enStage] of [
+  ['con .gitignore en stage', '.', true],
+  ['con .gitignore sin versionar', '.', false],
+  ['desde web/', 'web', true],
+]) {
+  test(`un archivo ignorado, sacado del índice y modificado junto a una copia en stage se deja de versionar, ${caso}`, () => {
+    const { dir } = repo()
+    escribir(dir, 'config.json', '{\n  "url": "local",\n  "clave": ""\n}\n')
+    escribir(dir, 'web/app.txt', 'app\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'Config')
+    git(dir, 'rm', '-q', '--cached', '--', 'config.json')
+    fs.copyFileSync(path.join(dir, 'config.json'), path.join(dir, 'config.example.json'))
+    escribir(dir, '.gitignore', 'config.json\n')
+    git(dir, 'add', '--', 'config.example.json', ...(enStage ? ['.gitignore'] : []))
+    escribir(dir, 'config.json', '{\n  "url": "local",\n  "clave": "FICTICIA"\n}\n')
+    const p = cwd === 'web' ? '../' : ''
+    const r = correr(path.join(dir, cwd), 'solo', respuesta({ commits: [[[`${p}config.json -> ${p}config.example.json`, `${p}.gitignore`], 'Saca la config local']] }))
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(git(dir, 'ls-files'), '.gitignore\nbase.txt\nconfig.example.json\nweb/app.txt')
+    assert.match(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'), /FICTICIA/)
+    assert.doesNotMatch(r.stdout, /origen de un renombre/)
+  })
+}
+
+test('un archivo sacado del índice y modificado, sin renombre, no da el aviso del origen de un renombre', () => {
+  const { dir } = repo()
+  escribir(dir, 'base.txt', 'cambiada\n')
+  git(dir, 'rm', '-q', '-f', '--cached', '--', 'base.txt')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['base.txt'], 'Deja de versionar la base']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'ls-files'), '')
+  assert.doesNotMatch(r.stdout, /origen de un renombre/)
+})
+
+for (const [caso, ruta, enDisco] of [
+  ['un secreto modificado', '.env', 'CLAVE=ficticia\nOTRA=dos\nMAS=tres\n'],
+  ['un archivo igual a HEAD', 'notas.md', 'CLAVE=ficticia\nOTRA=dos\n'],
+]) {
+  test(`${caso} sacado del índice junto a una copia en stage se deja de versionar`, () => {
+    const { dir } = repo()
+    escribir(dir, ruta, 'CLAVE=ficticia\nOTRA=dos\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'Original')
+    git(dir, 'rm', '-q', '--cached', '--', ruta)
+    escribir(dir, ruta, enDisco)
+    escribir(dir, 'copia.txt', 'CLAVE=ficticia\nOTRA=dos\n')
+    git(dir, 'add', '--', 'copia.txt')
+    const r = correr(dir, 'solo', respuesta({ commits: [[[`${ruta} -> copia.txt`], 'Deja de versionar el original']] }))
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(git(dir, 'ls-files'), 'base.txt\ncopia.txt')
+    assert.equal(fs.readFileSync(path.join(dir, ruta), 'utf8'), enDisco)
+  })
+}
+
+test('una ruta inexistente que nunca estuvo en stage sigue abortando', () => {
+  const { dir } = repo()
+  const r = correr(dir, 'solo', respuesta({ commits: [[['fantasma.txt'], 'Agrega fantasma']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Falló: rutas que no están entre los cambios: fantasma\.txt$/m)
+})
+
+test('un renombre que solo cambia mayúsculas no borra el archivo sin reemplazo', { skip: process.platform !== 'win32' }, () => {
+  const { dir } = repo()
+  escribir(dir, 'src/Foo.txt', 'foo\n')
+  escribir(dir, 'src/otro.txt', 'uno\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Src')
+  git(dir, 'mv', 'src/Foo.txt', 'src/foo.txt')
+  escribir(dir, 'src/otro.txt', 'dos\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['src/'], 'Renombra Foo']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  const cambios = git(dir, 'show', '--name-only', '--format=', 'HEAD').split('\n')
+  assert.ok(cambios.includes('src/otro.txt'), cambios.join(', '))
+  const listados = git(dir, 'ls-files', 'src').split('\n')
+  assert.ok(listados.some((f) => f.toLowerCase() === 'src/foo.txt'), listados.join(', '))
+})

@@ -8,9 +8,11 @@
 // para que el agente siga con ellos.
 // Con un merge, cherry-pick, revert o rebase a medias, o archivos en conflicto, no toca git: el reset lo cancelaría.
 // Si no, crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado
-// del índice con git rm --cached vuelve a salir en su grupo), corta en el primer fallo (sin ningún commit hecho, el stage
-// vuelve a como estaba), revisa lo que quedó sin commit, hace el push (salvo modo solo), imprime el cierre y anota la
-// corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto ni un .npmrc con un
+// del índice con git rm --cached vuelve a salir en su grupo, también desde una subcarpeta; el origen de un renombre
+// que se volvió a crear con otro contenido entra con ese contenido y un aviso, salvo que sea un secreto o esté ignorado
+// por git, que quedan sin versionar; y un archivo agregado al stage que no está en disco no frena la corrida), corta en
+// el primer fallo (sin ningún commit hecho, el stage vuelve a como estaba), revisa lo que quedó sin commit, hace el push
+// (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto ni un .npmrc con un
 // token literal (esSecreto), ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
 // un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
 import fs from 'node:fs'
@@ -134,6 +136,20 @@ function listar(rutas, nuevos) {
   return [...todas]
 }
 
+/**
+ * Las rutas en stage de todo el repo que pasan `--diff-filter`, relativas al cwd. Un renombre sale como borrado y
+ * agregado; con `-M` en `renombres`, no sale en ninguno de los dos.
+ * @param {string} filtro
+ * @param {'--no-renames' | '-M'} [renombres]
+ * @returns {string[]}
+ */
+function enStage(filtro, renombres = '--no-renames') {
+  const rutas = git(['diff', '--cached', '--name-only', '--no-relative', renombres, `--diff-filter=${filtro}`, '-z']).stdout.split('\0').filter(Boolean)
+  // Sin trim(): el nombre de una carpeta puede llevar espacios.
+  const prefijo = git(['rev-parse', '--show-prefix']).stdout.replace(/\r?\n$/, '')
+  return prefijo ? rutas.map((f) => path.posix.relative(prefijo, f)) : rutas
+}
+
 /** Lo que git deja a medias y un `git reset` cancelaría, por su marca en `.git`. */
 const EN_CURSO = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert', 'rebase-merge': 'rebase', 'rebase-apply': 'rebase o am' }
 
@@ -151,13 +167,15 @@ function operacionEnCurso() {
  * renombre en stage llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas salvo que la ruta
  * entera exista en disco. Una carpeta vieja junto a su carpeta nueva (`viejo/` y `nuevo/`) abre todo lo borrado y todo lo
  * agregado, que git muestra como renombres. Un secreto borrado o sacado del índice (`sinSeguir`) sí entra: su commit no
- * agrega contenido, lo deja de versionar.
+ * agrega contenido, lo deja de versionar. Una ruta agregada al índice que no está en disco (`yaBorrados`), o una
+ * carpeta que contiene alguna, no cuenta en `faltan`.
  * @param {string[]} archivos
  * @param {string[]} excluidos
  * @param {string[]} sinSeguir
+ * @param {string[]} yaBorrados
  * @returns {{ versionados: string[], nuevos: string[], sacados: string[], faltan: string[] }}
  */
-function abrir(archivos, excluidos, sinSeguir) {
+function abrir(archivos, excluidos, sinSeguir, yaBorrados) {
   const rutas = archivos.flatMap((a) => (fs.existsSync(a) ? [a] : a.split(' -> ')))
   const fuera = (f) => (esSecreto(f) && fs.existsSync(f) && !sinSeguir.includes(f)) || estaExcluida(f, excluidos)
   const sacados = rutas.filter(fuera)
@@ -166,7 +184,7 @@ function abrir(archivos, excluidos, sinSeguir) {
   const todos = { versionados: listar(pedidas, false), nuevos: listar(pedidas, true) }
   const cae = (f, a) => f === a || f.startsWith(a.endsWith('/') ? a : a + '/')
   // Un secreto que no está en disco ni versionado no frena la corrida: no hay nada que commitear.
-  const faltan = pedidas.filter((a) => !esSecreto(a) && !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)))
+  const faltan = pedidas.filter((a) => !esSecreto(a) && !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)) && !yaBorrados.some((f) => cae(f, a)))
   for (const f of [...todos.versionados, ...todos.nuevos]) if (fuera(f) && !sacados.includes(f)) sacados.push(f)
   return { versionados: todos.versionados.filter((f) => !fuera(f)), nuevos: todos.nuevos.filter((f) => !fuera(f)), sacados, faltan }
 }
@@ -216,7 +234,17 @@ export function commitear(respuesta, modo) {
     return false
   }
   // Lo sacado del índice con `git rm --cached` (borrado en stage y todavía en disco): el reset lo vuelve a versionar.
-  const sinSeguir = git(['diff', '--cached', '--name-only', '--diff-filter=D', '--relative', '-z']).stdout.split('\0').filter((f) => f && fs.existsSync(f))
+  // Con core.ignorecase, un renombre que solo cambia mayúsculas deja el nombre viejo «en disco»: no es algo sacado del índice.
+  const agregados = enStage('A')
+  const ignoraMayusculas = git(['config', '--type=bool', '--default=false', 'core.ignorecase']).stdout.trim() === 'true'
+  const renombrados = new Set(ignoraMayusculas ? agregados.map((f) => f.toLowerCase()) : [])
+  let sinSeguir = enStage('D').filter((f) => fs.existsSync(f) && !renombrados.has(f.toLowerCase()))
+  // Git también empareja como renombre un secreto sacado del índice y una copia suya en stage: el secreto sigue sacado.
+  const borradosSinRenombre = enStage('D', '-M')
+  const origenes = sinSeguir.filter((f) => !borradosSinRenombre.includes(f) && !esSecreto(f))
+  // Lo agregado al índice que no está en disco desaparece con el reset.
+  const yaBorrados = agregados.filter((f) => !fs.existsSync(f))
+  const recreadosHechos = new Set()
   let stagePrevio = null
   const correr = () => {
     const enCurso = operacionEnCurso()
@@ -228,10 +256,15 @@ export function commitear(respuesta, modo) {
     const conHead = git(['rev-parse', '--verify', '-q', 'HEAD']).ok
     const reset = conHead ? git(['reset', '-q']) : git(['read-tree', '--empty'])
     if (!reset.ok) return fallo(conHead ? 'git reset -q' : 'git read-tree --empty', reset.salida)
+    // Tras el reset el índice es HEAD: el origen de un renombre que difiere de él se volvió a crear, y su contenido se commitea.
+    // Uno ignorado se sacó a propósito y sigue sacado (`--no-index`: el reset lo dejó versionado; sale con 0 solo si está ignorado).
+    // check-ignore rechaza --literal-pathspecs: con `./` delante, un nombre que empieza con «:» se lee tal cual.
+    const recreados = origenes.filter((f) => git(['--literal-pathspecs', 'diff', '--name-only', '--', f]).stdout && !git(['check-ignore', '-q', '--no-index', '--', `./${f}`]).ok)
+    sinSeguir = sinSeguir.filter((f) => !recreados.includes(f))
     // Después del reset: un archivo nuevo que estaba en stage ya no figura como versionado.
     let grupos
     try {
-      grupos = respuesta.commits.map((c) => ({ ...c, ...abrir(c.archivos, excluidos, sinSeguir) }))
+      grupos = respuesta.commits.map((c) => ({ ...c, ...abrir(c.archivos, excluidos, sinSeguir, yaBorrados) }))
     } catch (e) {
       return fallo('git ls-files', e.message)
     }
@@ -251,8 +284,9 @@ export function commitear(respuesta, modo) {
         if (!r.ok) return fallo(`git add -u («${g.resumen}»)`, r.salida)
       }
       if (quitar.length) {
-        const r = git(['--literal-pathspecs', 'rm', '--cached', '-q', ...RUTAS_POR_STDIN], porNul(quitar))
-        if (!r.ok) return fallo(`git rm --cached («${g.resumen}»)`, r.salida)
+        // No `git rm --cached`: desde una subcarpeta rechaza --pathspec-from-file.
+        const r = git(['update-index', '--force-remove', '-z', '--stdin'], porNul(quitar))
+        if (!r.ok) return fallo(`git update-index --force-remove («${g.resumen}»)`, r.salida)
       }
       if (g.nuevos.length) {
         const r = git(['--literal-pathspecs', 'add', '-A', ...RUTAS_POR_STDIN], porNul(g.nuevos))
@@ -265,11 +299,13 @@ export function commitear(respuesta, modo) {
       const r = git(['commit', '-q', '-F', '-'], mensajeDe(g))
       if (!r.ok) return fallo(`git commit («${g.resumen}»)`, r.salida)
       hechos.push({ hash: git(['rev-parse', '--short', 'HEAD']).stdout.trim(), resumen: g.resumen, vinetas: g.vinetas })
+      for (const f of cambiados) if (recreados.includes(f)) recreadosHechos.add(f)
     }
     return true
   }
 
   const bien = correr()
+  if (recreadosHechos.size) avisos.push(`commiteé con su contenido actual el origen de un renombre que sigue en disco: ${[...recreadosHechos].join(', ')}. Si lo habías sacado del índice a propósito, agrégalo a .gitignore y sácalo otra vez con git rm --cached`)
   if (bien) {
     const siguen = listar(sinSeguir, false)
     if (siguen.length) avisos.push(`siguen versionados, aunque estaban sacados del índice: ${siguen.join(', ')}`)
@@ -280,8 +316,8 @@ export function commitear(respuesta, modo) {
       const r = git(['read-tree', '-m', '-i', stagePrevio])
       if (!r.ok) avisos.push(`no pude devolver el stage (git read-tree -m -i ${stagePrevio}): ${r.salida}`)
     }
-    const enStage = git(['-c', 'core.quotePath=false', 'diff', '--cached', '--name-only']).stdout.trim().split('\n').filter(Boolean)
-    if (enStage.length) avisos.push(`quedaron en stage: ${enStage.join(', ')}`)
+    const quedaron = git(['-c', 'core.quotePath=false', 'diff', '--cached', '--name-only']).stdout.trim().split('\n').filter(Boolean)
+    if (quedaron.length) avisos.push(`quedaron en stage: ${quedaron.join(', ')}`)
   } else if (hechos.length && modo !== 'solo') {
     const r = git(['push', '-u', 'origin', 'HEAD'])
     push = r.ok ? 'hecho' : 'falló'
