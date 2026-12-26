@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { comando, FALLO_VINCULOS, HORAS_REGISTRO } from '../hooks/opencode'
+import { comando, FALLO_LECTURA, FALLO_VINCULOS, HORAS_REGISTRO } from '../hooks/opencode'
 import type { DatosOpencode } from '../types'
 
 const AHORA = Date.parse('2026-10-09T12:00:00Z')
@@ -45,6 +45,7 @@ const DATOS: DatosOpencode = {
 
 type Estado = {
   id: string
+  fallaSesion: boolean
   exitCode: number
   stdout: string
   stderr: string
@@ -60,6 +61,7 @@ function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
   mock.env(on, { USERPROFILE: HOME, ...(opciones.env ?? {}) })
   const estado: Estado = {
     id: 's1',
+    fallaSesion: false,
     exitCode: 0,
     stdout: SALIDA,
     stderr: '',
@@ -83,7 +85,11 @@ function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
 
     return { value: { isSet: true, version: previo.version } }
   })
-  on('session.id', () => ({ value: estado.id }))
+  on('session.id', () => {
+    if (estado.fallaSesion) throw new Error('sesión caída')
+
+    return { value: estado.id }
+  })
   on('process.run', async (_$, e) => {
     corridas.push({ argv: [...e.argv], timeoutMs: e.init?.timeoutMs })
     const conDias = e.argv.at(-1) !== '0'
@@ -464,5 +470,33 @@ describe('panel-opencode', () => {
     await m.reloj.settle()
     expect(datos(m)).toEqual(DATOS)
     expect(aviso(m)).toBeNull()
+  })
+
+  test('un error inesperado en la lectura deja los datos en null y el aviso de lectura', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    m.estado.fallaSesion = true
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe(FALLO_LECTURA)
+  })
+
+  test('el refresco de 60 s que cae en la espera de /clear no lee ni repuebla los datos', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
+    await m.reloj.advance(59_500)
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    await m.reloj.advance(500)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(1)
+    expect(datos(m)).toBeNull()
+    await m.reloj.advance(500)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+    expect(datos(m)).toEqual(DATOS)
   })
 })

@@ -164,3 +164,12 @@ test('leerDatos devuelve null con cualquier forma inválida', () => {
     assert.equal(leerDatos(salida), null, salida)
   }
 })
+
+test('leerDatos rechaza una fila si solo leídos o solo escritos no es número', () => {
+  const con = (leida, escrita) => leerDatos(JSON.stringify({ registro: [[3600000, 'm', null, 1, 2, leida, escrita]], sesion: [], agentes: [] }))
+  assert.notEqual(con(3, 4), null)
+  for (const malo of ['3', null]) {
+    assert.equal(con(malo, 4), null)
+    assert.equal(con(3, malo), null)
+  }
+})
