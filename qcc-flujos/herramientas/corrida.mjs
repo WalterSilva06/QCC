@@ -434,10 +434,11 @@ function pedidoDeAuditar(comando) {
   return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '') || 'todo el repo'
 }
 
-/** La lectura inicial de la corrida en curso; `undefined` sin ella o ilegible. */
+/** La lectura inicial de la corrida en curso; `undefined` sin ella, ilegible o sin `cwd` o `t` válidos. */
 function leerInicio() {
   try {
-    return JSON.parse(fs.readFileSync(rutaInicio(), 'utf8'))
+    const v = JSON.parse(fs.readFileSync(rutaInicio(), 'utf8'))
+    if (typeof v?.cwd === 'string' && typeof v.t === 'string' && Number.isFinite(Date.parse(v.t))) return v
   } catch {}
 }
 
@@ -881,7 +882,14 @@ function archivos(carpetas) {
     console.log(`ARCHIVOS: s/d (${ini ? 'sin git' : 'sin lectura inicial'})`)
     return
   }
-  const filas = filasDe(ini.raiz, ini.base).filter((f) => f.lineas > 0 && (!carpetas.length || carpetas.some((c) => estaEn(f.ruta, c))))
+  let filas
+  try {
+    filas = filasDe(ini.raiz, ini.base)
+  } catch {
+    console.log(`ARCHIVOS: s/d (git falló con ${ini.base})`)
+    return
+  }
+  filas = filas.filter((f) => f.lineas > 0 && (!carpetas.length || carpetas.some((c) => estaEn(f.ruta, c))))
   console.log(filas.length ? filas.map((f) => `${f.lineas} ${f.ruta}`).join('\n') : 'ARCHIVOS: ninguno')
 }
 

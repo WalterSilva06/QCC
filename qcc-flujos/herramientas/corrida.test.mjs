@@ -878,7 +878,7 @@ test('--fin sin lectura inicial o ilegible borra la lectura y el estado de openc
   const estado = path.join(tmp, 's1.opencode-1.json')
   const pedido = path.join(tmp, 's1.opencode-pedido.txt')
   const lecturaInicial = path.join(tmp, 's1.json')
-  for (const inicial of [null, '{']) {
+  for (const inicial of [null, '{', '{}', '7', 'null', '{"cwd":"x","t":"ayer"}']) {
     if (inicial) fs.writeFileSync(lecturaInicial, inicial)
     else fs.rmSync(lecturaInicial, { force: true })
     fs.writeFileSync(estado, '{}')
@@ -1150,6 +1150,37 @@ test('--archivos da las líneas de cada archivo de la base, con los nombres de c
   assert.equal(correr(['--archivos', './*', 'srcotra']), '1 a.txt\n4 srcotra/c.js\n1 suelto.txt')
   assert.equal(correr(['--archivos', './']).split('\n').length, 5)
   assert.equal(correr(['--archivos', 'no-esta/']), 'ARCHIVOS: ninguno')
+})
+
+test('--sospechas y --archivos con lectura inicial de forma mala no dejan traza', () => {
+  const { dir, carpeta, tmp } = auditoria('inicio-malo')
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const archivo = path.join(tmp, 'sesion-a.json')
+  fs.mkdirSync(tmp, { recursive: true })
+  for (const malo of ['{}', '{"cwd":"x","t":"ayer"}']) {
+    fs.writeFileSync(archivo, malo)
+    for (const [args, patron] of [[['--sospechas'], /^SOSPECHAS EN: s\/d \(/], [['--archivos'], /^ARCHIVOS: s\/d \(sin lectura inicial\)/]]) {
+      const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      assert.equal(r.stderr, '')
+      assert.match(r.stdout.trim(), patron)
+    }
+  }
+})
+
+test('--archivos con base inexistente da s/d sin traza', () => {
+  const { dir, carpeta, tmp, iniciar } = auditoria('archivos-base-mala')
+  iniciar()
+  const archivo = path.join(tmp, 'sesion-a.json')
+  const ini = JSON.parse(fs.readFileSync(archivo, 'utf8'))
+  const base = 'f'.repeat(40)
+  ini.base = base
+  fs.writeFileSync(archivo, JSON.stringify(ini))
+  const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: path.join(carpeta, 'config'), FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const r = spawnSync(process.execPath, [SCRIPT, '--archivos'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
+  assert.equal(r.stdout.trim(), `ARCHIVOS: s/d (git falló con ${base})`)
 })
 
 test('fallasEnLinea une las líneas sin viñetas y da undefined si no hay fallas', () => {
