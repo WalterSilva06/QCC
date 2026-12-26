@@ -515,11 +515,17 @@ export function pedidoLiteral() {
 /**
  * El corte blando: sigue la sesión de `r`, sin herramientas (`CONFIG_CIERRE`) y hasta `tope`, con `mensaje` (en
  * `<ruta>.cierre.md`) y el modelo de `modelo`. Suma a `r` sus pedidos, tokens y costo y devuelve su
- * `analizar` (`texto` vacío si no respondió).
+ * `analizar` (`texto` vacío si no respondió). Si falla la escritura de ese archivo o `ejecutar` rechaza, devuelve
+ * `texto` vacío sin tocar `r`.
  */
 async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = []) {
-  fs.writeFileSync(`${ruta}.cierre.md`, mensaje)
-  const cierre = await ejecutar(['run', '--standalone', '--archived', '--format', 'json', ...modelo, '--session', r.sesion, '--file', `${ruta}.cierre.md`, 'Sigue las instrucciones del archivo adjunto.'], tope, CONFIG_CIERRE)
+  let cierre
+  try {
+    fs.writeFileSync(`${ruta}.cierre.md`, mensaje)
+    cierre = await ejecutar(['run', '--standalone', '--archived', '--format', 'json', ...modelo, '--session', r.sesion, '--file', `${ruta}.cierre.md`, 'Sigue las instrucciones del archivo adjunto.'], tope, CONFIG_CIERRE)
+  } catch {
+    return { texto: '' }
+  }
   const c = analizar(cierre.salida, archivos, process.cwd())
   r.textos.push(...c.textos)
   r.pedidos += c.pedidos
@@ -539,7 +545,8 @@ async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = []) {
  * texto, si llega, reemplaza al parcial, y a la vez corre ese comando con `probar` (por `shell`), con su resultado en la
  * línea `TESTS` del reporte. Un rol cortado sigue la suya con `CIERRE_ROL`: si responde con su bloque, es su respuesta, con
  * `CORTE`; si no, `SIN RESPUESTA` con su texto parcial. Un frente o un rol nuevo anota su sesión de opencode con
- * `vinculoDe`; una corrección no. Un frente o un rol nuevo que no llega a abrir sesión queda sin ella.
+ * `vinculoDe`; una corrección no. Un frente o un rol nuevo que no llega a abrir sesión queda sin ella. Si el estado
+ * no se puede guardar, el reporte sale igual, con una última línea `ESTADO SIN GUARDAR: <error>`.
  */
 export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell = correr) {
   const frente = valor(argv, '--frente')
@@ -586,18 +593,24 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
     costo: num(estado?.costo),
     sesion: typeof estado?.sesion === 'string' ? estado.sesion : '',
   }
-  fs.writeFileSync(`${ruta}.json`, JSON.stringify({
-    frente,
-    rol: rol || 'frente',
-    sesion: r.sesion || (corregir ? previo.sesion : ''),
-    archivos,
-    correcciones: previo.correcciones + (corregir ? 1 : 0),
-    pedidos: previo.pedidos + r.pedidos,
-    tokens: Object.fromEntries(Object.keys(r.tokens).map((k) => [k, num(tokensPrevios[k]) + r.tokens[k]])),
-    costo: previo.costo + r.costo,
-    ...(tests ? { tests } : {}),
-  }))
-  return rol ? reporteRol(r, motivo, corte) : reporte(r, motivo, pruebas ? `${tests} · ${await pruebas}` : '')
+  let aviso = ''
+  try {
+    fs.writeFileSync(`${ruta}.json`, JSON.stringify({
+      frente,
+      rol: rol || 'frente',
+      sesion: r.sesion || (corregir ? previo.sesion : ''),
+      archivos,
+      correcciones: previo.correcciones + (corregir ? 1 : 0),
+      pedidos: previo.pedidos + r.pedidos,
+      tokens: Object.fromEntries(Object.keys(r.tokens).map((k) => [k, num(tokensPrevios[k]) + r.tokens[k]])),
+      costo: previo.costo + r.costo,
+      ...(tests ? { tests } : {}),
+    }))
+  } catch (e) {
+    aviso = `ESTADO SIN GUARDAR: ${e.message}`
+  }
+  const reporteFinal = rol ? reporteRol(r, motivo, corte) : reporte(r, motivo, pruebas ? `${tests} · ${await pruebas}` : '')
+  return aviso ? `${reporteFinal}${reporteFinal.endsWith('\n') ? '' : '\n'}${aviso}` : reporteFinal
 }
 
 /**

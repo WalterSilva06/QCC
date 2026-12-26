@@ -1043,6 +1043,84 @@ test('partesDe parte por «>>> <id>» y lote corre las partes a la vez, hasta LO
   assert.equal(corridas, 0)
 })
 
+test('trabajar devuelve el reporte con ESTADO SIN GUARDAR si no puede guardar el estado de un frente', async () => {
+  const tmp = temporal('sin-guardar')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-ng'
+  fs.mkdirSync(path.join(tmp, 'sesion-ng.opencode-1.json'), { recursive: true })
+  const ejecutar = async () => ({ salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false })
+  const r = await trabajar(['--frente', '1'], 'ARCHIVOS: src/a.mjs\nTAREA: y', ejecutar)
+  assert.match(r, /^ESTADO: HECHO\n/)
+  assert.match(r, /SESIÓN: ses_abc/)
+  assert.match(r, /\nESTADO SIN GUARDAR: [^\n]+$/)
+})
+
+test('trabajar --rol devuelve su informe con ESTADO SIN GUARDAR si no puede guardar el estado', async () => {
+  const tmp = temporal('sin-guardar-rol')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-ngr'
+  fs.mkdirSync(path.join(tmp, 'sesion-ngr.opencode-explorador1.json'), { recursive: true })
+  const informe = 'ARCHIVOS\n- src/a.mjs:1 — x\nDUDAS\n- ninguno'
+  const ejecutar = async () => ({ salida: jsonl(texto(informe), paso(10, 4, 0, 100, 0, 0.001)), error: '', codigo: 0, vencida: false })
+  const r = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar)
+  assert.ok(r.startsWith(`${informe}\nTOKENS: `), r)
+  assert.match(r, /\nESTADO SIN GUARDAR: [^\n]+$/)
+})
+
+test('un lote devuelve el reporte de cada parte aunque falle guardar el estado de una', async () => {
+  const tmp = temporal('sin-guardar-lote')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-ngl'
+  fs.mkdirSync(path.join(tmp, 'sesion-ngl.opencode-1.json'), { recursive: true })
+  const ejecutar = async () => ({ salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false })
+  const salida = await lote(['--lote'], '>>> 1\nARCHIVOS: a.mjs\nTAREA: y\n>>> 2\nARCHIVOS: b.mjs\nTAREA: z', ejecutar)
+  assert.doesNotMatch(salida, /ERROR:/)
+  assert.equal((salida.match(/ESTADO: HECHO/g) ?? []).length, 2)
+  const [uno, dos] = salida.split('\n\n>>> 2\n')
+  assert.match(uno, /\nESTADO SIN GUARDAR: [^\n]+$/)
+  assert.doesNotMatch(dos, /ESTADO SIN GUARDAR/)
+})
+
+test('trabajar conserva el parcial y guarda el estado si el cierre no se puede escribir', async () => {
+  const tmp = temporal('cierre-carpeta')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-cd'
+  fs.mkdirSync(path.join(tmp, 'sesion-cd.opencode-1.cierre.md'), { recursive: true })
+  let llamado = 0
+  const ejecutar = async () => {
+    llamado++
+    return { salida: jsonl(herramienta('write', { path: 'src/a.mjs' }), texto('parcial del frente'), paso(10, 4, 2, 100, 5, 0.001)), error: '', codigo: null, vencida: true }
+  }
+  const r = await trabajar(['--frente', '1'], 'ARCHIVOS: src/a.mjs\nTAREA: y', ejecutar)
+  assert.equal(llamado, 1)
+  assert.match(r, /^ESTADO: PARCIAL\nARCHIVOS:\nsrc\/a\.mjs\n[\s\S]*NOTAS: se pasó de 7 min y se cortó\n[\s\S]*\nÚLTIMO TEXTO:\n> parcial del frente$/)
+  assert.doesNotMatch(r, /ESTADO SIN GUARDAR/)
+  const estado = JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-cd.opencode-1.json'), 'utf8'))
+  assert.deepEqual(estado.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 4 + 2 })
+  assert.equal(estado.pedidos, 1)
+  assert.equal(estado.costo, 0.001)
+})
+
+test('trabajar conserva el parcial y guarda el estado si el cierre rechaza', async () => {
+  const tmp = temporal('cierre-rechaza')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-ce'
+  let llamado = 0
+  const ejecutar = async () => {
+    llamado++
+    if (llamado > 1) throw new Error('boom')
+    return { salida: jsonl(herramienta('write', { path: 'src/a.mjs' }), texto('parcial del frente'), paso(10, 4, 2, 100, 5, 0.001)), error: '', codigo: null, vencida: true }
+  }
+  const r = await trabajar(['--frente', '1'], 'ARCHIVOS: src/a.mjs\nTAREA: y', ejecutar)
+  assert.equal(llamado, 2)
+  assert.match(r, /^ESTADO: PARCIAL\nARCHIVOS:\nsrc\/a\.mjs\n[\s\S]*NOTAS: se pasó de 7 min y se cortó\n[\s\S]*\nÚLTIMO TEXTO:\n> parcial del frente$/)
+  assert.doesNotMatch(r, /ESTADO SIN GUARDAR/)
+  const estado = JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-ce.opencode-1.json'), 'utf8'))
+  assert.deepEqual(estado.tokens, { entrada: 10, leidos: 100, escritos: 5, salida: 4 + 2 })
+  assert.equal(estado.pedidos, 1)
+  assert.equal(estado.costo, 0.001)
+})
+
 test('preflight pide que opencode corra y liste flash, sin pedir pro', () => {
   const correr = (version, modelos) => (arg) => (arg === '--version' ? version : modelos)
   assert.equal(preflight(correr({ status: 0, stdout: 'opencode v2.4.3\n' }, { status: 0, stdout: `otro/modelo\r\n${MODELO}\r\n` })), `OPENCODE: opencode v2.4.3 · ${MODELO}`)
