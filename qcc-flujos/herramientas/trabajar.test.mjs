@@ -678,6 +678,47 @@ test('la opción --entrada lee la entrada de un archivo como por stdin y falla c
   assert.equal(ilegible.status, 2)
 })
 
+test('la entrada con un BOM inicial se comporta igual que sin él por stdin y por --entrada', () => {
+  const dir = temporal('cli-bom')
+  execFileSync('git', ['init', '-q', dir])
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'uno\n')
+  const entradas = temporal('bom')
+  const env = corrida('sesion-bom')
+  const correr = (args, input) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, input, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } })
+  const casos = [
+    { args: ['--lote'], texto: '>>> 8\nANTERIOR: x\n>>> 9\nANTERIOR: y' },
+    { args: ['--frente', '9'], texto: 'ANTERIOR: x' },
+  ]
+  for (const { args, texto } of casos) {
+    for (const via of ['stdin', 'archivo']) {
+      const archivo = path.join(entradas, `${args[0].slice(2)}-${via}.txt`)
+      const conArgs = (t) => {
+        if (via === 'archivo') {
+          fs.writeFileSync(archivo, t)
+          return [...args, '--entrada', archivo]
+        }
+        return args
+      }
+      const sin = correr(conArgs(texto), via === 'archivo' ? '' : texto)
+      const con = correr(conArgs(`\uFEFF${texto}`), via === 'archivo' ? '' : `\uFEFF${texto}`)
+      assert.deepEqual({ stdout: con.stdout, stderr: con.stderr, status: con.status }, { stdout: sin.stdout, stderr: sin.stderr, status: sin.status })
+      if (args[0] === '--lote') {
+        assert.equal(sin.status, 0)
+        for (const esperado of ['>>> 8', '>>> 9', 'sin sesión de opencode']) assert.ok(sin.stdout.includes(esperado), esperado)
+        assert.equal(con.status, 0)
+        for (const esperado of ['>>> 8', '>>> 9', 'sin sesión de opencode']) assert.ok(con.stdout.includes(esperado), esperado)
+      } else {
+        assert.equal(sin.status, 2)
+        assert.ok(sin.stdout.startsWith('ÁRBOL: '), sin.stdout)
+        assert.ok(sin.stderr.includes('sin sesión de opencode de 9'), sin.stderr)
+        assert.equal(con.status, 2)
+        assert.ok(con.stdout.startsWith('ÁRBOL: '), con.stdout)
+        assert.ok(con.stderr.includes('sin sesión de opencode de 9'), con.stderr)
+      }
+    }
+  }
+})
+
 test('corrige: con --corregir, o en un frente con ANTERIOR y sin FRENTE', () => {
   assert.equal(corrige(['--frente', '1'], 'ARCHIVOS: b.mjs\nANTERIOR: sigue rojo'), true)
   assert.equal(corrige(['--frente', '1', '--corregir'], 'FOCO: x'), true)

@@ -689,6 +689,7 @@ async function main(argv) {
     } else {
       entrada = fs.readFileSync(0, 'utf8')
     }
+    entrada = entrada.replace(/^\uFEFF/, '') // PowerShell 5.1 deja un BOM al escribir en UTF-8
     const textos = argv.includes('--lote') ? partesDe(entrada).map((p) => p.texto) : [entrada]
     const nuevas = textos.filter((t) => !corrige(argv, t))
     if (nuevas.length < textos.length) console.log(`ÁRBOL: ${arbolActual() ?? 's/d (no es un repo git)'}`)
