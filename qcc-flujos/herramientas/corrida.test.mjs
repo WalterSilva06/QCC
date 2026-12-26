@@ -388,6 +388,27 @@ test('consumoDe suma por rol desde el inicio y lee los veredictos y el pedido', 
   assert.equal(r.roles.otros, undefined)
 })
 
+test('consumoDe toma el último veredicto del revisor aunque siga otro texto', () => {
+  const dir = temporal('consumo-veredicto')
+  const sub = path.join(dir, 's', 'subagents')
+  fs.mkdirSync(sub, { recursive: true })
+  const uso = (id, t, extra = {}) => ({ type: 'assistant', timestamp: t, message: { id, model: 'claude-opus-5-5', usage: { input_tokens: 1, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 3 }, ...extra } })
+  const lineas = (eventos) => eventos.map((e) => JSON.stringify(e)).join('\n') + '\n'
+  const agente = (id, tipo, t, mensajes) => {
+    fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: tipo }))
+    fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), lineas(mensajes.map(([ts, bloques], i) => uso(`${id}-${i}`, ts ?? t, { content: bloques.map((text) => ({ type: 'text', text })) }))))
+  }
+  const revisor = 'impl-n:qcc-revisor'
+  agente('r1', revisor, '2026-11-14T01:01:00Z', [['2026-11-14T01:01:00Z', ['VEREDICTO: APROBADO\nCRITERIOS: ok']], ['2026-11-14T01:01:10Z', ['Archivos revisados: a.mjs']]])
+  agente('r2', revisor, '2026-11-14T01:02:00Z', [['2026-11-14T01:02:00Z', ['VEREDICTO: RECHAZADO', 'Listo.']]])
+  agente('r3', revisor, '2026-11-14T01:03:00Z', [['2026-11-14T01:03:00Z', ['VEREDICTO: RECHAZADO']], ['2026-11-14T01:03:10Z', ['VEREDICTO: APROBADO']]])
+  agente('r4', revisor, '2026-11-14T01:04:00Z', [['2026-11-14T01:04:00Z', ['**VEREDICTO:** APROBADO']], ['2026-11-14T01:04:10Z', ['Fin.']]])
+  agente('r5', revisor, '2026-11-14T01:05:00Z', [['2026-11-14T01:05:00Z', ['La revisión anterior dio VEREDICTO: RECHAZADO; sigo leyendo.']]])
+  agente('r6', revisor, '2026-11-14T01:06:00Z', [['2026-11-14T01:06:00Z', []]])
+  const r = consumoDe(path.join(dir, 's.jsonl'), '2026-11-14T01:00:00Z', '2026-11-14T02:00:00Z')
+  assert.deepEqual(r.veredictos, ['APROBADO', 'RECHAZADO', 'APROBADO', 'APROBADO', 'sin veredicto', 'sin veredicto'])
+})
+
 test('consumoDe cuenta en modelos los pedidos por modelo de cada rol, sin <synthetic> ni ids repetidos', () => {
   const dir = temporal('consumo-modelos')
   const sesion = path.join(dir, 's.jsonl')

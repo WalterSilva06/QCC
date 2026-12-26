@@ -534,6 +534,7 @@ function respuestaDe(eventos, re) {
 }
 
 const RE_CONTEOS = /^\**CONTEOS:/m
+const RE_VEREDICTO = /^[\s*#]*VEREDICTO:\**\s*(APROBADO|RECHAZADO)/m
 
 /** `{ consejo, faltas }` de un asesor: SIGUE, CAMBIA o `sin consejo`, y las líneas entre `FALTA:` y `NO REVISADO:`. */
 function consejoDe(eventos) {
@@ -583,7 +584,7 @@ export function consumoDe(sesion, desde, hasta) {
       const texto = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((b) => b.type === 'text').map((b) => b.text).join('\n') : ''
       frentes.add(texto.match(/^FRENTE:\s*(\w+)/m)?.[1] ?? `sin-frente-${i}`)
     }
-    if (rol === 'revisor') veredictos.push(textosDe(eventos).at(-1)?.match(/VEREDICTO:\s*(APROBADO|RECHAZADO)/)?.[1] ?? 'sin veredicto')
+    if (rol === 'revisor') veredictos.push(respuestaDe(eventos, RE_VEREDICTO)?.match(RE_VEREDICTO)?.[1] ?? 'sin veredicto')
     if (rol === 'asesor') asesor = consejoDe(eventos)
     if (rol === 'verificador') hallazgos = hallazgosDe(eventos) ?? hallazgos
   }
