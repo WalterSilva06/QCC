@@ -1550,6 +1550,21 @@ test('dos vinculos con trozos intercalados escriben cada uno su linea integra', 
   }
 })
 
+test('vinculoDe escribe en su propia linea aunque el archivo termine en una linea truncada sin salto', () => {
+  registrosNuevos('vinculo-truncado')
+  try {
+    const archivo = path.join(process.env.FLUJOS_REGISTROS, 'opencode-sesiones.jsonl')
+    fs.mkdirSync(process.env.FLUJOS_REGISTROS, { recursive: true })
+    fs.writeFileSync(archivo, '{"v":1,"t":"2026')
+    vinculoDe('claude-truncado')(`${JSON.stringify({ sessionID: 'ses_nueva' })}\n`)
+    const lineas = fs.readFileSync(archivo, 'utf8').split('\n')
+    assert.equal(lineas[0], '{"v":1,"t":"2026')
+    assertVinculo(JSON.parse(lineas[1]), 'claude-truncado', 'ses_nueva')
+  } finally {
+    process.env.FLUJOS_REGISTROS = REGISTROS
+  }
+})
+
 test('pedidoLiteral de dos sesiones con el mismo QCC_IMPL_TMP deja cada pedido en su archivo', () => {
   const e1 = corrida('sesion-p1', '-p uno')
   const e2 = corrida('sesion-p2', '-p dos')

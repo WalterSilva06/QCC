@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lineaParte, costoDe, costoEventos, parteDe, mensajesDe } from './compartido.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { lineaParte, costoDe, costoEventos, parteDe, mensajesDe, anexar } from './compartido.mjs'
 
 test('lineaParte reescribe cada ventana con la parte propia y el total de la cuenta', () => {
   assert.equal(
@@ -125,4 +128,34 @@ test('costoDe sin modelo o con usage vacío da 0, y costoEventos sin eventos da 
   assert.equal(costoDe(), 0)
   assert.equal(costoDe({}, 'claude-opus-5-6'), 0)
   assert.equal(costoEventos([]), 0)
+})
+
+test('anexar separa la fila nueva con un salto solo si la última no termina en salto', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'compartido-anexar-'))
+  try {
+    const ausente = path.join(dir, 'ausente.jsonl')
+    anexar(ausente, 'b\n')
+    assert.equal(fs.readFileSync(ausente, 'utf8'), 'b\n')
+
+    const vacio = path.join(dir, 'vacio.jsonl')
+    fs.writeFileSync(vacio, '')
+    anexar(vacio, 'b\n')
+    assert.equal(fs.readFileSync(vacio, 'utf8'), 'b\n')
+
+    const conSalto = path.join(dir, 'con-salto.jsonl')
+    fs.writeFileSync(conSalto, 'a\n')
+    anexar(conSalto, 'b\n')
+    assert.equal(fs.readFileSync(conSalto, 'utf8'), 'a\nb\n')
+
+    const sinSalto = path.join(dir, 'sin-salto.jsonl')
+    fs.writeFileSync(sinSalto, '{"v":1')
+    anexar(sinSalto, 'b\n')
+    assert.equal(fs.readFileSync(sinSalto, 'utf8'), '{"v":1\nb\n')
+
+    const carpeta = path.join(dir, 'carpeta')
+    fs.mkdirSync(carpeta)
+    assert.throws(() => anexar(carpeta, 'b\n'))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

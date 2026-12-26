@@ -1,5 +1,22 @@
-// Parte estimada del gasto de límites y costo por transcript.
+// Parte estimada del gasto de límites y costo por transcript; agrega filas a los registros .jsonl.
+import fs from 'node:fs'
 const VENTANA = { '5h': 'five_hour', sem: 'seven_day' }
+
+/** Agrega `texto` al final de `archivo` en su propia línea, aunque la última haya quedado truncada */
+export function anexar(archivo, texto) {
+  let salto = ''
+  try {
+    const fd = fs.openSync(archivo, 'r')
+    try {
+      const { size } = fs.fstatSync(fd)
+      const ultimo = Buffer.alloc(1)
+      if (size && fs.readSync(fd, ultimo, 0, 1, size - 1) === 1 && ultimo[0] !== 10) salto = '\n'
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {}
+  fs.appendFileSync(archivo, salto + texto)
+}
 
 /**
  * Reescribe cada ventana con `+`, `≈+` o `≥+` como `<ventana> <prefijo><parte> % (de <total> de la cuenta)`

@@ -20,6 +20,7 @@ import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { arbolActual, pedidoDe, prefijoOpencode } from './corrida.mjs'
+import { anexar } from './compartido.mjs'
 
 /** El único modelo que corre /impl-o:o, en frentes y roles: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
@@ -447,7 +448,7 @@ export function vinculoDe(claude = process.env.CLAUDE_CODE_SESSION_ID) {
       if (!opencode) return
       anotada = true
       fs.mkdirSync(rutaRegistros(), { recursive: true })
-      fs.appendFileSync(path.join(rutaRegistros(), 'opencode-sesiones.jsonl'), `${JSON.stringify({ t: Date.now(), claude, opencode })}\n`)
+      anexar(path.join(rutaRegistros(), 'opencode-sesiones.jsonl'), `${JSON.stringify({ t: Date.now(), claude, opencode })}\n`)
     } catch {}
   }
 }

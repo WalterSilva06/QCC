@@ -46,7 +46,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { deducir, lineasDeducidas } from './verificar.mjs'
 import { esperaDe, colgadosDe } from './espera.mjs'
-import { costoEventos, mensajesDe, parteDe, lineaParte, num } from './compartido.mjs'
+import { costoEventos, mensajesDe, parteDe, lineaParte, num, anexar } from './compartido.mjs'
 
 const VENTANAS = [['5h', 'five_hour'], ['sem', 'seven_day']]
 /** Más vieja que esto (segundos), la lectura del snapshot es «sin dato». */
@@ -777,7 +777,7 @@ function fin(argv) {
       hallazgos,
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
-    fs.appendFileSync(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
+    anexar(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
     for (const f of estado) borrar(f)
   } catch (e) {
     console.log(`REGISTRO: no (${e.message})`)
@@ -839,7 +839,7 @@ function guardarDescartes(respuesta, { raiz, base }) {
   const filas = [...seccion.matchAll(/^- (.+)$/gm)]
     .filter(([, l]) => !/(fuera|ajen[oa]s?) (del|al) pedido/i.test(l))
     .flatMap(([, l]) => descarteDe(l.trim(), raiz, blobs) ?? [])
-  if (filas.length) fs.appendFileSync(rutaRegistroDescartes(), filas.map((f) => JSON.stringify(f) + '\n').join(''))
+  if (filas.length) anexar(rutaRegistroDescartes(), filas.map((f) => JSON.stringify(f) + '\n').join(''))
 }
 
 /**

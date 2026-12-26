@@ -1133,6 +1133,44 @@ test('--fin de una corrida de auditar anota la fila en registros/auditar.jsonl y
   assert.deepEqual(fila.roles.sesion.modelos, { 'claude-opus-5-5': 1 })
 })
 
+test('--fin anota la fila en su propia línea aunque el registro termine en una línea truncada', () => {
+  for (const [flujo, comando, archivo] of [
+    ['impl', '<command-name>/impl-n:n</command-name>\n<command-args>-p cambia algo</command-args>', 'impl.jsonl'],
+    ['auditar', '<command-name>/auditar-n:n</command-name>', 'auditar.jsonl'],
+  ]) {
+    const dir = repo()
+    fs.mkdirSync(path.join(dir, '.claude'))
+    fs.writeFileSync(path.join(dir, '.claude', 'qcc-implementador.json'), JSON.stringify({ verificar: [{ nombre: 'test', cmd: 'node --test' }] }))
+    const carpeta = temporal(`e2e-fin-truncado-${flujo}`)
+    const config = path.join(carpeta, 'config')
+    const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+    fs.mkdirSync(path.join(proyecto, 'memory'), { recursive: true })
+    fs.writeFileSync(path.join(proyecto, 'memory', 'MEMORY.md'), '- [x](x.md)\n')
+    const snapshot = path.join(carpeta, 'qcc-limites.json')
+    const registros = path.join(carpeta, 'registros')
+    const tmp = path.join(carpeta, 'tmp')
+    fs.mkdirSync(registros, { recursive: true })
+    fs.mkdirSync(tmp)
+    fs.writeFileSync(path.join(registros, archivo), '{"v":1,"sana":true}\n{"v":1,"t":"2026')
+    const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-1', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+    const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout.trim()
+    const reset = new Date(Date.now() + 3_600_000).toISOString()
+    fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+    correr('--inicio')
+    const t = new Date().toISOString()
+    fs.writeFileSync(path.join(proyecto, 'sesion-1.jsonl'), [
+      { type: 'user', timestamp: t, message: { content: comando } },
+      { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 9 } } },
+    ].map((e) => JSON.stringify(e)).join('\n'))
+    fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 5, reset, reset)))
+    correr('--fin', '--resultado', 'COMPLETO')
+    const lineas = fs.readFileSync(path.join(registros, archivo), 'utf8').trimEnd().split('\n')
+    assert.equal(lineas[0], '{"v":1,"sana":true}')
+    assert.equal(lineas[1], '{"v":1,"t":"2026')
+    assert.equal(JSON.parse(lineas.at(-1)).resultado, 'COMPLETO')
+  }
+})
+
 test('--informe imprime la ruta del informe de auditar junto a los registros y no crea nada', () => {
   const dir = repo()
   const sub = path.join(dir, 'sub')
@@ -1286,6 +1324,34 @@ test('--informe --areas guarda los descartes y --inicio --descartes da solo los 
   fs.rmSync(path.join(dir, 'src', 'b.js'))
   assert.match(correr(['--inicio', '--descartes']), /\nDESCARTES: ninguno$/)
   assert.ok(fs.existsSync(path.join(carpeta, 'auditorias', path.basename(dir), 'descartes.jsonl')))
+})
+
+test('--informe --areas guarda los descartes en su propia línea aunque descartes.jsonl termine truncado', () => {
+  const { dir, carpeta, tmp, iniciar, correr, agente } = auditoria('descartes-truncado')
+  const archivo = path.join(tmp, 'sesion-a.descartes.md')
+  const descartes = path.join(carpeta, 'auditorias', path.basename(dir), 'descartes.jsonl')
+  for (const r of ['src/a.js', 'tests/a.test.js']) {
+    fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true })
+    fs.writeFileSync(path.join(dir, r), `// ${r}\n`)
+  }
+  fs.mkdirSync(path.dirname(descartes), { recursive: true })
+  fs.writeFileSync(descartes, '{"v":1,"t":"2026')
+  iniciar()
+  agente('v1', 'verificador', [
+    'CONTEOS: 0 confirmados · 0 sin confirmar · 1 descartado',
+    '## Confirmados', 'ninguno',
+    '## Sin confirmar', 'ninguna',
+    '## Descartadas',
+    '- src/a.js:1 · sin test — lo cubre `a.test.js:1`',
+  ].join('\n'))
+  assert.match(correr(['--informe', '--areas']), /^INFORME: [^\n]+$/)
+  const lineas = fs.readFileSync(descartes, 'utf8').trimEnd().split('\n')
+  assert.equal(lineas[0], '{"v":1,"t":"2026')
+  const nuevo = JSON.parse(lineas.at(-1))
+  assert.equal(nuevo.texto, 'src/a.js:1 · sin test — lo cubre `a.test.js:1`')
+  assert.ok(nuevo.archivos['src/a.js'])
+  assert.ok(correr(['--inicio', '--descartes']).endsWith(`\nDESCARTES: ${archivo} (1)`))
+  assert.equal(fs.readFileSync(archivo, 'utf8'), '- src/a.js:1 · sin test — lo cubre `a.test.js:1`\n')
 })
 
 test('descarteDe reconoce archivos sin extensión y no guarda una cita con línea que no encuentra', () => {
