@@ -48,7 +48,7 @@ const COMMITEAR = rutaReal(fileURLToPath(new URL('./commitear.mjs', import.meta.
 /** Plantillas de `.env` que se versionan: van en su grupo como cualquier archivo. */
 const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template']
 /** Nombres de secretos, los mismos que el agente pone en EXCLUIDOS: `.env*`, claves y credenciales. */
-const SECRETO = /^(?:\.env.*|id_rsa.*|id_ed25519.*|credentials\.json|service[-_]?account.*\.json|[._]netrc|\.git-credentials|secrets\.ya?ml|.*\.(?:pem|key|p12|pfx|keystore|jks|kdbx|tfstate|tfstate\.backup))$/
+const SECRETO = /^(?:\.env.*|id_rsa.*|id_ed25519.*|credentials\.json|service[-_]?account.*\.json|[._]netrc|\.htpasswd|\.pgpass|\.git-credentials|secrets\.(?:ya?ml|json)|.*\.(?:pem|key|p12|p8|pfx|keystore|jks|kdbx|ppk|tfstate|tfstate\.backup))$/
 
 /**
  * Si la ruta tiene nombre de secreto (en cualquier carpeta y sin distinguir mayúsculas), salvo las plantillas de `.env`.
