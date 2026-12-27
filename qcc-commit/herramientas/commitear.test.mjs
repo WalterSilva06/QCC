@@ -124,7 +124,7 @@ test('commit + push: un commit por grupo con su mensaje exacto, sin el stage pre
 
 test('los archivos con nombre de secreto no entran aunque estén en ARCHIVOS, sueltos o dentro de una carpeta', () => {
   const { dir } = repo()
-  const enConfig = ['credentials.json', 'secrets.yml', 'secrets.json', '.netrc', '.htpasswd', '.pgpass', '.git-credentials', 'a.jks', 'b.kdbx', 'terraform.tfstate', 'service-account.json', 'AuthKey.p8', 'servidor.ppk']
+  const enConfig = ['credentials.json', 'secrets.yml', 'secrets.json', '.netrc', '.htpasswd', '.pgpass', '.pypirc', '.git-credentials', 'terraform.tfvars', 'a.jks', 'b.kdbx', 'terraform.tfstate', 'service-account.json', 'AuthKey.p8', 'servidor.ppk']
   const secretos = ['certs/server.pem', 'certs/SERVER.KEY', 'certs/tienda.p12', 'id_ed25519', '.ssh/id_rsa.pub', ...enConfig.map((f) => `config/${f}`)]
   for (const f of [...secretos, 'certs/LEEME.md']) escribir(dir, f, 'x\n')
   const r = correr(dir, 'solo', respuesta({ commits: [[['certs/', 'id_ed25519', '.ssh/', 'config/'], 'Agrega los certificados']] }))

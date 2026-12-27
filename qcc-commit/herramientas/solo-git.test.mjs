@@ -142,6 +142,8 @@ test('motivoDe niega leer un secreto o un .npmrc por su ruta, y deja pasar las p
     ['git diff HEAD -- ../.env'],
     ['git diff HEAD -- config/secrets.json'],
     ['git show HEAD:.pgpass'],
+    ['git show HEAD:.pypirc'],
+    ['git diff HEAD -- infra/terraform.tfvars'],
   ]) assert.match(motivoDe(comando, undefined, herramienta) ?? '', /tiene nombre de secreto o es un \.npmrc/, comando)
   for (const comando of [
     'git diff HEAD -- .env.example',
@@ -154,8 +156,8 @@ test('motivoDe niega leer un secreto o un .npmrc por su ruta, y deja pasar las p
 })
 
 test('esNombreSecreto: claves y credenciales en cualquier carpeta; ni las plantillas ni nombres parecidos', () => {
-  for (const ruta of ['.env', 'a/.env.local', '.netrc', '_netrc', '.git-credentials', 'a.jks', 'b.kdbx', 'infra/terraform.tfstate', 'terraform.tfstate.backup', 'service-account.json', 'service_account-prod.json', 'serviceAccount.json', 'ID_RSA', 'certs.key/', 'secrets.json', 'config/SECRETS.JSON', '.htpasswd', 'web/.pgpass', 'AuthKey_ABC.p8', 'llaves/servidor.PPK']) assert.equal(esNombreSecreto(ruta), true, ruta)
-  for (const ruta of ['.env.example', 'service-account.ts', 'terraform.tf', 'netrc.md', 'keys.ts', '.npmrc', 'secrets.json.md', 'secrets.ts', 'mis-secrets.json', 'htpasswd.md', 'pgpass.ts', 'a.p8.md', 'ppk.ts']) assert.equal(esNombreSecreto(ruta), false, ruta)
+  for (const ruta of ['.env', 'a/.env.local', '.netrc', '_netrc', '.git-credentials', 'a.jks', 'b.kdbx', 'infra/terraform.tfstate', 'terraform.tfstate.backup', 'service-account.json', 'service_account-prod.json', 'serviceAccount.json', 'ID_RSA', 'certs.key/', 'secrets.json', 'config/SECRETS.JSON', '.htpasswd', 'web/.pgpass', '.pypirc', '.PYPIRC', 'infra/terraform.tfvars', 'AuthKey_ABC.p8', 'llaves/servidor.PPK']) assert.equal(esNombreSecreto(ruta), true, ruta)
+  for (const ruta of ['.env.example', 'service-account.ts', 'terraform.tf', 'netrc.md', 'keys.ts', '.npmrc', 'secrets.json.md', 'secrets.ts', 'mis-secrets.json', 'htpasswd.md', 'pgpass.ts', 'pypirc.md', 'terraform.tfvars.example', 'prod.tfvars', 'a.p8.md', 'ppk.ts']) assert.equal(esNombreSecreto(ruta), false, ruta)
 })
 
 test('motivoDe niega lo que no es texto', () => {
