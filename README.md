@@ -280,6 +280,7 @@ Si alcanza con un solo archivo para todos, va en `.claude/qcc-implementador.md`.
 | `node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal` en la pestaña Flujos, o `node no arrancó o tardó más de 5 s; prueba «node -v» en la terminal` al buscar la carpeta personal | `node` no está en el PATH o tardó más de 20 s (5 s al buscar la carpeta personal). | Corre `node -v` en la terminal; si falla, instala Node, déjalo en el PATH y abre Claude Code de nuevo; si funciona, deja abierta la pestaña Flujos, que reintenta cada 30 s. |
 | Un flujo termina diciendo que fork mode está activo | Los subagentes perderían su modelo. | Pon `"CLAUDE_CODE_FORK_SUBAGENT": "0"` en `env` de `~/.claude/settings.json` y reinicia Claude Code. |
 | `/commit` dice que hay un merge o un rebase a medias | Seguir lo cancelaría. | Termínalo o cancélalo y repite `/commit`. |
+| `/commit` termina con `push: falló` | No hay remoto `origin`, HEAD no está en una rama, o el push fue rechazado (el remoto tiene commits que no tienes, sin permiso o sin red). | Los commits quedaron en local y repetir `/commit` no los sube; corre los comandos que da la línea `Aviso:` del cierre. |
 | Editaste un plugin y nada cambia | La sesión tiene la versión anterior cargada. | `/reload-plugins`, `/clear` (con `panel` instalado) o una sesión nueva. |
 | Moviste la carpeta del repo | El marketplace apunta a la ruta vieja. | `claude plugin marketplace remove qcc` y vuelve a [instalar](#instalar). |
 

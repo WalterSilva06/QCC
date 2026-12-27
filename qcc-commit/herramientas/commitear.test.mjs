@@ -118,6 +118,7 @@ test('commit + push: un commit por grupo con su mensaje exacto, sin el stage pre
   assert.match(r.stdout, new RegExp(`^${hash} Documenta la guía$`, 'm'))
   assert.match(r.stdout, /^- Primera$/m)
   assert.match(r.stdout, /^Rama: main · push: hecho$/m)
+  assert.doesNotMatch(r.stdout, /los commits quedaron en local/)
   assert.match(r.stdout, /^Sin commit \(posibles secretos\): \.env, \.env\.local, secretos\/clave\.pem$/m)
   assert.doesNotMatch(r.stdout, /Quedó sin commit/)
 })
@@ -312,6 +313,7 @@ test('solo commit: un archivo versionado dentro de una carpeta ignorada entra si
   assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'scripts/x.mjs')
   assert.equal(git(dir, 'status', '--short'), '')
   assert.match(r.stdout, /^Rama: main · push: no$/m)
+  assert.doesNotMatch(r.stdout, /los commits quedaron en local/)
   assert.equal(remotoTiene(remoto, 'main'), '')
 })
 
@@ -446,7 +448,38 @@ test('un push fallido devuelve 1, dice que falló y deja el commit en local', ()
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.match(r.stdout, /^Rama: main · push: falló$/m)
   assert.match(r.stdout, /^Falló: git push -u origin HEAD:/m)
+  assert.match(r.stdout, /^Aviso: los commits quedaron en local.*resuelve el fallo y corre git push -u origin HEAD; si el remoto tiene commits que no tienes, antes git pull --rebase origin main$/m)
   assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Agrega a')
+})
+
+test('un push fallido sin remoto avisa cómo agregarlo y subir', () => {
+  const { dir } = repo()
+  git(dir, 'remote', 'remove', 'origin')
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'push', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: los commits quedaron en local.*agrega el remoto con git remote add origin <url> y corre git push -u origin HEAD$/m)
+  assert.doesNotMatch(r.stdout, /git switch -c <rama>/)
+})
+
+test('un push fallido con HEAD suelto avisa cómo crear la rama y subir', () => {
+  const { dir } = repo()
+  git(dir, 'switch', '-q', '--detach')
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'push', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: los commits quedaron en local.*HEAD no está en una rama: corre git switch -c <rama> y git push -u origin HEAD$/m)
+  assert.doesNotMatch(r.stdout, /git remote add origin <url>/)
+})
+
+test('un push fallido sin remoto y con HEAD suelto avisa los tres pasos', () => {
+  const { dir } = repo()
+  git(dir, 'remote', 'remove', 'origin')
+  git(dir, 'switch', '-q', '--detach')
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'push', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Aviso: los commits quedaron en local.*agrega el remoto con git remote add origin <url>; HEAD no está en una rama: corre git switch -c <rama> y git push -u origin HEAD$/m)
 })
 
 test('una ruta que no está entre los cambios frena antes del primer commit', () => {

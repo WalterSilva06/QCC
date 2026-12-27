@@ -12,7 +12,7 @@
 // que se volvió a crear con otro contenido entra con ese contenido y un aviso, salvo que sea un secreto o esté ignorado
 // por git, que quedan sin versionar; y un archivo agregado al stage que no está en disco no frena la corrida), corta en
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
-// (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
+// (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
 // un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
 import fs from 'node:fs'
@@ -354,7 +354,19 @@ export function commitear(respuesta, modo) {
   } else if (hechos.length && modo !== 'solo') {
     const r = git(['push', '-u', 'origin', 'HEAD'])
     push = r.ok ? 'hecho' : 'falló'
-    if (!r.ok) error = `git push -u origin HEAD: ${r.salida}`
+    if (!r.ok) {
+      error = `git push -u origin HEAD: ${r.salida}`
+      const sinRemoto = !git(['remote', 'get-url', 'origin']).ok
+      const actual = git(['branch', '--show-current']).stdout.trim()
+      const pasos = sinRemoto && !actual
+        ? 'agrega el remoto con git remote add origin <url>; HEAD no está en una rama: corre git switch -c <rama> y git push -u origin HEAD'
+        : sinRemoto
+          ? 'agrega el remoto con git remote add origin <url> y corre git push -u origin HEAD'
+          : !actual
+            ? 'HEAD no está en una rama: corre git switch -c <rama> y git push -u origin HEAD'
+            : `resuelve el fallo y corre git push -u origin HEAD; si el remoto tiene commits que no tienes, antes git pull --rebase origin ${actual}`
+      avisos.push(`los commits quedaron en local y repetir /commit no los sube: ${pasos}`)
+    }
   }
   // Sin commits, la rama nueva no tiene nada: se vuelve a la de partida y se borra con -d (si tuviera commits, git se niega).
   if (ramaNueva && !hechos.length) {
