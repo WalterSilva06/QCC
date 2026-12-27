@@ -9,7 +9,7 @@
 // si <ruta> es el cwd del evento: ninguno cambia lo que corre git, y el resto se valida igual.
 // Niega todo argumento que nombra un secreto o un `.npmrc` (nombraSecreto): `git diff HEAD -- .env`, `git show HEAD:.env`.
 // Si el usuario escribió `--solo`, niega la llamada a commitear.mjs con otro modo, y con `--rama`, los que no son `rama`
-// (motivoDeModo): el modo lo pasa el modelo.
+// (motivoDeModo): el modo lo pasa el modelo. Con los flags del usuario legibles, si no incluyen `--anidados` se niega toda llamada con `--repo`.
 // Hook del plugin (`hooks/hooks.json`): corre en cada Bash y PowerShell de la sesión, y solo vigila cuando el `agent_type`
 // del evento es `commit:qcc-generador-commit` (los agentes de un plugin ignoran `hooks:` en su frontmatter). Con otro
 // agente, o sin él (la sesión principal), no hace nada: si no, bloquearía todo Bash.
@@ -306,18 +306,24 @@ function flagsDelUsuario(evento) {
 }
 
 /**
- * Decide si el modo de una llamada permitida a `commitear.mjs` es el que pidió el usuario. Sin los argumentos a la vista, no
- * se permite uno con push.
+ * Decide si el modo de una llamada permitida a `commitear.mjs` es el que pidió el usuario, y si la llamada con `--repo` a un
+ * repo anidado corresponde a `--anidados`. Sin los argumentos a la vista, no se permite uno con push.
  * @param {{ tool_input?: { command?: unknown }, transcript_path?: unknown, agent_id?: unknown }} evento
  * @returns {string | null} null si se permite; si no, el motivo del rechazo
  */
 function motivoDeModo(evento) {
-  const modo = evento.tool_input.command.match(MODO)?.[1]
+  const coincidencia = evento.tool_input.command.match(MODO)
+  const modo = coincidencia?.[1]
   if (!modo) return null
   const flags = flagsDelUsuario(evento)
   if (!flags) {
     if (modo === 'solo') return null
     return 'no pude leer los argumentos de /commit en el transcript del agente, así que no sé si el usuario pidió --solo. No se hizo ningún commit en este repo: no reintentes, termina y dilo'
+  }
+  const primera = evento.tool_input.command.split('\n', 1)[0]
+  const resto = primera.slice(coincidencia.index + coincidencia[0].length)
+  if (resto.includes(' --repo ') && !flags.includes('--anidados')) {
+    return 'El usuario no escribió --anidados: no se commitea en repos anidados. No repitas esta llamada; cierra con la salida que ya tienes'
   }
   if (flags.includes('--solo')) {
     if (modo === 'solo') return null

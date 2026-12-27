@@ -312,8 +312,11 @@ test('hook real: con --solo del usuario se niega todo modo con push, también en
       assert.equal(salida.permissionDecision, 'deny', `${argumentos} · ${modo}`)
       assert.match(salida.permissionDecisionReason, /pidió --solo.*--modo solo/)
     }
-    assert.equal(decision(argumentos, "push --repo 'anidado'", PADRE).permissionDecision, 'deny', argumentos)
-    assert.equal(decision(argumentos, "solo --repo 'anidado'", PADRE), '', argumentos)
+    const conAnidados = argumentos.startsWith('--anidados') ? argumentos : `--anidados ${argumentos}`
+    const anidado = decision(conAnidados, "push --repo 'anidado'", PADRE)
+    assert.equal(anidado.permissionDecision, 'deny', argumentos)
+    assert.match(anidado.permissionDecisionReason, /pidió --solo/, argumentos)
+    assert.equal(decision(conAnidados, "solo --repo 'anidado'", PADRE), '', argumentos)
     assert.equal(decision(argumentos, 'solo'), '', argumentos)
     assert.equal(decision(argumentos, 'solo --anidados'), '', argumentos)
   }
@@ -330,14 +333,35 @@ test('hook real: con --rama del usuario solo pasa el modo rama, también en un a
       assert.equal(salida.permissionDecision, 'deny', `${argumentos} · ${modo}`)
       assert.match(salida.permissionDecisionReason, /pidió --rama.*--modo rama/)
     }
-    assert.equal(decision(argumentos, "push --repo 'anidado'", PADRE).permissionDecision, 'deny', argumentos)
+    const conAnidados = argumentos.startsWith('--anidados') ? argumentos : `--anidados ${argumentos}`
+    const anidado = decision(conAnidados, "push --repo 'anidado'", PADRE)
+    assert.equal(anidado.permissionDecision, 'deny', argumentos)
+    assert.match(anidado.permissionDecisionReason, /pidió --rama/, argumentos)
     assert.equal(decision(argumentos, 'rama'), '', argumentos)
     assert.equal(decision(argumentos, 'rama --anidados'), '', argumentos)
-    assert.equal(decision(argumentos, "rama --repo 'anidado'", PADRE), '', argumentos)
+    assert.equal(decision(conAnidados, "rama --repo 'anidado'", PADRE), '', argumentos)
   }
   for (const argumentos of ['Documenta --rama', '--ramas x']) {
     assert.equal(decision(argumentos, 'push'), '', argumentos)
   }
+})
+
+test('hook real: sin --anidados del usuario se niega la llamada con --repo', () => {
+  for (const modo of ["push --repo 'anidado'", "solo --repo 'anidado'"]) {
+    const salida = decision('', modo, PADRE)
+    assert.equal(salida.permissionDecision, 'deny', modo)
+    assert.match(salida.permissionDecisionReason, /--anidados/, modo)
+  }
+  assert.equal(decision('--anidados', "push --repo 'anidado'", PADRE), '')
+  assert.equal(decision('--anidados --solo', "solo --repo 'anidado'", PADRE), '')
+  const conSolo = decision('--anidados --solo', "push --repo 'anidado'", PADRE)
+  assert.equal(conSolo.permissionDecision, 'deny')
+  assert.match(conSolo.permissionDecisionReason, /pidió --solo/)
+})
+
+test('hook real: un push al repo actual cuyo heredoc menciona --repo pasa sin --anidados', () => {
+  const r = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd: CWD, ...conArgumentos(''), tool_input: { command: llamada(`usa --repo 'anidado' en el texto\n${RESPUESTA}`) } }))
+  assert.equal(r.stdout, '')
 })
 
 test('hook real: sin poder leer los argumentos de /commit, un modo con push se niega y solo pasa', () => {
