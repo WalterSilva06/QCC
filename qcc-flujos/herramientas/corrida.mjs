@@ -57,8 +57,10 @@ const MARGEN_5H = 85
 const LINEAS_POR_EXPLORADOR = 2000
 const TOPE_MAPA = 60
 const ARBOL_VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
-/** Lecturas iniciales más viejas que esto (ms) son de corridas cortadas: `--inicio` las borra. */
+/** Lecturas iniciales y copias del índice de git más viejas que esto (ms) son de corridas cortadas: `--inicio` las borra. */
 const VIDA_INICIO_MS = 24 * 3600 * 1000
+/** Prefijo de las copias del índice de git en el temporal. */
+const PREFIJO_INDICE = 'qcc-impl-indice-'
 
 const configDe = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
 /** El snapshot del panel en la carpeta de la cuenta (`QCC_LIMITES` lo cambia, para los tests). */
@@ -242,7 +244,7 @@ export function arbolActual(cwd = process.cwd()) {
   let copia
   try {
     const indice = path.resolve(cwd, git(cwd, ['rev-parse', '--git-path', 'index']))
-    copia = path.join(os.tmpdir(), `qcc-impl-indice-${process.pid}-${Date.now()}`)
+    copia = path.join(os.tmpdir(), `${PREFIJO_INDICE}${process.pid}-${Date.now()}`)
     if (fs.existsSync(indice)) fs.copyFileSync(indice, copia)
     const env = { ...process.env, GIT_INDEX_FILE: copia }
     // Con --ignore-errors, salida 1: agregó todo lo demás; otra salida: no agregó nada y aborta.
@@ -618,12 +620,15 @@ function borrar(ruta, sirve = () => true) {
   } catch {}
 }
 
-/** Borra las lecturas iniciales de corridas cortadas (más de `VIDA_INICIO_MS`). */
-function limpiarViejas(dir, ahora = Date.now()) {
+/** Borra en `dir` lo que empieza por `prefijo` y tiene más de `VIDA_INICIO_MS`. */
+function limpiarViejas(dir, prefijo = '', ahora = Date.now()) {
   try {
     for (const f of fs.readdirSync(dir)) {
+      if (!f.startsWith(prefijo)) continue
       const archivo = path.join(dir, f)
-      borrar(archivo, () => ahora - fs.statSync(archivo).mtimeMs > VIDA_INICIO_MS)
+      // En Windows copyFileSync conserva el mtime del índice; una copia en uso se mide por su <ms> del nombre.
+      const creada = Number(f.startsWith(PREFIJO_INDICE) ? /-(\d+)(\.lock)?$/.exec(f)?.[1] : 0) || 0
+      borrar(archivo, () => ahora - Math.max(fs.statSync(archivo).mtimeMs, creada) > VIDA_INICIO_MS)
     }
   } catch {}
 }
@@ -641,6 +646,7 @@ function inicio(argv) {
   const lectura = leer()
   const base = arbolActual(cwd)
   limpiarViejas(dirInicio())
+  limpiarViejas(os.tmpdir(), PREFIJO_INDICE)
   // El estado de opencode que dejó una corrida cortada de esta sesión no es de esta corrida.
   limpiarEstadoOpencode()
   let error

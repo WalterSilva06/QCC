@@ -1150,6 +1150,40 @@ test('--inicio borra los archivos viejos aunque una carpeta vieja falle', () => 
   assert.equal(fs.existsSync(vieja), true)
 })
 
+test('--inicio borra las copias viejas del índice en el temporal y respeta las recientes y las ajenas', () => {
+  const dir = repo()
+  const carpeta = temporal('e2e-indice')
+  const config = path.join(carpeta, 'config')
+  const proyecto = path.join(config, 'projects', path.resolve(dir).replace(/[^a-zA-Z0-9]/g, '-'))
+  fs.mkdirSync(proyecto, { recursive: true })
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const tmp = path.join(carpeta, 'tmp')
+  fs.mkdirSync(tmp)
+  const sistema = temporal('e2e-indice-sistema')
+  const env = { ...process.env, TEMP: sistema, TMP: sistema, TMPDIR: sistema, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-indice', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  const dosDias = (Date.now() - 2 * 86_400_000) / 1000
+  for (const nombre of ['qcc-impl-indice-1-1', 'qcc-impl-indice-1-1.lock', 'otro-archivo']) {
+    const ruta = path.join(sistema, nombre)
+    fs.writeFileSync(ruta, '')
+    fs.utimesSync(ruta, dosDias, dosDias)
+  }
+  fs.writeFileSync(path.join(sistema, 'qcc-impl-indice-2-2'), '')
+  const primera = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(primera.status, 0)
+  assert.deepEqual(fs.readdirSync(sistema).sort(), ['otro-archivo', 'qcc-impl-indice-2-2'])
+  const copia = path.join(sistema, `qcc-impl-indice-3-${Date.now()}`)
+  for (const ruta of [copia, `${copia}.lock`]) {
+    fs.writeFileSync(ruta, '')
+    fs.utimesSync(ruta, dosDias, dosDias)
+  }
+  const segunda = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(segunda.status, 0)
+  assert.equal(fs.existsSync(copia), true)
+  assert.equal(fs.existsSync(`${copia}.lock`), true)
+})
+
 test('--inicio borra los estados de opencode aunque una carpeta con el nombre de uno falle', () => {
   const dir = repo()
   const carpeta = temporal('e2e-opencode')
