@@ -293,8 +293,8 @@ function rutaCorta(ruta: string, max: number): string {
   return max <= 1 ? '…' : `…${ruta.slice(ruta.length - (max - 1))}`
 }
 
-/** La línea de detalle de un agente: salida y total (la salida se omite si es 0) y su modelo. '' si no hay cifras ni modelo. */
-function detalleDe(a: AgenteVisto): string {
+/** La línea de detalle de un agente: salida y total (la salida se omite si es 0 o si con ella la línea pasa de `ancho` y hay total y modelo) y su modelo. '' si no hay cifras ni modelo. */
+function detalleDe(a: AgenteVisto, ancho: number): string {
   const total = cantidad(a.total)
   const salida = cantidad(a.salida)
   const modelo = texto(a.modelo)
@@ -302,7 +302,10 @@ function detalleDe(a: AgenteVisto): string {
 
   if (cifras === '' && modelo === '') return ''
 
-  return `  ${[cifras, modelo].filter(x => x !== '').join(' · ')}`
+  const linea = `  ${[cifras, modelo].filter(x => x !== '').join(' · ')}`
+  if (linea.length <= ancho || salida === 0 || total === 0 || modelo === '') return linea
+
+  return `  total ${tokens(total)} · ${modelo}`
 }
 
 /** La línea de detalle de un agente de opencode: solo el total (sin `sal`) y su modelo con esfuerzo, recortada a `ancho`. */
@@ -344,7 +347,7 @@ type EntradaAgente = {
  * y dentro de cada grupo el más reciente primero; los de opencode se mezclan con los de Claude por su hora de inicio dentro de cada grupo— y una
  * por archivo de los últimos `TOPE_ARCHIVOS`, el más reciente primero. El tiempo de un agente en curso corre hasta `t`; el de uno terminado queda fijo.
  * Con `opencode`, el tope `TOPE_AGENTES` vale para los dos juntos.
- * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet high»), con lo que se sepa de sus tokens y su modelo; '' si no se sabe nada.
+ * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet 5.5 high»), con lo que se sepa de sus tokens y su modelo; si no cabe en `ancho` y hay total y modelo, se omite `sal`; '' si no se sabe nada.
  * El de opencode trae solo el total y su modelo con esfuerzo, y nunca cuenta herramientas.
  * Cada archivo va relativo a `raiz` (`rutaRelativa`), con la ruta cortada por delante en un separador si no cabe, y el rol se recorta por el final
  * para dejarle a la ruta hasta la mitad de la línea.
@@ -376,7 +379,7 @@ export function resumenAgentes(
         rol: rolDeAgente(a.tipo) || 'agente',
         descripcion: a.descripcion,
         cola: ` ${duracion(fin - a.desde)} · ${a.herramientas} herr.`,
-        detalle: detalleDe(a),
+        detalle: detalleDe(a, ancho),
       },
     }
   })

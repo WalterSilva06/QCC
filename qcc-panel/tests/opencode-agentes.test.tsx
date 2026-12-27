@@ -138,7 +138,7 @@ describe('agentes de opencode (puro)', () => {
     expect(resultado.agentes.some(a => a.rol === 'corriendo-viejo' && a.glifo === '▸' && a.color === 'warning')).toBe(true)
   })
 
-  test('resumenAgentes: el detalle de opencode cabe en 40 columnas; el de Claude no cambia', () => {
+  test('resumenAgentes: el detalle de opencode cabe en 40 columnas; el de Claude sale entero a 40', () => {
     const opencodeLargo = resumenAgentes([], [], 10_000, 40, [
       opencode({ total: 999_900_000, modelo: 'DeepSeek 4.1', esfuerzo: 'xhigh' }),
     ]).agentes[0]?.detalle ?? ''
@@ -167,7 +167,7 @@ describe('agentes de opencode (puro)', () => {
       total: 100_000,
       modelo: 'Sonnet high',
     }
-    expect(resumenAgentes([claude], [], 10_000, 30).agentes[0]?.detalle).toBe('  sal 2k · total 100k · Sonnet high')
+    expect(resumenAgentes([claude], [], 10_000, 40).agentes[0]?.detalle).toBe('  sal 2k · total 100k · Sonnet high')
   })
 
   test('el detalle que mide justo el ancho sale entero y con uno menos se recorta con «…»', () => {

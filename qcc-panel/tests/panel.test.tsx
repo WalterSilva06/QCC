@@ -5051,10 +5051,22 @@ describe('agentes (puro)', () => {
     const completo: AgenteVisto = { ...viejo, id: 'a1', salida: 2_000, total: 100_000, modelo: 'Sonnet high' }
     const soloModelo: AgenteVisto = { ...viejo, id: 'a2', modelo: 'Sonnet high' }
     const sinSalida: AgenteVisto = { ...viejo, id: 'a3', salida: 0, total: 950 }
-    const detalles = resumenAgentes([viejo, completo, soloModelo, sinSalida], [], 12_000, 30).agentes.map(a => a.detalle)
+    const detalles = resumenAgentes([viejo, completo, soloModelo, sinSalida], [], 12_000, 40).agentes.map(a => a.detalle)
 
     // Del más reciente al más viejo.
     expect(detalles).toEqual(['  total 950', '  Sonnet high', '  sal 2k · total 100k · Sonnet high', ''])
+  })
+
+  test('resumenAgentes: el detalle omite la salida si con ella no cabe y hay total y modelo; sin modelo conserva la línea', () => {
+    const agente: AgenteVisto = { id: 'a1', tipo: '', descripcion: '', desde: 0, estado: 'listo', fin: 1, herramientas: 0, salida: 120_000, total: 12_300_000, modelo: 'Sonnet 5.5 medium' }
+    const detalle = (ancho: number, a: AgenteVisto = agente) => resumenAgentes([a], [], 12_000, ancho).agentes[0]?.detalle
+
+    expect(detalle(44)).toBe('  sal 120k · total 12,3M · Sonnet 5.5 medium')
+    expect(detalle(43)).toBe('  total 12,3M · Sonnet 5.5 medium')
+    expect(detalle(40)).toBe('  total 12,3M · Sonnet 5.5 medium')
+
+    const sinModelo: AgenteVisto = { ...agente, modelo: undefined }
+    expect(detalle(10, sinModelo)).toBe('  sal 120k · total 12,3M')
   })
 
   test('anotarAgente: al pasar el tope sale el terminado con el fin más antiguo, no el primero de la lista', () => {
