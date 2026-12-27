@@ -304,6 +304,53 @@ test('arbolActual y --diff incluyen lo sin seguimiento y no tocan el índice rea
   assert.equal(arbolActual(temporal('sin-git')), null)
 })
 
+test('arbolActual arma el árbol aunque git no pueda agregar una ruta', () => {
+  const dir = repo()
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'uno\ndos\n')
+  fs.writeFileSync(path.join(dir, 'z.mjs'), 'uno\ndos\ntres\n')
+  fs.mkdirSync(path.join(dir, 'embebido'))
+  git(path.join(dir, 'embebido'), 'init', '-q')
+  fs.writeFileSync(path.join(dir, 'embebido', 'dentro.mjs'), 'dentro\n')
+  const antes = git(dir, 'diff', '--cached')
+  const arbol = arbolActual(dir)
+  assert.notEqual(arbol, null)
+  assert.match(arbol, /^[0-9a-f]{40}$/)
+  const rutas = git(dir, 'ls-tree', '-r', '--name-only', arbol).split('\n')
+  assert.ok(rutas.includes('a.txt'))
+  assert.ok(rutas.includes('z.mjs'))
+  assert.equal(git(dir, 'show', `${arbol}:a.txt`), 'uno\ndos')
+  assert.deepEqual(mapaDe(dir, arbol), [
+    'MAPA: 6 líneas de texto (versionadas y sin commit, sin lockfiles):',
+    '- ./ — 6 (3 archivos)',
+  ])
+  fs.writeFileSync(path.join(dir, 'z.mjs'), 'uno\ndos\ncuatro\n')
+  const diff = spawnSync(process.execPath, [SCRIPT, '--diff', arbol], { cwd: dir, encoding: 'utf8' })
+  assert.equal(diff.status, 0, diff.stderr)
+  assert.match(diff.stdout, /^\+cuatro$/m)
+  assert.equal(git(dir, 'diff', '--cached'), antes)
+  const estado = temporal('embebido-estado')
+  const env = {
+    ...process.env,
+    QCC_LIMITES: path.join(estado, 'no-existe.json'),
+    QCC_IMPL_TMP: path.join(estado, 'tmp'),
+    CLAUDE_CONFIG_DIR: path.join(estado, 'config'),
+    FLUJOS_REGISTROS: path.join(estado, 'registros'),
+    CLAUDE_CODE_SESSION_ID: 'sesion-nueva',
+  }
+  const inicio = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(inicio.status, 0, inicio.stderr)
+  assert.match(inicio.stdout, /^BASE: [0-9a-f]{40}$/m)
+  assert.match(inicio.stdout, /^MAPA: (?!s\/d)/m)
+})
+
+test('arbolActual da null si git add aborta sin agregar nada', () => {
+  const dir = repo()
+  git(dir, 'config', 'core.autocrlf', 'true')
+  git(dir, 'config', 'core.safecrlf', 'true')
+  fs.writeFileSync(path.join(dir, 'z.mjs'), 'uno\n')
+  assert.equal(arbolActual(dir), null)
+})
+
 test('un repo sin commits ni índice da árbol, mapa, archivos y diff', () => {
   const VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
   const dir = temporal('sin-commits')

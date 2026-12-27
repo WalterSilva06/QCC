@@ -234,7 +234,9 @@ const git = (cwd, args, env = process.env) => execFileSync('git', args, { cwd, e
 
 /**
  * Árbol git del estado actual del directorio de trabajo, con los archivos sin seguimiento que `.gitignore` no excluye.
- * Usa una copia del índice en el temporal: el índice real no cambia. `null` fuera de un repo.
+ * Usa una copia del índice en el temporal: el índice real no cambia. `null` fuera de un repo o si falla `write-tree`.
+ * Una ruta que git no puede agregar queda en el árbol como está en el índice, o fuera si es nueva; si git add
+ * aborta, da `null`.
  */
 export function arbolActual(cwd = process.cwd()) {
   let copia
@@ -243,7 +245,8 @@ export function arbolActual(cwd = process.cwd()) {
     copia = path.join(os.tmpdir(), `qcc-impl-indice-${process.pid}-${Date.now()}`)
     if (fs.existsSync(indice)) fs.copyFileSync(indice, copia)
     const env = { ...process.env, GIT_INDEX_FILE: copia }
-    git(cwd, ['add', '-A'], env)
+    // Con --ignore-errors, salida 1: agregó todo lo demás; otra salida: no agregó nada y aborta.
+    try { git(cwd, ['add', '-A', '--ignore-errors'], env) } catch (e) { if (e.status !== 1) throw e }
     return git(cwd, ['write-tree'], env)
   } catch {
     return null
