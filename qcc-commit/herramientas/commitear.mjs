@@ -11,7 +11,7 @@
 // del índice con git rm --cached vuelve a salir en su grupo, también desde una subcarpeta; el origen de un renombre
 // que se volvió a crear con otro contenido entra con ese contenido y un aviso, salvo que sea un secreto o esté ignorado
 // por git, que quedan sin versionar; y un archivo agregado al stage que no está en disco no frena la corrida), corta en
-// el primer fallo (sin ningún commit hecho, el stage vuelve a como estaba), revisa lo que quedó sin commit, hace el push
+// el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
 // (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
 // un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
@@ -269,6 +269,8 @@ export function commitear(respuesta, modo) {
   // Los repos git ajenos que quedaron fuera de los grupos: se avisan una vez y no se cuentan como «no debía».
   const reposSeparados = new Set()
   let stagePrevio = null
+  // La rama que creó esta corrida y de dónde partió (ref completa; vacía con HEAD suelto).
+  let ramaNueva = null
   const correr = () => {
     const enCurso = operacionEnCurso()
     if (enCurso) return fallo(enCurso, 'termínalo o cancélalo y corre /commit de nuevo (no toqué git)')
@@ -299,8 +301,11 @@ export function commitear(respuesta, modo) {
       avisos.push(`${r} es otro repo git sin ignorar: no lo agregué (súmalo a .gitignore para usar --anidados, o como submódulo)`)
     }
     if (modo === 'rama') {
+      const previa = git(['symbolic-ref', '-q', 'HEAD']).stdout.trim()
       const primero = git(['switch', '-c', respuesta.rama])
-      if (!primero.ok && !git(['switch', '-c', `${respuesta.rama}-2`]).ok) return fallo(`git switch -c ${respuesta.rama}`, primero.salida)
+      const nombre = primero.ok ? respuesta.rama : `${respuesta.rama}-2`
+      if (!primero.ok && !git(['switch', '-c', nombre]).ok) return fallo(`git switch -c ${respuesta.rama}`, primero.salida)
+      ramaNueva = { nombre, previa, conHead }
     }
     for (const g of grupos) {
       for (const s of g.sacados) if (!excluidos.includes(s)) excluidos.push(s)
@@ -350,6 +355,12 @@ export function commitear(respuesta, modo) {
     const r = git(['push', '-u', 'origin', 'HEAD'])
     push = r.ok ? 'hecho' : 'falló'
     if (!r.ok) error = `git push -u origin HEAD: ${r.salida}`
+  }
+  // Sin commits, la rama nueva no tiene nada: se vuelve a la de partida y se borra con -d (si tuviera commits, git se niega).
+  if (ramaNueva && !hechos.length) {
+    let r = ramaNueva.previa ? git(['symbolic-ref', 'HEAD', ramaNueva.previa]) : git(['switch', '-q', '--detach'])
+    if (r.ok && ramaNueva.conHead) r = git(['branch', '-q', '-d', ramaNueva.nombre])
+    if (!r.ok) avisos.push(`quedó la rama ${ramaNueva.nombre}, sin commits de esta corrida: ${r.salida}`)
   }
 
   const resto = pendientes().filter((f) => !sinSeguir.includes(f))
