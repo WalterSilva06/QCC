@@ -271,6 +271,12 @@ function conArgumentos(argumentos) {
   return { transcript_path: `${sesion}.jsonl`, agent_id: 'a1' }
 }
 
+/** Decisión de la guardia para una llamada con ese modo y los argumentos del usuario; undefined si pasa sin salida. */
+function decision(argumentos, modo, cwd = CWD) {
+  const { stdout } = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd, ...conArgumentos(argumentos), tool_input: { command: llamada(RESPUESTA, { modo }) } }))
+  return stdout && JSON.parse(stdout).hookSpecificOutput
+}
+
 test('hook real: Bash con git push se niega', () => {
   const r = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', tool_input: { command: 'git push' } }))
   const salida = JSON.parse(r.stdout)
@@ -297,10 +303,6 @@ test('hook real: la llamada del agente a commitear.mjs pasa en Bash y se niega e
 })
 
 test('hook real: con --solo del usuario se niega todo modo con push, también en un anidado, y el modo solo pasa', () => {
-  const decision = (argumentos, modo, cwd = CWD) => {
-    const { stdout } = correr(JSON.stringify({ agent_type: AGENTE, tool_name: 'Bash', cwd, ...conArgumentos(argumentos), tool_input: { command: llamada(RESPUESTA, { modo }) } }))
-    return stdout && JSON.parse(stdout).hookSpecificOutput
-  }
   for (const argumentos of ['--solo', '--solo Menú limpio, sin el HUD', '--solo --anidados Arregla x', '--anidados --solo Arregla "x"', '--anidados\n--solo x']) {
     for (const modo of ['push', 'rama', 'push --anidados']) {
       const salida = decision(argumentos, modo)
@@ -316,6 +318,23 @@ test('hook real: con --solo del usuario se niega todo modo con push, también en
     for (const modo of ['push', 'push --anidados']) assert.equal(decision(argumentos, modo), '', `${argumentos} · ${modo}`)
   }
   assert.equal(decision('--rama --anidados solo el menú', 'rama'), '')
+})
+
+test('hook real: con --rama del usuario solo pasa el modo rama, también en un anidado', () => {
+  for (const argumentos of ['--rama', '--rama x', '--rama --anidados Arregla x', '--anidados --rama x']) {
+    for (const modo of ['push', 'solo', 'push --anidados']) {
+      const salida = decision(argumentos, modo)
+      assert.equal(salida.permissionDecision, 'deny', `${argumentos} · ${modo}`)
+      assert.match(salida.permissionDecisionReason, /pidió --rama.*--modo rama/)
+    }
+    assert.equal(decision(argumentos, "push --repo 'anidado'", PADRE).permissionDecision, 'deny', argumentos)
+    assert.equal(decision(argumentos, 'rama'), '', argumentos)
+    assert.equal(decision(argumentos, 'rama --anidados'), '', argumentos)
+    assert.equal(decision(argumentos, "rama --repo 'anidado'", PADRE), '', argumentos)
+  }
+  for (const argumentos of ['Documenta --rama', '--ramas x']) {
+    assert.equal(decision(argumentos, 'push'), '', argumentos)
+  }
 })
 
 test('hook real: sin poder leer los argumentos de /commit, un modo con push se niega y solo pasa', () => {

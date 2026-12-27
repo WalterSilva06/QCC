@@ -8,7 +8,8 @@
 // los metacaracteres de shell entre comillas simples (`'app/(auth)/[id]/page.tsx'`) y un `cd <ruta> &&` (o `;`) inicial
 // si <ruta> es el cwd del evento: ninguno cambia lo que corre git, y el resto se valida igual.
 // Niega todo argumento que nombra un secreto o un `.npmrc` (nombraSecreto): `git diff HEAD -- .env`, `git show HEAD:.env`.
-// Si el usuario escribió `--solo`, niega la llamada a commitear.mjs con otro modo (motivoDeModo): el modo lo pasa el modelo.
+// Si el usuario escribió `--solo`, niega la llamada a commitear.mjs con otro modo, y con `--rama`, los que no son `rama`
+// (motivoDeModo): el modo lo pasa el modelo.
 // Hook del plugin (`hooks/hooks.json`): corre en cada Bash y PowerShell de la sesión, y solo vigila cuando el `agent_type`
 // del evento es `commit:qcc-generador-commit` (los agentes de un plugin ignoran `hooks:` en su frontmatter). Con otro
 // agente, o sin él (la sesión principal), no hace nada: si no, bloquearía todo Bash.
@@ -40,8 +41,8 @@ const CD = /^\s*cd\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))\s*(?:&&|;)\s*/
 const LLAMADA = /^node "([^"$`]*[^"$`\\/])" --modo (?:push|solo|rama)(?: --anidados| --repo (?:"([^"$`]*[^"$`\\/])"|'([^']*[^'\\/])'))? <<'RESPUESTA'$/
 // `git -C <ruta>` al principio del comando: la ruta entre comillas simples, dobles o sin comillas, seguida de un espacio.
 const GIT_C = /^git\s+-C\s+(?:'([^']*)'|"([^"]*)"|([^\s'"]+))(?=\s|$)/
-// Una llamada ya validada por LLAMADA cuyo modo hace push.
-const CON_PUSH = /^node "[^"]*" --modo (?:push|rama) /
+/** El modo de una llamada ya validada por LLAMADA */
+const MODO = /^node "[^"]*" --modo (push|solo|rama)(?= )/
 // La línea de argumentos de la skill y sus primeras palabras que son flags; lo que sigue es el por qué del cambio.
 const FLAGS = /^\*\*Argumentos:\*\*\s*((?:--(?:solo|rama|anidados)\s+)*)/m
 const COMMITEAR = rutaReal(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
@@ -305,15 +306,24 @@ function flagsDelUsuario(evento) {
 }
 
 /**
- * Decide si una llamada permitida a `commitear.mjs` puede hacer push. Sin los argumentos a la vista, no puede.
+ * Decide si el modo de una llamada permitida a `commitear.mjs` es el que pidió el usuario. Sin los argumentos a la vista, no
+ * se permite uno con push.
  * @param {{ tool_input?: { command?: unknown }, transcript_path?: unknown, agent_id?: unknown }} evento
  * @returns {string | null} null si se permite; si no, el motivo del rechazo
  */
 function motivoDeModo(evento) {
-  if (!CON_PUSH.test(evento.tool_input.command)) return null
+  const modo = evento.tool_input.command.match(MODO)?.[1]
+  if (!modo) return null
   const flags = flagsDelUsuario(evento)
-  if (!flags) return 'no pude leer los argumentos de /commit en el transcript del agente, así que no sé si el usuario pidió --solo. No se hizo ningún commit en este repo: no reintentes, termina y dilo'
-  if (flags.includes('--solo')) return 'el usuario pidió --solo, sin push. No se hizo ningún commit en este repo: repite la misma llamada, idéntica salvo --modo solo'
+  if (!flags) {
+    if (modo === 'solo') return null
+    return 'no pude leer los argumentos de /commit en el transcript del agente, así que no sé si el usuario pidió --solo. No se hizo ningún commit en este repo: no reintentes, termina y dilo'
+  }
+  if (flags.includes('--solo')) {
+    if (modo === 'solo') return null
+    return 'el usuario pidió --solo, sin push. No se hizo ningún commit en este repo: repite la misma llamada, idéntica salvo --modo solo'
+  }
+  if (flags.includes('--rama') && modo !== 'rama') return 'el usuario pidió --rama, commits en una rama nueva. No se hizo ningún commit en este repo: repite la misma llamada con --modo rama y, si tu respuesta no la trae, una línea RAMA: <tipo>/<tema> después de ALCANCE'
   return null
 }
 
