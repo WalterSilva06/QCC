@@ -12,8 +12,8 @@
 // que se volvió a crear con otro contenido entra con ese contenido y un aviso, salvo que sea un secreto o esté ignorado
 // por git, que quedan sin versionar; y un archivo agregado al stage que no está en disco no frena la corrida), corta en
 // el primer fallo (sin ningún commit hecho, el stage vuelve a como estaba), revisa lo que quedó sin commit, hace el push
-// (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto ni un .npmrc con un
-// token literal (esSecreto), ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
+// (salvo modo solo), imprime el cierre y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
+// token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
 // un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
 import fs from 'node:fs'
 import os from 'node:os'
@@ -163,30 +163,51 @@ function operacionEnCurso() {
 }
 
 /**
+ * Las rutas de los submódulos declarados en `.gitmodules` del repo, relativas al cwd y con `/`.
+ * @returns {string[]}
+ */
+function submodulos() {
+  const raiz = git(['rev-parse', '--show-toplevel']).stdout.trim()
+  if (!raiz) return []
+  const r = git(['config', '-z', '-f', path.join(raiz, '.gitmodules'), '--get-regexp', '\\.path$'])
+  if (!r.ok) return []
+  const cwd = fs.realpathSync.native(process.cwd())
+  const real = fs.realpathSync.native(raiz)
+  return r.stdout.split('\0').filter(Boolean).map((entrada) => {
+    const valor = entrada.slice(entrada.indexOf('\n') + 1)
+    return path.relative(cwd, path.resolve(real, valor)).split(path.sep).join('/')
+  })
+}
+
+/**
  * Abre las rutas de un grupo en archivos versionados y nuevos, sin los excluidos ni los que tienen nombre de secreto. Un
  * renombre en stage llega como `viejo -> nuevo`, igual que en `git status`, y se abre en sus dos rutas salvo que la ruta
  * entera exista en disco. Una carpeta vieja junto a su carpeta nueva (`viejo/` y `nuevo/`) abre todo lo borrado y todo lo
- * agregado, que git muestra como renombres. Un secreto borrado o sacado del índice (`sinSeguir`) sí entra: su commit no
- * agrega contenido, lo deja de versionar. Una ruta agregada al índice que no está en disco (`yaBorrados`), o una
- * carpeta que contiene alguna, no cuenta en `faltan`.
+ * agregado, que git muestra como renombres. Los nuevos que son otro repo git sin ignorar (terminan en `/`) y no están en
+ * `.gitmodules` salen en `repos`, no en `nuevos`. Un secreto borrado o sacado del índice (`sinSeguir`) sí entra: su
+ * commit no agrega contenido, lo deja de versionar. Una ruta agregada al índice que no está en disco (`yaBorrados`), o
+ * una carpeta que contiene alguna, no cuenta en `faltan`.
  * @param {string[]} archivos
  * @param {string[]} excluidos
  * @param {string[]} sinSeguir
  * @param {string[]} yaBorrados
- * @returns {{ versionados: string[], nuevos: string[], sacados: string[], faltan: string[] }}
+ * @returns {{ versionados: string[], nuevos: string[], repos: string[], sacados: string[], faltan: string[] }}
  */
 function abrir(archivos, excluidos, sinSeguir, yaBorrados) {
   const rutas = archivos.flatMap((a) => (fs.existsSync(a) ? [a] : a.split(' -> ')))
   const fuera = (f) => (esSecreto(f) && fs.existsSync(f) && !sinSeguir.includes(f)) || estaExcluida(f, excluidos)
   const sacados = rutas.filter(fuera)
   const pedidas = rutas.filter((a) => !sacados.includes(a))
-  if (!pedidas.length) return { versionados: [], nuevos: [], sacados, faltan: [] }
+  if (!pedidas.length) return { versionados: [], nuevos: [], repos: [], sacados, faltan: [] }
   const todos = { versionados: listar(pedidas, false), nuevos: listar(pedidas, true) }
+  const declarados = new Set(submodulos())
+  const repos = todos.nuevos.filter((f) => f.endsWith('/') && !declarados.has(f.slice(0, -1)) && !fuera(f))
+  const nuevos = todos.nuevos.filter((f) => !fuera(f) && !repos.includes(f))
   const cae = (f, a) => f === a || f.startsWith(a.endsWith('/') ? a : a + '/')
-  // Un secreto que no está en disco ni versionado no frena la corrida: no hay nada que commitear.
+  // Un secreto que no está en disco ni versionado no frena la corrida: no hay nada que commitear. Un repo separado cuenta como encontrado.
   const faltan = pedidas.filter((a) => !esSecreto(a) && !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)) && !yaBorrados.some((f) => cae(f, a)))
   for (const f of [...todos.versionados, ...todos.nuevos]) if (fuera(f) && !sacados.includes(f)) sacados.push(f)
-  return { versionados: todos.versionados.filter((f) => !fuera(f)), nuevos: todos.nuevos.filter((f) => !fuera(f)), sacados, faltan }
+  return { versionados: todos.versionados.filter((f) => !fuera(f)), nuevos, repos, sacados, faltan }
 }
 
 /** Las rutas de `git status --short -uall`, sin el código de estado ni comillas (de un renombre, la nueva). */
@@ -245,6 +266,8 @@ export function commitear(respuesta, modo) {
   // Lo agregado al índice que no está en disco desaparece con el reset.
   const yaBorrados = agregados.filter((f) => !fs.existsSync(f))
   const recreadosHechos = new Set()
+  // Los repos git ajenos que quedaron fuera de los grupos: se avisan una vez y no se cuentan como «no debía».
+  const reposSeparados = new Set()
   let stagePrevio = null
   const correr = () => {
     const enCurso = operacionEnCurso()
@@ -270,6 +293,11 @@ export function commitear(respuesta, modo) {
     }
     const faltan = grupos.flatMap((g) => g.faltan)
     if (faltan.length) return fallo('rutas que no están entre los cambios', faltan.join(', '))
+    for (const g of grupos) for (const r of g.repos) {
+      if (reposSeparados.has(r)) continue
+      reposSeparados.add(r)
+      avisos.push(`${r} es otro repo git sin ignorar: no lo agregué (súmalo a .gitignore para usar --anidados, o como submódulo)`)
+    }
     if (modo === 'rama') {
       const primero = git(['switch', '-c', respuesta.rama])
       if (!primero.ok && !git(['switch', '-c', `${respuesta.rama}-2`]).ok) return fallo(`git switch -c ${respuesta.rama}`, primero.salida)
@@ -326,7 +354,7 @@ export function commitear(respuesta, modo) {
 
   const resto = pendientes().filter((f) => !sinSeguir.includes(f))
   const secretos = resto.filter((f) => esSecreto(f) || estaExcluida(f, excluidos))
-  const noDebia = resto.filter((f) => !secretos.includes(f))
+  const noDebia = resto.filter((f) => !secretos.includes(f) && !reposSeparados.has(f))
   if (hechos.length) {
     lineas.push('```')
     hechos.forEach((h, i) => lineas.push(...(i ? [''] : []), `${h.hash} ${h.resumen}`, ...h.vinetas.map((v) => `- ${v}`)))
