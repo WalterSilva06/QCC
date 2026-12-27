@@ -1091,3 +1091,31 @@ test('por un junction, un submódulo declarado en .gitmodules se reconoce y entr
   assert.match(git(g.dir, 'ls-tree', '-r', 'HEAD'), /^160000 commit [0-9a-f]+[\t ]sub$/m)
   assert.doesNotMatch(r.stdout, /es otro repo git sin ignorar/)
 })
+
+test('una lista de rutas de más de 1 MiB se commitea entera', () => {
+  const { dir } = repo()
+  fs.mkdirSync(path.join(dir, 'nueva'))
+  const rutas = []
+  for (let i = 0; i < 6500; i++) {
+    const nombre = `${'x'.repeat(160)}${String(i).padStart(5, '0')}`
+    rutas.push(`nueva/${nombre}`)
+    fs.writeFileSync(path.join(dir, 'nueva', nombre), '')
+  }
+  assert.ok(rutas.reduce((suma, ruta) => suma + ruta.length, 0) > 1024 * 1024)
+  const r = correr(dir, 'solo', respuesta({ commits: [[['nueva/'], 'Agrega nueva']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '2')
+  assert.equal(git(dir, 'status', '--short'), '')
+  assert.doesNotMatch(r.stdout, /Falló|Quedó sin commit/)
+})
+
+test('un hook pre-commit que imprime más de 1 MiB no mata el commit', () => {
+  const { dir } = repo()
+  const hook = path.join(dir, '.git/hooks/pre-commit')
+  fs.writeFileSync(hook, '#!/bin/sh\nhead -c 1500000 /dev/zero | tr \'\\0\' x\nexit 0\n')
+  fs.chmodSync(hook, 0o755)
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Agrega a')
+})

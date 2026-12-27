@@ -104,13 +104,13 @@ const esSecreto = (ruta) => esNombreSecreto(ruta) || esNpmrcConToken(ruta)
 const estaExcluida = (ruta, excluidos) => excluidos.some((e) => ruta === e || (e.endsWith('/') && ruta.startsWith(e)))
 
 /**
- * Corre git sin shell.
+ * Corre git sin shell. Con el tope por defecto de Node (1 MiB), una lista larga de rutas o un hook que imprime mucho mataría a git a mitad del paso.
  * @param {string[]} args
  * @param {string} [input]
  * @returns {{ ok: boolean, stdout: string, salida: string }}
  */
 function git(args, input) {
-  const r = spawnSync('git', args, { encoding: 'utf8', input })
+  const r = spawnSync('git', args, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 })
   const salida = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || (r.error?.message ?? '')
   return { ok: r.status === 0, stdout: r.stdout ?? '', salida }
 }
