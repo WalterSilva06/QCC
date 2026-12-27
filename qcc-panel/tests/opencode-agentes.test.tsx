@@ -65,7 +65,7 @@ describe('agentes de opencode (puro)', () => {
     const archivos: ArchivoTocado[] = [{ ruta: 'a.ts', veces: 1, agente: 'principal', t: 1 }]
     const resultado = resumenAgentes(claude, archivos, 10_000, 40, agentesOpencode)
 
-    expect(resultado.resumen).toBe('5 agentes · 2 corriendo · 4 herramientas')
+    expect(resultado.resumen).toBe('5 agentes · 2 corriendo · 1 con fallo · 4 herramientas')
     expect(resultado.agentes.map(a => a.rol)).toEqual(['agente', 'agente', 'Arreglo', 'Caído', 'trabajador'])
     expect(resultado.agentes).toEqual([
       { glifo: '▸', color: 'warning', rol: 'agente', descripcion: '', cola: ' 2 s · 1 herr.', detalle: '' },
@@ -78,6 +78,18 @@ describe('agentes de opencode (puro)', () => {
       expect('herramientas' in linea).toBe(false)
     }
     expect(resumenAgentes(claude, archivos, 10_000, 40, [])).toEqual(resumenAgentes(claude, archivos, 10_000, 40))
+  })
+
+  test('resumenAgentes: cuenta los fallidos de Claude y de opencode, y el que espera aparte', () => {
+    const claude: AgenteVisto[] = [
+      { id: 'c1', tipo: 'Explore', descripcion: 'Falló', desde: 1_000, estado: 'fallo', fin: 2_000, herramientas: 2 },
+      { id: 'c2', tipo: 'Plan', descripcion: 'Espera', desde: 2_000, estado: 'corriendo', herramientas: 1, espera: 'fila' },
+    ]
+    const agentesOpencode = [
+      opencode({ id: 'o1', titulo: 'Caído', desde: 3_000, estado: 'fallo', fin: 4_000 }),
+    ]
+
+    expect(resumenAgentes(claude, [], 10_000, 40, agentesOpencode).resumen).toBe('3 agentes · 0 corriendo · 1 esperando · 2 con fallo · 3 herramientas')
   })
 
   test('resumenAgentes: un agente de opencode en curso sale antes que uno de Claude ya listo aunque haya empezado antes', () => {

@@ -87,23 +87,24 @@
   <rect x="478" y="113" width="30" height="10" class="ok"/><rect x="508" y="113" width="90" height="10" class="vacio"/>
   <text x="630" y="122" class="ok b fin">23%</text><text x="638" y="122" class="dim">3 d 5 h</text>
 
-  <rect x="422" y="146" width="364" height="232" rx="10" fill="none" stroke="#7aa2f7" stroke-width="1.5"/>
-  <text x="436" y="168" class="azul b">4 agentes · 1 corriendo · 29 herramientas</text>
-  <text x="436" y="192"><tspan class="warn">▸ </tspan><tspan class="b">revisor</tspan></text><text x="772" y="192" class="dim fin">1 min 12 s · 6 herr.</text>
-  <text x="436" y="208" class="dim">  Revisar el cambio</text>
-  <text x="436" y="224" class="dim">  sal 2,1k · total 240k · Opus 5.5 xhigh</text>
-  <text x="436" y="244"><tspan class="ok">✓ </tspan><tspan class="b">asesor</tspan></text><text x="772" y="244" class="dim fin">53 s · 11 herr.</text>
-  <text x="436" y="260" class="dim">  Asesorar el enfoque</text>
-  <text x="436" y="276" class="dim">  sal 3k · total 410k · Opus 5.5 high</text>
-  <text x="436" y="296"><tspan class="ok">✓ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="296" class="dim fin">41 s · 11 herr.</text>
-  <text x="436" y="312" class="dim">  Explorar qcc-commit</text>
-  <text x="436" y="328" class="dim">  sal 1,9k · total 180k · Haiku 5.5 low</text>
-  <text x="436" y="348"><tspan class="error">✗ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="348" class="dim fin">8 s · 1 herr.</text>
-  <text x="436" y="364" class="dim">  Explorar qcc-panel</text>
+  <rect x="422" y="146" width="364" height="248" rx="10" fill="none" stroke="#7aa2f7" stroke-width="1.5"/>
+  <text x="436" y="168" class="azul b">4 agentes · 1 corriendo · 1 con fallo · 29</text>
+  <text x="436" y="184" class="azul b">herramientas</text>
+  <text x="436" y="208"><tspan class="warn">▸ </tspan><tspan class="b">revisor</tspan></text><text x="772" y="208" class="dim fin">1 min 12 s · 6 herr.</text>
+  <text x="436" y="224" class="dim">  Revisar el cambio</text>
+  <text x="436" y="240" class="dim">  sal 2,1k · total 240k · Opus 5.5 xhigh</text>
+  <text x="436" y="260"><tspan class="ok">✓ </tspan><tspan class="b">asesor</tspan></text><text x="772" y="260" class="dim fin">53 s · 11 herr.</text>
+  <text x="436" y="276" class="dim">  Asesorar el enfoque</text>
+  <text x="436" y="292" class="dim">  sal 3k · total 410k · Opus 5.5 high</text>
+  <text x="436" y="312"><tspan class="ok">✓ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="312" class="dim fin">41 s · 11 herr.</text>
+  <text x="436" y="328" class="dim">  Explorar qcc-commit</text>
+  <text x="436" y="344" class="dim">  sal 1,9k · total 180k · Haiku 5.5 low</text>
+  <text x="436" y="364"><tspan class="error">✗ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="364" class="dim fin">8 s · 1 herr.</text>
+  <text x="436" y="380" class="dim">  Explorar qcc-panel</text>
 
-  <rect x="422" y="388" width="364" height="96" rx="10" fill="none" stroke="#5fb871" stroke-width="1.5"/>
-  <text x="436" y="410" class="ok b">Archivos tocados</text>
-  <text x="436" y="432"><tspan>README.md</tspan><tspan class="dim"> ×4 · principal</tspan></text>
-  <text x="436" y="450"><tspan>docs/img/panel.svg</tspan><tspan class="dim"> ×2 · principal</tspan></text>
-  <text x="436" y="468"><tspan>AGENTS.md</tspan><tspan class="dim"> ×1 · principal</tspan></text>
+  <rect x="422" y="404" width="364" height="96" rx="10" fill="none" stroke="#5fb871" stroke-width="1.5"/>
+  <text x="436" y="426" class="ok b">Archivos tocados</text>
+  <text x="436" y="448"><tspan>README.md</tspan><tspan class="dim"> ×4 · principal</tspan></text>
+  <text x="436" y="466"><tspan>docs/img/panel.svg</tspan><tspan class="dim"> ×2 · principal</tspan></text>
+  <text x="436" y="484"><tspan>AGENTS.md</tspan><tspan class="dim"> ×1 · principal</tspan></text>
 </svg>

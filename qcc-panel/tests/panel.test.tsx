@@ -4953,7 +4953,7 @@ describe('agentes (puro)', () => {
     ]
 
     expect(resumenAgentes(agentes, archivos, 12_000, 30)).toEqual({
-      resumen: '3 agentes · 1 corriendo · 12 herramientas',
+      resumen: '3 agentes · 1 corriendo · 1 con fallo · 12 herramientas',
       agentes: [
         { glifo: '▸', color: 'warning', rol: 'agente', descripcion: '', cola: ' 10 s · 0 herr.', detalle: '' },
         { glifo: '✗', color: 'error', rol: 'Explore', descripcion: 'Buscar', cola: ' 0 s · 5 herr.', detalle: '' },
@@ -5208,7 +5208,7 @@ describe('agentes en el panel', () => {
 
     const textos = await deAgentes(ui)
     expect(textos.slice(0, 9)).toEqual([
-      '2 agentes · 0 corriendo · 4 herramientas',
+      '2 agentes · 0 corriendo · 1 con fallo · 4 herramientas',
       '✗ ',
       'Explore',
       ' 0 s · 1 herr.',
@@ -5292,7 +5292,7 @@ describe('agentes en el panel', () => {
     abrir()
     expect(await vuelo).toBeInstanceOf(Error)
     expect((await deAgentes(ui)).slice(0, 9)).toEqual([
-      '2 agentes · 1 corriendo · 0 herramientas',
+      '2 agentes · 1 corriendo · 1 con fallo · 0 herramientas',
       '▸ ',
       'revisor',
       ' 3 s · 0 herr.',
@@ -5417,7 +5417,7 @@ describe('agentes en el panel', () => {
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).message).toMatch(/turn\.step/)
     expect((error as Error).message).not.toMatch(/panel/i)
-    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 0 herramientas', '✗ '])
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 con fallo · 0 herramientas', '✗ '])
 
     // Otra petición suya que pide herramienta lo devuelve a ▸.
     modelo.fallan.clear()
@@ -6035,7 +6035,7 @@ describe('opencode en el panel', () => {
     const nodos = await dibujar($, 'agentes')
 
     expect(textosDesde(nodos, 'agentes')).toEqual([
-      '4 agentes · 2 corriendo · 0 herramientas',
+      '4 agentes · 2 corriendo · 1 con fallo · 0 herramientas',
       '▸ ',
       'agente',
       ' 10 s',

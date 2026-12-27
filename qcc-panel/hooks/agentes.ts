@@ -339,8 +339,8 @@ type EntradaAgente = {
 }
 
 /**
- * Lo que dibuja la pestaña, en la hora `t` y con `ancho` columnas: el resumen («3 agentes · 1 corriendo · 1 esperando · 12 herramientas»; «esperando»
- * sale solo si hay alguno y no cuenta en «corriendo»), una línea por agente —primero los que están en curso o esperando y después los terminados,
+ * Lo que dibuja la pestaña, en la hora `t` y con `ancho` columnas: el resumen («3 agentes · 1 corriendo · 1 esperando · 1 con fallo · 12 herramientas»; «esperando»
+ * sale solo si hay alguno y no cuenta en «corriendo», y «con fallo» sale solo si hay alguno), una línea por agente —primero los que están en curso o esperando y después los terminados,
  * y dentro de cada grupo el más reciente primero; los de opencode se mezclan con los de Claude por su hora de inicio dentro de cada grupo— y una
  * por archivo de los últimos `TOPE_ARCHIVOS`, el más reciente primero. El tiempo de un agente en curso corre hasta `t`; el de uno terminado queda fijo.
  * Con `opencode`, el tope `TOPE_AGENTES` vale para los dos juntos.
@@ -417,6 +417,7 @@ export function resumenAgentes(
   entradas = [...entradas.filter(e => !e.terminado), ...entradas.filter(e => e.terminado)]
   const corriendo = entradas.filter(e => !e.terminado && !e.esperando).length
   const esperando = entradas.filter(e => e.esperando).length
+  const fallidos = entradas.filter(e => e.linea.glifo === '✗').length
   const herramientas = entradas.reduce((suma, e) => suma + e.herramientas, 0)
   const hayClaude = entradas.some(e => e.esClaude)
   const mostrarHerramientas = opencode.length === 0 || hayClaude
@@ -424,6 +425,7 @@ export function resumenAgentes(
     `${entradas.length} ${entradas.length === 1 ? 'agente' : 'agentes'}`,
     `${corriendo} corriendo`,
     ...(esperando > 0 ? [`${esperando} esperando`] : []),
+    ...(fallidos > 0 ? [`${fallidos} con fallo`] : []),
     ...(mostrarHerramientas ? [`${herramientas} ${herramientas === 1 ? 'herramienta' : 'herramientas'}`] : []),
   ].join(' · ')
 
