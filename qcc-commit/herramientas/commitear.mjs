@@ -14,7 +14,7 @@
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
 // (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
-// un paso de git y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
+// un paso de git o una entrada de EXCLUIDOS no existe, y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -100,8 +100,27 @@ function esNpmrcConToken(ruta) {
 /** Si el contenido de la ruta no se commitea por ser un secreto: por su nombre o, en un `.npmrc`, por su contenido. */
 const esSecreto = (ruta) => esNombreSecreto(ruta) || esNpmrcConToken(ruta)
 
-/** Si la ruta está en `excluidos`, tal cual o dentro de una carpeta excluida (`dir/`). */
-const estaExcluida = (ruta, excluidos) => excluidos.some((e) => ruta === e || (e.endsWith('/') && ruta.startsWith(e)))
+/**
+ * Si la ruta está en `excluidos` o dentro de una de sus entradas. Cada entrada vale como archivo y como carpeta, con o sin barra final.
+ * @param {string} ruta
+ * @param {string[]} excluidos
+ * @returns {boolean}
+ */
+const estaExcluida = (ruta, excluidos) => excluidos.some((e) => {
+  const base = e.replace(/\/+$/, '')
+  return ruta === base || ruta.startsWith(base + '/')
+})
+
+/**
+ * Si una entrada de EXCLUIDOS, sola o con una nota final ` (…)`, nombra un secreto que ya queda fuera por su nombre. Una ruta con
+ * otros signos o una entrada que menciona una plantilla de `.env` puede referirse a un archivo que entraría al commit: no cuenta.
+ * @param {string} entrada
+ * @returns {boolean}
+ */
+function esSecretoExcluido(entrada) {
+  const ruta = entrada.replace(/\s+\([^()]*\)$/, '')
+  return /^[\p{L}\p{N}._/-]+$/u.test(ruta) && esNombreSecreto(ruta) && !/\.env\.(?:example|sample|template)/i.test(entrada)
+}
 
 /**
  * Corre git sin shell. Con el tope por defecto de Node (1 MiB), una lista larga de rutas o un hook que imprime mucho mataría a git a mitad del paso.
@@ -226,10 +245,10 @@ export function commitear(respuesta, modo) {
   if (respuesta.sinCambios) return { texto: 'sin cambios', codigo: 0 }
   const lineas = []
   const avisos = []
-  const excluidos = [...respuesta.excluidos]
+  const excluidos = respuesta.excluidos.flatMap((e) => (fs.existsSync(e) ? [e] : e.split(' -> ')))
   const nota = respuesta.nota && !NINGUNA.test(respuesta.nota) ? `Nota: ${respuesta.nota}` : null
   if (!respuesta.commits.length && !excluidos.length) return { texto: 'Respuesta del agente vacía o sin bloques COMMIT ni EXCLUIDOS: sin commit', codigo: 2 }
-  if (!respuesta.commits.length) return { texto: [`Sin commit (posibles secretos): ${excluidos.join(', ')}`, 'sin commit', ...(nota ? [nota] : [])].join('\n'), codigo: 0, excluidos }
+  if (!respuesta.commits.length) return { texto: [`Sin commit (posibles secretos): ${respuesta.excluidos.join(', ')}`, 'sin commit', ...(nota ? [nota] : [])].join('\n'), codigo: 0, excluidos: respuesta.excluidos }
   for (const c of respuesta.commits) {
     // El resumen se corta donde empieza la atribución, sin el separador que la precedía: «Agrega x (generated with Claude)».
     const enResumen = c.resumen.match(ATRIBUCION)
@@ -295,6 +314,9 @@ export function commitear(respuesta, modo) {
     }
     const faltan = grupos.flatMap((g) => g.faltan)
     if (faltan.length) return fallo('rutas que no están entre los cambios', faltan.join(', '))
+    const cambios = [...pendientes(), ...yaBorrados]
+    const sinUso = excluidos.filter((e) => !(NINGUNA.test(e) || esSecretoExcluido(e) || fs.existsSync(e) || cambios.some((f) => estaExcluida(f, [e]))))
+    if (sinUso.length) return fallo('rutas de EXCLUIDOS que no existen', sinUso.join(', '))
     for (const g of grupos) for (const r of g.repos) {
       if (reposSeparados.has(r)) continue
       reposSeparados.add(r)

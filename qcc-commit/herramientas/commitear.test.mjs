@@ -1152,3 +1152,125 @@ test('un hook pre-commit que imprime más de 1 MiB no mata el commit', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.equal(git(dir, 'log', '-1', '--format=%s'), 'Agrega a')
 })
+
+test('una plantilla de .env con anotación que no calza con ningún archivo corta la corrida sin commits', () => {
+  const { dir } = repo()
+  const head = git(dir, 'rev-parse', 'HEAD')
+  escribir(dir, 'config/a.txt', 'a\n')
+  git(dir, 'add', '--', 'config/a.txt')
+  escribir(dir, 'config/.env.example', 'CLAVE=\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: ['config/.env.example (trae un token real)'] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /rutas de EXCLUIDOS que no existen/)
+  assert.match(r.stdout, /config\/\.env\.example \(trae un token real\)/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+  assert.equal(git(dir, 'diff', '--cached', '--name-only'), 'config/a.txt')
+})
+
+test('una carpeta excluida sin barra final deja fuera sus archivos nuevos y no los marca como olvidados', () => {
+  const { dir } = repo()
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/privado/b.txt', 'b\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: ['config/privado'] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'config/a.txt')
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): config\/privado\/b\.txt$/m)
+  assert.doesNotMatch(r.stdout, /Quedó sin commit \(no debía\)/)
+})
+
+test('un archivo versionado y borrado del disco en EXCLUIDOS queda sin commit', () => {
+  const { dir } = repo()
+  escribir(dir, 'borrado.txt', 'contenido\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Borrado')
+  fs.rmSync(path.join(dir, 'borrado.txt'))
+  escribir(dir, 'otro.txt', 'otro\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['borrado.txt', 'otro.txt'], 'Agrega otro']], excluidos: ['borrado.txt'] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'otro.txt')
+  assert.match(git(dir, 'ls-tree', '--name-only', 'HEAD'), /^borrado\.txt$/m)
+})
+
+test('un renombre en EXCLUIDOS con «viejo -> nuevo» deja fuera las dos rutas', () => {
+  const { dir } = repo()
+  escribir(dir, 'viejo.txt', 'contenido\n')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'Viejo')
+  git(dir, 'mv', 'viejo.txt', 'nuevo.txt')
+  escribir(dir, 'otro.txt', 'otro\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['otro.txt'], 'Agrega otro']], excluidos: ['viejo.txt -> nuevo.txt'] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'otro.txt')
+  assert.match(git(dir, 'ls-tree', '--name-only', 'HEAD'), /^viejo\.txt$/m)
+  assert.doesNotMatch(git(dir, 'ls-tree', '--name-only', 'HEAD'), /^nuevo\.txt$/m)
+})
+
+test('una entrada de EXCLUIDOS con nombre de secreto que no es plantilla de .env no corta la corrida', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']], excluidos: ['.env.local (clave)'] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'a.txt')
+})
+
+test('una plantilla de .env con formato de anotación «:token» que no existe corta la corrida sin commits', () => {
+  const { dir } = repo()
+  const head = git(dir, 'rev-parse', 'HEAD')
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/.env.example', 'CLAVE=\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: ['config/.env.example:token'] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /rutas de EXCLUIDOS que no existen/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+})
+
+test('una entrada con nota entre paréntesis que termina en nombre de secreto no se salta como secreto', () => {
+  const { dir } = repo()
+  const head = git(dir, 'rev-parse', 'HEAD')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: ['config/ajustes.json (token copiado de config/.env)'] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /rutas de EXCLUIDOS que no existen/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+})
+
+test('una entrada con anotación libre que termina en nombre de secreto no se salta como secreto', () => {
+  const { dir } = repo()
+  const head = git(dir, 'rev-parse', 'HEAD')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: ['config/ajustes.json — clave de deploy/prod.pem'] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /rutas de EXCLUIDOS que no existen/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+})
+
+for (const entrada of ['config/ajustes.json/', 'config/ajustes.json//']) test(`un archivo de EXCLUIDOS con barra final queda sin commit: ${entrada}`, () => {
+  const { dir } = repo()
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: [entrada] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'config/a.txt')
+})
+
+for (const entrada of [
+  'config/.env.example(token)', '`config/.env.example`', '"config/.env.example"', '**config/.env.example**', 'config/.env.example[token]', 'config/.env.example—token', 'config/.env.example.', 'config/.ENV.EXAMPLE.bak',
+  'config/ajustes.json,config/.env', 'config/ajustes.json+config/.env', 'config/ajustes.json|config/.env', 'config/ajustes.json→config/.env',
+]) test(`una entrada de EXCLUIDOS con signos pegados a la ruta corta la corrida: ${entrada}`, () => {
+  const { dir } = repo()
+  const head = git(dir, 'rev-parse', 'HEAD')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  escribir(dir, 'config/.env.example', 'CLAVE=\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: [entrada] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /rutas de EXCLUIDOS que no existen/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+})
+
+test('una entrada «ninguno» en EXCLUIDOS no corta la corrida', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']], excluidos: ['ninguno'] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'a.txt')
+})
