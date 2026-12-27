@@ -282,11 +282,11 @@ test('prohibido marca los comandos de cmd y los alias de PowerShell que crean o 
   }
 })
 
-test('prohibido marca git branch que borra o renombra, git tag que crea o borra y git worktree que escribe', () => {
-  for (const cmd of ['git branch -D x', 'git branch -d x', 'git branch -m a b', 'git branch -f -D x', 'git branch -dr x', 'git branch --delete x', 'git branch --move a b', 'git branch --merged main -D x', 'git branch --column -D x', 'git branch --abbrev -D x', 'git tag v1', 'git tag -d v1', 'git worktree add ../w', 'git worktree remove x']) {
+test('prohibido marca git branch que borra, renombra o fuerza, git tag que crea o borra y git worktree que escribe', () => {
+  for (const cmd of ['git branch -D x', 'git branch -d x', 'git branch -m a b', 'git branch -f -D x', 'git branch -dr x', 'git branch --delete x', 'git branch --move a b', 'git branch -f otra HEAD~1', 'git branch --force otra HEAD~1', 'git branch -vf otra HEAD~1', 'git branch --no-track -f otra HEAD~1', 'git -C . branch -f otra HEAD~1', 'git branch --merged main -D x', 'git branch --column -D x', 'git branch --abbrev -D x', 'git tag v1', 'git tag -d v1', 'git worktree add ../w', 'git worktree remove x']) {
     assert.equal(prohibido(cmd), true, cmd)
   }
-  for (const cmd of ['git branch', 'git branch --show-current', 'git branch --merged', 'git branch --merged main', 'git branch --sort -committerdate', 'git branch --sort=-committerdate', 'git branch --abbrev=7', 'git branch -a', 'git tag', 'git tag -l', 'git tag -l v1', 'git tag --list', 'git worktree list', 'git worktree list --porcelain']) {
+  for (const cmd of ['git branch', 'git branch --show-current', 'git branch --merged', 'git branch --merged main', 'git branch --sort -committerdate', 'git branch --sort=-committerdate', 'git branch --abbrev=7', 'git branch -a', 'git branch --format=x', 'git branch --format x', 'git branch --contains feature', 'git branch otra-f', 'git tag', 'git tag -l', 'git tag -l v1', 'git tag --list', 'git worktree list', 'git worktree list --porcelain']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
 })
@@ -863,7 +863,7 @@ test('opencode.json niega los git que escriben de su lista, que prohibido tambi√
     assert.equal(bash[lectura], 'allow', lectura)
     assert.ok(reglas.indexOf(lectura) > reglas.indexOf(verbo), lectura)
   }
-  for (const [regla, cmd] of [['git branch -d*', 'git branch -d x'], ['git branch -D*', 'git branch -D x'], ['git branch -m*', 'git branch -m a b'], ['git branch -M*', 'git branch -M a b'], ['git branch --delete*', 'git branch --delete x'], ['git branch --move*', 'git branch --move a b'], ['git tag *', 'git tag v1'], ['git worktree *', 'git worktree add ../w']]) {
+  for (const [regla, cmd] of [['git branch -d*', 'git branch -d x'], ['git branch -D*', 'git branch -D x'], ['git branch -m*', 'git branch -m a b'], ['git branch -M*', 'git branch -M a b'], ['git branch --delete*', 'git branch --delete x'], ['git branch --move*', 'git branch --move a b'], ['git branch -f*', 'git branch -f otra HEAD~1'], ['git branch --force*', 'git branch --force otra HEAD~1'], ['git tag *', 'git tag v1'], ['git worktree *', 'git worktree add ../w']]) {
     assert.equal(prohibido(cmd), true, cmd)
     assert.equal(bash[regla], 'deny', regla)
   }
@@ -882,7 +882,7 @@ test('los patrones de bash niegan .env y los git que escriben con opciones', () 
       assert.equal(prohibido(c), true, c)
     }
   }
-  for (const c of ['git -C . commit -m "a stash list b"', 'git -C . branch -D x', 'git -C . branch --delete x', 'git -C . tag v1', 'git -C . worktree add ../w']) {
+  for (const c of ['git -C . commit -m "a stash list b"', 'git -C . branch -D x', 'git -C . branch --delete x', 'git -C . branch -f otra HEAD~1', 'git -C . branch --force otra HEAD~1', 'git -C . tag v1', 'git -C . worktree add ../w']) {
     assert.equal(efecto(bash, c), 'deny', c)
     assert.equal(prohibido(c), true, c)
   }
@@ -890,7 +890,7 @@ test('los patrones de bash niegan .env y los git que escriben con opciones', () 
 
 test('los patrones de bash dejan los git de lectura con opciones, process.env y .env.example', () => {
   const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
-  for (const c of ['git -C . status', 'git -C . log', 'git -C . diff', 'git -C . stash list', 'git -C . stash show', 'git -C . merge-base a b', 'git -C . tag -l', 'git -C . tag --list', 'git -C . worktree list', 'git -C . branch', 'node -e "console.log(process.env.X)"', 'echo process.env', 'cat .env.example', 'cat apps/web/.env.example', 'node script.mjs', 'ls']) assert.equal(efecto(bash, c), 'allow', c)
+  for (const c of ['git -C . status', 'git -C . log', 'git -C . diff', 'git -C . stash list', 'git -C . stash show', 'git -C . merge-base a b', 'git -C . tag -l', 'git -C . tag --list', 'git -C . worktree list', 'git -C . branch', 'git branch --format=x', 'git -C . branch --format=x', 'node -e "console.log(process.env.X)"', 'echo process.env', 'cat .env.example', 'cat apps/web/.env.example', 'node script.mjs', 'ls']) assert.equal(efecto(bash, c), 'allow', c)
 })
 
 // Son un l√≠mite de los patrones de bash que cubre el control de `prohibido`.
