@@ -136,6 +136,17 @@ test('los archivos con nombre de secreto no entran aunque estén en ARCHIVOS, su
   assert.doesNotMatch(r.stdout, /Quedó sin commit/)
 })
 
+test('un <nombre>.env no entra aunque esté en una carpeta de ARCHIVOS; su plantilla sí', () => {
+  const { dir } = repo()
+  escribir(dir, 'config/prod.env', 'CLAVE=real\n')
+  escribir(dir, 'config/example.env', 'CLAVE=ejemplo\n')
+  escribir(dir, 'config/a.txt', 'a\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format='), 'config/a.txt\nconfig/example.env')
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): config\/prod\.env$/m)
+})
+
 test('un .npmrc con un token literal no entra; con una variable, sin token o borrado, sí', () => {
   const { dir } = repo()
   const conToken = { 'a/.npmrc': '//registry.npmjs.org/:_authToken=ficticio\n', 'b/.npmrc': '_auth = "ficticio"\n', 'c/.npmrc': '//r.example/:_password=ficticio\n' }

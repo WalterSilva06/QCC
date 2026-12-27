@@ -214,7 +214,7 @@ Las opciones van como primeras palabras, en cualquier orden; `--solo` y `--rama`
 - **Mensajes:** en español, con el tono de `git log` del repo. Nunca llevan atribuciones a Claude: el autor es tu cuenta de git.
 - **Contexto limpio:** corre en un fork del agente `qcc-generador-commit` (Haiku high), sin el historial de tu sesión.
 - **Guardia `solo-git`:** el agente solo puede correr `git status`, `diff`, `log` y `show`, y `commitear.mjs`, que hace los commits y el push. Niega los que nombran un archivo de secretos o un `.npmrc`.
-- **Secretos:** `.env*`, `.pem`, `.key`, `id_rsa*`, `.netrc`, `.tfstate` y similares nunca entran en un commit, ni un `.npmrc` con un token literal; el cierre los nombra. Las plantillas `.env.example`, `.env.sample` y `.env.template` sí entran, salvo que traigan un valor que parece real.
+- **Secretos:** `.env*`, `*.env`, `.pem`, `.key`, `id_rsa*`, `.netrc`, `.tfstate` y similares nunca entran en un commit, ni un `.npmrc` con un token literal; el cierre los nombra. Las plantillas `.env.example`, `.env.sample`, `.env.template`, `example.env`, `sample.env` y `template.env` sí entran, salvo que traigan un valor que parece real.
 - **Frenos:** nunca usa `--amend`, `--no-verify` ni `--force`. Con un merge, rebase, cherry-pick o revert a medias, o archivos en conflicto, no toca git. Corta en el primer fallo y dice qué quedó en stage; si no llegó a hacer ningún commit, el stage vuelve a como estaba y, con `--rama`, también vuelve a la rama de partida y borra la rama nueva, y avisa si no puede.
 
 Detalles en [FLUJOS.md](FLUJOS.md#commit).

@@ -47,9 +47,9 @@ const MODO = /^node "[^"]*" --modo (push|solo|rama)(?= )/
 const FLAGS = /^\*\*Argumentos:\*\*\s*((?:--(?:solo|rama|anidados)\s+)*)/m
 const COMMITEAR = rutaReal(fileURLToPath(new URL('./commitear.mjs', import.meta.url)))
 /** Plantillas de `.env` que se versionan: van en su grupo como cualquier archivo. */
-const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template']
-/** Nombres de secretos, los mismos que el agente pone en EXCLUIDOS: `.env*`, claves y credenciales. */
-const SECRETO = /^(?:\.env.*|id_rsa.*|id_ed25519.*|credentials\.json|service[-_]?account.*\.json|[._]netrc|\.htpasswd|\.pgpass|\.pypirc|terraform\.tfvars|\.git-credentials|secrets\.(?:ya?ml|json)|.*\.(?:pem|key|p12|p8|pfx|keystore|jks|kdbx|ppk|tfstate|tfstate\.backup))$/
+const PLANTILLAS_ENV = ['.env.example', '.env.sample', '.env.template', 'example.env', 'sample.env', 'template.env']
+/** Nombres de secretos, los mismos que el agente pone en EXCLUIDOS: `.env*`, `*.env`, claves y credenciales. */
+const SECRETO = /^(?:\.env.*|id_rsa.*|id_ed25519.*|credentials\.json|service[-_]?account.*\.json|[._]netrc|\.htpasswd|\.pgpass|\.pypirc|terraform\.tfvars|\.git-credentials|secrets\.(?:ya?ml|json)|.*\.(?:pem|key|p12|p8|pfx|keystore|jks|kdbx|ppk|tfstate|tfstate\.backup|env))$/
 
 /**
  * Si la ruta tiene nombre de secreto (en cualquier carpeta y sin distinguir mayúsculas), salvo las plantillas de `.env`.
