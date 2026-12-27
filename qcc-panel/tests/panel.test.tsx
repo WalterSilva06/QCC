@@ -2285,6 +2285,62 @@ describe('consumo', () => {
     await ui.unmount()
   })
 
+  for (const { mensajes, usados, caso } of [
+    { mensajes: 128_200, usados: 166_900, caso: 'antes del punto' },
+    { mensajes: 128_300, usados: 167_000, caso: 'justo el punto' },
+    { mensajes: 130_300, usados: 169_000, caso: 'pasado el punto' },
+  ]) {
+    test(`Contexto con ${usados} usados (${caso}): ${mensajes < 128_300 ? 'faltan los tokens' : 'avisa a punto de compactar en rojo'}`, async ($, on) => {
+      mock.clock(on, { now: AHORA })
+      motorMide(on)
+      on('session.usage', () => ({
+        value: {
+          startedAt: 0,
+          context: {
+            ...MEDIDA.context,
+            breakdown: {
+              ...DESGLOSE,
+              categories: DESGLOSE.categories.map(c => (c.name === 'Messages' ? { ...c, tokens: mensajes } : c)),
+            },
+          },
+          rateLimits: MEDIDA.rateLimits,
+        },
+      }))
+      await $.session.measure(MEDIDA)
+
+      const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
+      const caja = await ui.find({ type: 'Box', key: 'compactacion-ctx' })
+      const textos = await ui.findAll({ type: 'Text' })
+      const compacta = textos.find(t => t.text === '╰ compacta en 167k')
+      const aviso = textos.find(t => t.text === 'a punto de compactar')
+      const faltan = textos.find(t => t.text?.startsWith('faltan '))
+
+      expect(caja?.props.flexDirection).toBe('row')
+      expect(compacta?.props.dimColor).toBe(true)
+      if (mensajes < 128_300) {
+        expect(faltan?.props.dimColor).toBe(true)
+        expect(faltan?.props.color).toBeUndefined()
+        expect(aviso).toBeUndefined()
+        await ui.unmount()
+      } else {
+        expect(aviso?.props.color).toBe('error')
+        expect(aviso?.props.dimColor).toBeFalsy()
+        expect(faltan).toBeUndefined()
+        expect(textos.some(t => t.text === 'faltan 0')).toBe(false)
+        await ui.unmount()
+
+        const angosta = await $.ui.mount({ ...PANE, surface: 'terminal' })
+        const cajaAngosta = await angosta.find({ type: 'Box', key: 'compactacion-ctx' })
+        const textosAngostos = await angosta.findAll({ type: 'Text' })
+
+        expect(cajaAngosta?.props.flexDirection).toBe('column')
+        expect(textosAngostos.some(t => t.text === '╰ compacta en 167k')).toBe(true)
+        expect(textosAngostos.some(t => t.text === 'a punto de compactar')).toBe(true)
+        await angosta.unmount()
+      }
+    })
+  }
+
   test('Inicio sin medición ni desglose: la fila ctx dibuja la barra vacía con su fondo, cifra «—» y la cola', async ($, on) => {
     mock.clock(on, { now: AHORA })
     motorMide(on)

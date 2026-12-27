@@ -2496,7 +2496,13 @@ export const register: Register = on => {
     const barraAncha = d !== null && lineaCtx.medido
     const anchoBarra = barraAncha ? Math.max(3, interior - lineaCtx.etiqueta.length - 1) : lineaCtx.barra.length
     const compactaTexto = resumen !== null && resumen.compacta ? `╰ compacta en ${tokens(resumen.punto)}` : ''
-    const faltanTexto = resumen !== null && resumen.compacta ? `faltan ${tokens(Math.max(0, resumen.punto - resumen.usados))}` : ''
+    const enElPunto = resumen !== null && resumen.compacta && resumen.usados >= resumen.punto
+    const faltanTexto =
+      resumen !== null && resumen.compacta
+        ? enElPunto
+          ? 'a punto de compactar'
+          : `faltan ${tokens(resumen.punto - resumen.usados)}`
+        : ''
     const compactacionEnColumna = compactaTexto.length + faltanTexto.length + 1 > interior
     // El borde del contexto lleva el tono de la compactación (o el de la medición sin desglose).
     const colorContexto: Color =
@@ -2549,7 +2555,7 @@ export const register: Register = on => {
                 justifyContent={compactacionEnColumna ? 'flex-start' : 'space-between'}
               >
                 <Text dimColor>{compactaTexto}</Text>
-                <Text dimColor>{faltanTexto}</Text>
+                {enElPunto ? <Text color="error">{faltanTexto}</Text> : <Text dimColor>{faltanTexto}</Text>}
               </Box>
             )}
             <Box key="cache-ctx">
