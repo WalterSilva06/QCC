@@ -673,11 +673,26 @@ export async function lote(argv, entrada, ejecutar = opencode) {
   return salidas.join('\n\n')
 }
 
+/** La causa de un `spawnSync` fallido: vencimiento, mensaje de error o stderr en una línea, hasta 200 caracteres. */
+function causa(r) {
+  if (r.error?.code === 'ETIMEDOUT') return 'tardó más de 60 s'
+  if (r.error?.message) return r.error.message
+  return String(r.stderr ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
+}
+
 /** `OPENCODE: <versión> · <modelo>` si opencode corre y lista `MODELO`; si no, `OPENCODE: no (<motivo>)`. */
 export function preflight(correr = (arg) => spawnSync(`opencode ${arg}`, { shell: true, encoding: 'utf8', timeout: 60_000, windowsHide: true })) {
   const v = correr('--version')
-  if (v.status !== 0) return `OPENCODE: no (opencode --version no corrió${v.error ? `: ${v.error.message}` : ''})`
-  const modelos = String(correr('models').stdout ?? '').split(/\r?\n/).map((l) => l.trim())
+  if (v.status !== 0) {
+    const c = causa(v)
+    return `OPENCODE: no (opencode --version no corrió${c ? `: ${c}` : ''})`
+  }
+  const m = correr('models')
+  if (m.error || m.status) {
+    const c = causa(m)
+    return `OPENCODE: no (opencode models no corrió${c ? `: ${c}` : ''})`
+  }
+  const modelos = String(m.stdout ?? '').split(/\r?\n/).map((l) => l.trim())
   if (!modelos.includes(MODELO)) return `OPENCODE: no (opencode models no lista ${MODELO})`
   return `OPENCODE: ${v.stdout.trim()} · ${MODELO}`
 }

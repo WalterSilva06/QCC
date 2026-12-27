@@ -273,7 +273,7 @@ Si alcanza con un solo archivo para todos, va en `.claude/qcc-implementador.md`.
 |---|---|---|
 | `LÍMITES: s/d` | No hay un % reciente: el panel no lo escribió o tiene más de 10 min. | Instala `panel` y espera la primera respuesta de la sesión. La corrida sigue igual. |
 | El panel no muestra límites de uso aunque Claude ya respondió y dice «sin datos de límites: solo llegan con un plan de suscripción» | Los límites solo los informa un plan de suscripción de Claude; con una clave de API no llegan. | El resto del panel funciona igual. |
-| `OPENCODE: no (…)` | opencode no corre o no lista flash. | Revisa opencode y tu suscripción, o usa `/impl-n:n`. |
+| `OPENCODE: no (…)` | El motivo dice si opencode no corre, con su causa, o si corre y no lista flash. | Si dice «no corrió», prueba en la terminal el comando que nombra (`opencode --version` u `opencode models`); si dice «no lista», revisa tu suscripción OpenCode Go. O usa `/impl-n:n`. |
 | `opencode: necesita Node 22.13 o posterior…` | El `node` del PATH no trae `node:sqlite`. | Actualiza Node y abre una sesión nueva. |
 | `opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal` | `node` no está en el PATH o no arranca, o la lectura de la base pasa el tope de 20 s. | Corre `node -v` en la terminal; si falla, instala Node 22.13 o posterior (en la rama 23, 23.5 o posterior), déjalo en el PATH y abre Claude Code de nuevo. |
 | `opencode: su base no tiene el formato esperado; actualiza opencode y panel-opencode` | La base de opencode no tiene las tablas o columnas que lee la extensión, por una versión distinta de opencode. | Actualiza opencode y la extensión `panel-opencode`. |

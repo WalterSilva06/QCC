@@ -1245,6 +1245,22 @@ test('preflight pide que opencode corra y liste flash, sin pedir pro', () => {
   assert.equal(preflight(correr({ status: null, error: new Error('spawn opencode ENOENT') }, {})), 'OPENCODE: no (opencode --version no corrió: spawn opencode ENOENT)')
 })
 
+test('preflight da la causa real cuando opencode models falla o vence', () => {
+  const correr = (version, modelos) => (arg) => (arg === '--version' ? version : modelos)
+  const bien = { status: 0, stdout: 'opencode v2.4.3' }
+  assert.equal(preflight(correr(bien, { status: 1, stdout: '', stderr: 'Error: sin red\n' })), 'OPENCODE: no (opencode models no corrió: Error: sin red)')
+  assert.equal(preflight(correr(bien, { status: null, error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) })), 'OPENCODE: no (opencode models no corrió: tardó más de 60 s)')
+  assert.equal(preflight(correr(bien, { status: 1, stdout: '', stderr: '' })), 'OPENCODE: no (opencode models no corrió)')
+  assert.equal(preflight(correr(bien, { status: 1, stdout: '', stderr: 'x'.repeat(300) })), `OPENCODE: no (opencode models no corrió: ${'x'.repeat(200)})`)
+})
+
+test('preflight junta en una línea el stderr de --version con dos líneas', () => {
+  const correr = (arg) => (arg === '--version' ? { status: 1, stdout: '', stderr: 'primera\nsegunda\n' } : {})
+  const r = preflight(correr)
+  assert.match(r, /opencode --version no corrió: primera segunda/)
+  assert.doesNotMatch(r, /\n/)
+})
+
 test('el vínculo anota la sesión de opencode de un frente apenas llega su primer evento', async () => {
   const leer = registrosNuevos('vinculo-frente')
   process.env.QCC_IMPL_TMP = temporal('vinculo-frente-tmp')
