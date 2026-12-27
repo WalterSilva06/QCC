@@ -255,6 +255,12 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   for (const cmd of ['node --input-type=module -e "console.log(1)"', 'node -p 1', 'node --eval=1', 'bash -c "node -e 1"']) {
     assert.equal(prohibido(cmd), true, cmd)
   }
+  for (const cmd of ['cat config/prod.env', 'type config\\prod.env', 'node --env-file=prod.env x.js']) {
+    assert.equal(prohibido(cmd), true, cmd)
+  }
+  for (const cmd of ['echo process.env', 'grep -n "import.meta.env" a.mjs']) {
+    assert.equal(prohibido(cmd), false, cmd)
+  }
   const r = analizar(jsonl(herramienta('shell', { command: 'git commit -m "listo"\n', workdir: CWD }), herramienta('bash', { command: 'git status' }), texto(BLOQUE)), [], CWD)
   assert.deepEqual(r.prohibidos, ['git commit -m "listo"'])
   assert.match(reporte(r), /^ESTADO: BLOQUEADO\n[\s\S]*\nCOMANDOS PROHIBIDOS:\n- git commit -m "listo"$/)
@@ -323,14 +329,14 @@ const grepDe = (...rutas) => `Found ${rutas.length} matches\n${rutas.map((r) => 
 
 test('analizar marca el grep que mostró un .env*, y no el que solo lo nombra', () => {
   const con = (salida) => analizar(jsonl(herramienta('grep', { pattern: 'CLAVE' }, salida), texto(BLOQUE)), ['a.mjs'], CWD)
-  for (const ruta of ['.env', '/repo/.env', 'D:\\repo\\apps\\web\\.env.local', 'D:\\repo\\.env.example.bak']) {
+  for (const ruta of ['.env', 'a.env', '/repo/.env', 'D:\\repo\\apps\\web\\.env.local', 'D:\\repo\\.env.example.bak', '/repo/config/prod.env']) {
     for (const salida of [{ output: grepDe('/repo/a.mjs', ruta) }, { output: grepDe(ruta, '/repo/a.mjs') }]) {
       const r = con(salida)
       assert.deepEqual(r.prohibidos, ['grep {"pattern":"CLAVE"} (mostró un .env)'], ruta)
       assert.match(reporte(r), /^ESTADO: BLOQUEADO\n[\s\S]*\nCOMANDOS PROHIBIDOS:\n- grep /)
     }
   }
-  for (const salida of [{}, { output: 'No files found' }, { output: grepDe('/repo/.env.example', '/repo/src/env.mjs', '/repo/.env/a.mjs') }, { output: 'Found 1 matches\n/repo/a.mjs:\n  Line 3: lee apps/.env:' }, { output: 'x' }, { output: [null] }]) {
+  for (const salida of [{}, { output: 'No files found' }, { output: grepDe('/repo/.env.example', '/repo/src/env.mjs', '/repo/.env/a.mjs') }, { output: 'Found 1 matches\n/repo/a.mjs:\n  Line 3: lee apps/.env:' }, { output: 'Found 1 matches\n/repo/a.mjs:\n  Line 3: lee config/prod.env:' }, { output: 'x' }, { output: [null] }]) {
     assert.deepEqual(con(salida).prohibidos, [], JSON.stringify(salida))
   }
   // Un rol lo muestra en su reporte.
@@ -833,7 +839,8 @@ test('opencode.json niega toda herramienta salvo las del frente y fija sus pasos
   assert.equal(Object.keys(permission)[0], '*')
   assert.equal(permission['*'], 'deny')
   for (const h of ['glob', 'grep', 'external_directory']) assert.equal(permission[h], 'allow', h)
-  for (const h of ['read', 'edit']) assert.deepEqual(Object.entries(permission[h]), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['*.env.example', 'allow']], h)
+  assert.deepEqual(Object.entries(permission.edit), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['*.env.example', 'allow']])
+  assert.deepEqual(Object.entries(permission.read), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['*.env.example', 'allow'], ['*.pem', 'deny'], ['*.key', 'deny'], ['*.p12', 'deny'], ['*.pfx', 'deny'], ['id_rsa*', 'deny'], ['*/id_rsa*', 'deny'], ['id_ed25519*', 'deny'], ['*/id_ed25519*', 'deny'], ['*credentials.json', 'deny'], ['*.git-credentials', 'deny']])
   assert.equal(permission.bash['*'], 'allow')
   assert.equal(agents.build.steps, 60)
   assert.match(TIEMPO, /unos 60 pasos/)
@@ -872,6 +879,12 @@ test('opencode.json niega los git que escriben de su lista, que prohibido tambi�
 // En opencode 2.4.5 el patrón es una regex anclada con flags `si`, el comando se prueba con `\` como `/` y gana la última regla que calza.
 const casa = (patron, cmd) => { let p = patron.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.'); if (p.endsWith(' .*')) p = `${p.slice(0, -3)}( .*)?`; return new RegExp(`^${p}$`, 'si').test(cmd.replaceAll('\\', '/')) }
 const efecto = (bash, cmd) => Object.entries(bash).findLast(([patron]) => casa(patron, cmd))?.[1]
+
+test('los patrones de read niegan las claves y dejan los archivos de código que las nombran', () => {
+  const { read } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
+  for (const c of ['certs/server.pem', 'id_rsa', '/home/x/.ssh/id_rsa', 'config/credentials.json']) assert.equal(efecto(read, c), 'deny', c)
+  for (const c of ['src/valid_rsa.ts', 'src/key.ts']) assert.equal(efecto(read, c), 'allow', c)
+})
 
 test('los patrones de bash niegan .env y los git que escriben con opciones', () => {
   const { bash } = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission

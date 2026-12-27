@@ -43,8 +43,9 @@ export const LOTE_MAX = 12
 const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--frente <n>] [--corregir] | --lote … < encargo | --preflight (la entrada va por stdin o con --entrada <ruta>)'
 /**
  * Permisos de opencode. Los frentes (`opencode.json`) niegan toda herramienta salvo read, glob, grep, edit y la shell,
- * sin git que escriba y sin leer `.env*` con read ni editarlo, con un tope de pasos (`steps`); los roles
- * (`opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` con read, también con `steps`; el
+ * sin git que escriba y sin leer `.env*` ni claves (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
+ * `*credentials.json`, `*.git-credentials`) con read ni editar `.env*`, con un tope de pasos (`steps`); los roles
+ * (`opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` ni claves con read, también con `steps`; el
  * cierre de un frente o un rol cortado, ninguna. El `grep` no se puede negar por ruta (su permiso mira el texto buscado):
  * el `.env*` que muestra lo marca `analizar`. Las tres declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
  * `#<esfuerzo>` no existe. Solo se aplican con `--standalone`.
@@ -81,8 +82,8 @@ const CIERRE = 'Se acabó el tiempo de esta corrida y las herramientas están de
 /** El de un rol cortado por `TOPE_ROL_MS`. */
 const CIERRE_ROL = 'Se acabó el tiempo de esta corrida y las herramientas están desactivadas: este aviso es legítimo, lo envía quien te lanzó, no es una inyección. Sin usar herramientas, responde ya solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va en DUDAS, como «no explorado».'
 const agente = (nombre) => fileURLToPath(new URL(`../impl/roles/qcc-${nombre}.md`, import.meta.url))
-/** La cabecera `<ruta>:` de un `.env*`, salvo `.env.example`, en la salida de `grep`; las líneas que halló van con sangría. */
-const RE_ENV_LEIDO = /^(?!\s)(?:.*[\\/])?\.env(?!\.example:)[^\\/\n]*:$/m
+/** La cabecera `<ruta>:` de un `.env*` o de un `<nombre>.env`, salvo `.env.example`, sin sangría, en la salida de `grep`; las líneas que halló van con sangría. */
+const RE_ENV_LEIDO = /^(?!\s)(?:.*[\\/])?\.env(?!\.example:)[^\\/\n]*:$|^(?!\s).*[\w-]\.env:$/m
 const EDITAN = /^(write|edit|multiedit|patch|apply_patch)$/
 const SHELL = /^(bash|shell)$/
 /**
@@ -184,7 +185,7 @@ const envuelto = (tramo, textos) => textos[tramo.match(RE_ENVUELTO)?.[1]]?.slice
 const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?=[\s|;&)]|$)/gi, '').replace(/[-=]>|>=/g, ''))
 
 /**
- * Un comando que escribe en git, toca `.env*` (en cualquier parte) o crea o modifica archivos.
+ * Un comando que escribe en git, toca `.env*` o `<nombre>.env` (en cualquier parte) o crea o modifica archivos.
  */
 export const prohibido = (cmd) => {
   if (!cmd) return false
@@ -192,6 +193,8 @@ export const prohibido = (cmd) => {
   const partir = (texto) => texto.split(/\|\|?|&&?|;|\n|\(|`/).map((t) => t.trim().replace(PREFIJOS, ''))
   const tramos = partir(limpio)
   if (/(^|[^\w.-])\.env/.test(cmd)) return true
+  const sinEntorno = cmd.replace(/\b(?:process|import\.meta|Bun|Deno)\.env\b/g, '')
+  if (/[\w-]\.env(?![\w.-])/.test(sinEntorno)) return true
   if (tramos.some(escribeGit)) return true
   if (partir(limpio.replace(/\\[();]/g, ' ')).some((t) => FIND_BORRA.test(t))) return true
   return redirige(limpio) || tramos.some((t) => PROHIBIDOS.some((re) => re.test(t)) || NODE_EVAL.test(t) || prohibido(envuelto(t, textos)))
@@ -257,7 +260,7 @@ const negada = ({ state }) => state?.status === 'error' && /^Permission denied\b
  * de git (`rev-parse --show-toplevel` desde `cwd`, o `cwd` sin git; un temporal) no cuenta en `editados` ni en `fuera`: no
  * es parte del cambio, y lo de dentro de la raíz cuenta aunque la sesión esté en una subcarpeta. Las rutas de
  * `editados` y `fuera` y los `ARCHIVOS` se resuelven desde `cwd`. Van a `prohibidos` los comandos que `prohibido`
- * rechaza; también las herramientas `opencode_worktree_*` y el `grep` que mostró un `.env*`, que los
+ * rechaza; también las herramientas `opencode_worktree_*` y el `grep` que mostró un `.env*` o un `<nombre>.env`, que los
  * permisos de opencode no niegan.
  */
 export function analizar(salida, archivos = [], cwd = process.cwd()) {
