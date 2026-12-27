@@ -581,7 +581,8 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   args.push('--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.')
   const { salida, error, codigo, vencida } = await ejecutar(args, tope, rol ? CONFIG_LECTURA : CONFIG, corregir ? undefined : vinculoDe())
   const r = analizar(salida, archivos, process.cwd())
-  let motivo = vencida ? `se pasó de ${minutos(tope)} min y se cortó` : !r.texto && codigo ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
+  const completa = (rol ? BLOQUE_ROL : /^ESTADO:/m).test(r.texto ?? '')
+  let motivo = vencida ? `se pasó de ${minutos(tope)} min y se cortó` : codigo && !completa ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
   let corte = ''
   // Los tests corren a la vez que el cierre, que no tiene herramientas y no toca archivos.
   const pruebas = vencida && tests ? probar(tests, TOPE_TESTS_MS, shell) : undefined

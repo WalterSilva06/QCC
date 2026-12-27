@@ -380,6 +380,34 @@ test('trabajar corre el frente, guarda su estado y --corregir sigue su sesión c
   assert.match(await trabajar(['--frente', '4'], encargo, ejecutar('', { codigo: 1, error: 'boom' })), /NOTAS: opencode salió con código 1: boom\n/)
 })
 
+test('trabajar cuenta el código de salida de opencode cuando la respuesta no trae su bloque', async () => {
+  const tmp = temporal('sin-bloque')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-codigo'
+  const ejecutar = (salida, extra = {}) => async () => ({ salida, error: '', codigo: 0, vencida: false, ...extra })
+  const encargo = 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y'
+  const suelto = jsonl(texto('Voy a leer los archivos'))
+
+  const parcial = await trabajar(['--frente', '1'], encargo, ejecutar(suelto, { codigo: 1, error: 'sin cuota' }))
+  assert.match(parcial, /^ESTADO: PARCIAL\n/)
+  assert.match(parcial, /\nNOTAS: opencode salió con código 1: sin cuota\n/)
+  assert.match(parcial, /\nÚLTIMO TEXTO:\n> Voy a leer los archivos$/)
+
+  const hecho = await trabajar(['--frente', '2'], encargo, ejecutar(jsonl(texto(BLOQUE)), { codigo: 1, error: 'sin cuota' }))
+  assert.match(hecho, /^ESTADO: HECHO\n/)
+
+  const rolParcial = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar(suelto, { codigo: 1, error: 'sin cuota' }))
+  assert.match(rolParcial, /^SIN RESPUESTA: opencode salió con código 1: sin cuota\n/)
+  assert.match(rolParcial, /\nTEXTO PARCIAL:\n> Voy a leer los archivos$/)
+
+  const informe = 'ARCHIVOS\n- src/a.mjs:1-20 — x\nDUDAS\n- ninguno'
+  const rolBloque = await trabajar(['--rol', 'explorador', '--frente', '2'], 'PEDIDO: x\nÁREA: src/', ejecutar(jsonl(texto(informe)), { codigo: 1, error: 'sin cuota' }))
+  assert.equal(rolBloque, `${informe}\nTOKENS: entrada 0 · leídos 0 · escritos 0 · salida 0 · costo 0`)
+
+  const rolSuelto = await trabajar(['--rol', 'explorador', '--frente', '3'], 'PEDIDO: x\nÁREA: src/', ejecutar(suelto))
+  assert.equal(rolSuelto, 'Voy a leer los archivos\nTOKENS: entrada 0 · leídos 0 · escritos 0 · salida 0 · costo 0')
+})
+
 test('dos sesiones que corren el mismo frente a la vez guardan cada encargo y estado en su sesión', async () => {
   const previo = { QCC_IMPL_TMP: process.env.QCC_IMPL_TMP, CLAUDE_CODE_SESSION_ID: process.env.CLAUDE_CODE_SESSION_ID }
   const tmp = temporal('dos-sesiones')
