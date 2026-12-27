@@ -187,14 +187,26 @@ const consumoGrande = (periodo: string, inicio: number) => ({
 
 /** Lo que `session.start` pide al motor; la sesión se abre con `iniciar`, las veces que haga falta. */
 function motorSesion(on: On) {
+  let aperturas = 0
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('settings.read', () => ({ value: {} }))
   on('command.register', () => ({ value: undefined }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', () => {
+    aperturas += 1
+
+    return { value: { isPlaced: true } }
+  })
+
+  return { aperturas: () => aperturas }
 }
 
-const iniciar = ($: Engine) => $.session.start({ cwd: CWD })
+const iniciar = async ($: Engine) => {
+  const resultado = await $.session.start({ cwd: CWD })
+  await esperar()
+
+  return resultado
+}
 
 /** El modelo bajo los plugins: responde con uso fijo y el modelo dado. */
 function motorResponde(on: On, modelo: string) {
@@ -1824,6 +1836,61 @@ describe('pestaña Consumo: apertura y tick de 30 s', () => {
     expect(textos).not.toContain('no se pudo leer el consumo; se reintenta solo')
     soltar()
     await esperar()
+    await ui.unmount()
+  })
+
+  test('session.start termina y abre el panel con la lectura retenida; al soltarla se ve la semana', async ($, on) => {
+    const { lecturas } = preparar(on, { ...USO, 'prefs:pestana': 'consumo' })
+    const sesion = motorSesion(on)
+    let soltar = () => {}
+    lecturas.retener = new Promise<void>(r => {
+      soltar = r
+    })
+    let termino = false
+    const arranque = $.session.start({ cwd: CWD }).then(() => {
+      termino = true
+    })
+    for (let i = 0; i < 100 && (!termino || sesion.aperturas() === 0); i++) await new Promise(r => setTimeout(r, 0))
+    try {
+      expect(termino).toBe(true)
+      expect(sesion.aperturas()).toBeGreaterThan(0)
+    } finally {
+      soltar()
+    }
+    await arranque
+    await esperar()
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k/)
+    await ui.unmount()
+  })
+
+  test('si falla la escritura del archivado, el consumo se lee igual', async ($, on) => {
+    const vieja = new Date(2026, 4, 28, 14).getTime()
+    const uso = {
+      [vieja]: { [K_SONNET]: [100_000, 0, 0, 0] },
+      ...USO['uso:s1'],
+    }
+    let fallos = 0
+    const { guardados } = preparar(
+      on,
+      { 'uso:s1': uso, 'prefs:pestana': 'consumo' },
+      undefined,
+      {},
+      clave => {
+        if (!clave.startsWith('archivo:')) return false
+        fallos += 1
+
+        return true
+      },
+    )
+    motorSesion(on)
+    await iniciar($)
+    const ui = await montar($, { pulsar: false })
+    await esperar()
+    expect(await cabecera(ui)).toMatch(/^SEMANA 300k/)
+    expect(fallos).toBeGreaterThan(0)
+    expect(guardados.get('uso:s1')).toEqual(uso)
     await ui.unmount()
   })
 

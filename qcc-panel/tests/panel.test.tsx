@@ -1952,6 +1952,7 @@ describe('consumo', () => {
       return { value: { isPlaced: true } }
     })
     await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
+    await esperar()
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
@@ -1980,6 +1981,7 @@ describe('consumo', () => {
     on('session.start', (_$, e) => ({ cwd: e.cwd }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
+    await esperar()
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
@@ -2027,6 +2029,7 @@ describe('consumo', () => {
     on('session.start', (_$, e) => ({ cwd: e.cwd }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
+    await esperar()
 
     const vieja = h - 16 * 86_400_000
     const fecha = new Date(vieja)
@@ -3549,6 +3552,7 @@ describe('pestañas y agentes en el panel', () => {
       if (guardada === undefined) guardados.delete('prefs:pestana')
       else guardados.set('prefs:pestana', guardada)
       await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
+      await esperar()
 
       const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
       const textos = await textosDe(ui)
@@ -5534,6 +5538,7 @@ describe('agentes en el panel', () => {
     on('session.start', (_$, e) => ({ cwd: e.cwd }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
+    await esperar()
 
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
     expect(await textosDe(ui)).toContain('ctx   ')
@@ -5685,6 +5690,7 @@ describe('opencode en el panel', () => {
     on('session.start', (_$, e) => ({ cwd: e.cwd }))
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.session.start({ cwd: 'D:\\GitHub-Personal\\mods-claude' })
+    await esperar()
   }
 
   const lanzar = ($: Engine, description: string) =>

@@ -1202,12 +1202,8 @@ export const register: Register = on => {
       // Sin store arranca en «Semana».
     }
     await medirDesglose($, 'summary')
-    try {
-      await archivarStore($)
-    } catch {
-      // Archivar es limpieza: si falla, se intenta en la próxima sesión.
-    }
-    await releerConsumo($)
+    // El arranque no espera al store: archiva y relee en segundo plano.
+    void archivarStore($).catch(() => undefined).then(() => releerEnFondo($))
 
     // Mueve la cuenta regresiva y relee lo de la pestaña abierta (Consumo o Flujos); no llama a ningún modelo.
     $.clock.every(TICK_MS, () => {
