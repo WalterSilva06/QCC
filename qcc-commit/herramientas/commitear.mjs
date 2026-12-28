@@ -144,9 +144,12 @@ const porNul = (rutas) => rutas.map((ruta) => `${ruta}\0`).join('')
 /** Rutas por llamada a `git ls-files`, que no lee rutas de stdin: en tandas no pasa del tope de línea de comandos de Windows. */
 const TANDA = 100
 
-/** Las rutas de `git ls-files -z` (versionadas o, con `-o`, nuevas no ignoradas) que caen en `rutas`, sin repetir. */
-function listar(rutas, nuevos) {
-  const extra = nuevos ? ['-o', '--exclude-standard'] : []
+/**
+ * Las rutas de `git ls-files -z` (versionadas; con `nuevos`, nuevas no ignoradas; con `ignorados`, nuevas ignoradas) que
+ * caen en `rutas`, sin repetir.
+ */
+function listar(rutas, nuevos, ignorados = false) {
+  const extra = ignorados ? ['-o', '-i', '--exclude-standard'] : nuevos ? ['-o', '--exclude-standard'] : []
   const todas = new Set()
   for (let i = 0; i < rutas.length; i += TANDA) {
     const r = git(['--literal-pathspecs', 'ls-files', '-z', ...extra, '--', ...rutas.slice(i, i + TANDA)])
@@ -206,24 +209,26 @@ function submodulos() {
  * agregado, que git muestra como renombres. Los nuevos que son otro repo git sin ignorar (terminan en `/`) y no están en
  * `.gitmodules` salen en `repos`, no en `nuevos`. Un secreto borrado o sacado del índice (`sinSeguir`) sí entra: su
  * commit no agrega contenido, lo deja de versionar. Una ruta agregada al índice que no está en disco (`yaBorrados`), o
- * una carpeta que contiene alguna, no cuenta en `faltan`.
+ * una carpeta que contiene alguna, no cuenta en `faltan`. Los `forzados` (ignorados que estaban en stage con `git add -f`)
+ * entran en `nuevos` si caen en una ruta pedida, salvo que sean un secreto o estén excluidos.
  * @param {string[]} archivos
  * @param {string[]} excluidos
  * @param {string[]} sinSeguir
  * @param {string[]} yaBorrados
+ * @param {string[]} forzados
  * @returns {{ versionados: string[], nuevos: string[], repos: string[], sacados: string[], faltan: string[] }}
  */
-function abrir(archivos, excluidos, sinSeguir, yaBorrados) {
+function abrir(archivos, excluidos, sinSeguir, yaBorrados, forzados) {
   const rutas = archivos.flatMap((a) => (fs.existsSync(a) ? [a] : a.split(' -> ')))
   const fuera = (f) => (esSecreto(f) && fs.existsSync(f) && !sinSeguir.includes(f)) || estaExcluida(f, excluidos)
   const sacados = rutas.filter(fuera)
   const pedidas = rutas.filter((a) => !sacados.includes(a))
   if (!pedidas.length) return { versionados: [], nuevos: [], repos: [], sacados, faltan: [] }
-  const todos = { versionados: listar(pedidas, false), nuevos: listar(pedidas, true) }
+  const cae = (f, a) => f === a || f.startsWith(a.endsWith('/') ? a : a + '/')
+  const todos = { versionados: listar(pedidas, false), nuevos: [...new Set([...listar(pedidas, true), ...forzados.filter((f) => pedidas.some((a) => cae(f, a)))])] }
   const declarados = new Set(submodulos())
   const repos = todos.nuevos.filter((f) => f.endsWith('/') && !declarados.has(f.slice(0, -1)) && !fuera(f))
   const nuevos = todos.nuevos.filter((f) => !fuera(f) && !repos.includes(f))
-  const cae = (f, a) => f === a || f.startsWith(a.endsWith('/') ? a : a + '/')
   // Un secreto que no está en disco ni versionado no frena la corrida: no hay nada que commitear. Un repo separado cuenta como encontrado.
   const faltan = pedidas.filter((a) => !esSecreto(a) && !todos.versionados.some((f) => cae(f, a)) && !todos.nuevos.some((f) => cae(f, a)) && !yaBorrados.some((f) => cae(f, a)))
   for (const f of [...todos.versionados, ...todos.nuevos]) if (fuera(f) && !sacados.includes(f)) sacados.push(f)
@@ -305,6 +310,8 @@ export function commitear(respuesta, modo) {
   const recreadosHechos = new Set()
   // Los repos git ajenos que quedaron fuera de los grupos: se avisan una vez y no se cuentan como «no debía».
   const reposSeparados = new Set()
+  // Los ignorados que estaban en stage con `git add -f`: el reset los saca y hay que volver a agregarlos.
+  let forzados = []
   let stagePrevio = null
   // La rama que creó esta corrida y de dónde partió (ref completa; vacía con HEAD suelto).
   let ramaNueva = null
@@ -326,7 +333,9 @@ export function commitear(respuesta, modo) {
     // Después del reset: un archivo nuevo que estaba en stage ya no figura como versionado.
     let grupos
     try {
-      grupos = respuesta.commits.map((c) => ({ ...c, ...abrir(c.archivos, excluidos, sinSeguir, yaBorrados) }))
+      const ignorados = new Set(listar(agregados.filter((f) => fs.existsSync(f)), false, true))
+      forzados = agregados.filter((f) => ignorados.has(f))
+      grupos = respuesta.commits.map((c) => ({ ...c, ...abrir(c.archivos, excluidos, sinSeguir, yaBorrados, forzados) }))
     } catch (e) {
       return fallo('git ls-files', e.message)
     }
@@ -362,7 +371,8 @@ export function commitear(respuesta, modo) {
         if (!r.ok) return fallo(`git update-index --force-remove («${g.resumen}»)`, r.salida)
       }
       if (g.nuevos.length) {
-        const r = git(['--literal-pathspecs', 'add', '-A', ...RUTAS_POR_STDIN], porNul(g.nuevos))
+        const forzar = g.nuevos.some((f) => forzados.includes(f)) ? ['-f'] : []
+        const r = git(['--literal-pathspecs', 'add', '-A', ...forzar, ...RUTAS_POR_STDIN], porNul(g.nuevos))
         if (!r.ok) return fallo(`git add -A («${g.resumen}»)`, r.salida)
       }
       if (git(['diff', '--cached', '--quiet']).ok) {
@@ -410,6 +420,16 @@ export function commitear(respuesta, modo) {
   } catch (e) {
     if (bien) throw e
     avisos.push(`no se pudo comprobar si siguen versionados los sacados del índice: ${sinSeguir.join(', ')}`)
+  }
+  if (bien || hechos.length) {
+    try {
+      const versionados = listar(forzados, false)
+      const perdidos = forzados.filter((f) => !versionados.includes(f))
+      if (perdidos.length) avisos.push(`estaban en stage con git add -f y quedaron sin versionar: ${perdidos.join(', ')}`)
+    } catch (e) {
+      if (bien) throw e
+      avisos.push(`no se pudo comprobar si quedaron sin versionar los agregados con git add -f: ${forzados.join(', ')}`)
+    }
   }
   // Sin commits, la rama nueva no tiene nada: se vuelve a la de partida y se borra con -d (si tuviera commits, git se niega).
   if (ramaNueva && !hechos.length) {
