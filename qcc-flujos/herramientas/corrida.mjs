@@ -13,7 +13,10 @@
 //                                                                   el árbol va en cualquier posición antes de `--`
 //   node <plugin>/herramientas/corrida.mjs --fin [--resultado <r>]  imprime `LÍMITES: 5h +7 % · sem +1 %` (con la parte
 //                                          [--fallas < fallas]      propia por ventana si hubo gasto ajeno de la cuenta:
-//                                                                   `5h +3,5 % (de +28 % de la cuenta)`), anota la corrida
+//                                                                   `5h +3,5 % (de +28 % de la cuenta)`; sin ningún
+//                                                                   porcentaje, termina en el motivo entre paréntesis: el
+//                                                                   de la lectura final, o `al empezar, <motivo>` el de la
+//                                                                   inicial), anota la corrida
 //                                                                   en `registros/impl.jsonl` o `registros/auditar.jsonl`
 //                                                                   (con la cuenta, la parte, las fallas del flujo que
 //                                                                   llegan por stdin, la espera de AskUserQuestion y los
@@ -782,7 +785,9 @@ function fin(argv) {
       partes = partesDe(limites, costosDeCuenta(cuenta, transcriptDe(ini), ini.t, lectura.t))
     } catch {}
   }
-  console.log(`LÍMITES: ${partes ? lineaParte(limites, partes) : limites}${ini ? '' : ' (sin lectura inicial)'}`)
+  const motivo = lectura.sinDato ?? (ini?.lectura?.sinDato && `al empezar, ${ini.lectura.sinDato}`)
+  const sufijo = !ini ? ' (sin lectura inicial)' : !/\d %/.test(limites) && motivo ? ` (${motivo})` : ''
+  console.log(`LÍMITES: ${partes ? lineaParte(limites, partes) : limites}${sufijo}`)
   if (!ini) {
     for (const f of estado) borrar(f)
     return

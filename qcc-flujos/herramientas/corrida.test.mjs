@@ -813,6 +813,57 @@ test('--inicio imprime lo que la skill usa y --fin anota la corrida y borra la l
   }
 })
 
+/** Un repo y los temporales de una corrida `--inicio`/`--fin` aislados; `correr` devuelve stdout sin recortar. */
+function corridaAislada(nombre) {
+  const dir = repo()
+  const carpeta = temporal(nombre)
+  const snapshot = path.join(carpeta, 'qcc-limites.json')
+  const config = path.join(carpeta, 'config')
+  const tmp = path.join(carpeta, 'tmp')
+  const registros = path.join(carpeta, 'registros')
+  fs.mkdirSync(config)
+  fs.mkdirSync(tmp)
+  const env = { ...process.env, QCC_LIMITES: snapshot, QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-1', CLAUDE_EFFORT: 'high', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: registros }
+  const correr = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env, encoding: 'utf8' }).stdout
+  return { snapshot, registros, correr }
+}
+
+test('--fin explica el motivo cuando no hay snapshot en ninguna de las dos lecturas', () => {
+  const { registros, correr } = corridaAislada('e2e-sin-snapshot')
+  correr('--inicio')
+  const salida = correr('--fin', '--resultado', 'COMPLETO')
+  assert.equal(salida.trimEnd(), 'LÍMITES: 5h s/d · sem s/d (sin snapshot del panel)')
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8'))
+  assert.equal(fila.limites, '5h s/d · sem s/d')
+})
+
+test('--fin explica el motivo de la lectura inicial cuando el snapshot llega antes del cierre', () => {
+  const { snapshot, correr } = corridaAislada('e2e-snapshot-tarde')
+  const inicio = correr('--inicio')
+  assert.equal(inicio.split(/\r?\n/)[0], 'LÍMITES: s/d (sin snapshot del panel)')
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  assert.equal(correr('--fin').trimEnd(), 'LÍMITES: 5h s/d · sem s/d (al empezar, sin snapshot del panel)')
+})
+
+test('--fin no agrega motivo si las dos ventanas se reiniciaron con dato en las dos lecturas', () => {
+  const { snapshot, correr } = corridaAislada('e2e-reiniciadas')
+  const reset = new Date(Date.now() - 3_600_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 20, 5, reset, reset)))
+  correr('--inicio')
+  assert.equal(correr('--fin').trimEnd(), 'LÍMITES: 5h s/d · sem s/d')
+})
+
+test('--fin con snapshot viejo al empezar y fresco al cerrar marca ≈+ y no lleva motivo', () => {
+  const { snapshot, correr } = corridaAislada('e2e-viejo-fresco')
+  const reset = new Date(Date.now() + 3_600_000).toISOString()
+  const viejo = new Date(Date.now() - 20 * 60_000).toISOString()
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(viejo, 20, 5, reset, reset)))
+  correr('--inicio')
+  fs.writeFileSync(snapshot, JSON.stringify(lectura(new Date().toISOString(), 24, 7, reset, reset)))
+  assert.equal(correr('--fin').trimEnd(), 'LÍMITES: 5h ≈+4 % · sem ≈+2 %')
+})
+
 test('prefijoOpencode usa el id de la sesión y sin-sesion si falta o trae otros caracteres', () => {
   const tmp = temporal('prefijo')
   const previo = Object.fromEntries(['QCC_IMPL_TMP', 'CLAUDE_CODE_SESSION_ID'].map((k) => [k, process.env[k]]))
