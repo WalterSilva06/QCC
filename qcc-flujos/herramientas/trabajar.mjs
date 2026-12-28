@@ -19,7 +19,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { arbolActual, pedidoDe, prefijoOpencode } from './corrida.mjs'
+import { estadoArbol, pedidoDe, prefijoOpencode } from './corrida.mjs'
 import { anexar } from './compartido.mjs'
 
 /** El único modelo que corre /impl-o:o, en frentes y roles: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
@@ -728,7 +728,10 @@ async function main(argv) {
     entrada = entrada.replace(/^\uFEFF/, '') // PowerShell 5.1 deja un BOM al escribir en UTF-8
     const textos = argv.includes('--lote') ? partesDe(entrada).map((p) => p.texto) : [entrada]
     const nuevas = textos.filter((t) => !corrige(argv, t))
-    if (nuevas.length < textos.length) console.log(`ÁRBOL: ${arbolActual() ?? 's/d (no es un repo git)'}`)
+    if (nuevas.length < textos.length) {
+      const estado = estadoArbol()
+      console.log(`ÁRBOL: ${estado.arbol ?? `s/d (${estado.motivo})`}`)
+    }
     if (nuevas.length) {
       const { archivo, texto } = pedidoLiteral()
       if (texto) console.log(`PEDIDO EN: ${archivo}`)

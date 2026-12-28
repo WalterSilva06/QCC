@@ -678,6 +678,9 @@ test('la línea de comandos imprime ÁRBOL antes de un --corregir, PEDIDO EN ant
   assert.match(mezcla.stderr, /^sin el pedido de la corrida \(no está en el transcript\): escribe «PEDIDO: <literal>» en cada parte nueva/)
   assert.equal(mezcla.status, 2)
   assert.equal(correr(temporal('cli-sin-git'), vacia, ['--frente', '9', '--corregir'], 'ANTERIOR: x').stdout, 'ÁRBOL: s/d (no es un repo git)\n')
+  const danado = repoGit('cli-indice-danado')
+  fs.writeFileSync(path.join(danado, '.git', 'index'), 'x')
+  assert.match(correr(danado, vacia, ['--frente', '9', '--corregir'], 'ANTERIOR: x').stdout, /^ÁRBOL: s\/d \(git falló: /)
   for (const args of [['--frente', '1'], ['--lote'], ['--rol', 'explorador', '--lote']]) {
     const sin = correr(dir, vacia, args, '>>> 1\nARCHIVOS: a.mjs\nTAREA: y')
     assert.equal(sin.stdout, '', args.join(' '))

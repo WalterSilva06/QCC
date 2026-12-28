@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe, prefijoOpencode } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, motivoGit, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe, prefijoOpencode } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas de `./qcc-flujos` del marketplace del repo, en su orden. */
@@ -2083,6 +2083,57 @@ test('--fin --resultado --fallas anota s/d y lee la falla por stdin', () => {
   const fila = JSON.parse(fs.readFileSync(path.join(registros, 'impl.jsonl'), 'utf8').trim().split('\n').at(-1))
   assert.equal(fila.resultado, 's/d')
   assert.equal(fila.fallas, 'algo falló')
+})
+
+test('un índice dañado da el error de git en --arbol, --diff y --inicio', () => {
+  const dir = repo()
+  const antes = arbolActual(dir)
+  fs.writeFileSync(path.join(dir, '.git', 'index'), 'x')
+  const arbol = spawnSync(process.execPath, [SCRIPT, '--arbol'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(arbol.status, 0)
+  assert.match(arbol.stdout, /^s\/d \(git falló: .*index/)
+  assert.doesNotMatch(arbol.stdout, /no es un repo git/)
+  const diff = spawnSync(process.execPath, [SCRIPT, '--diff', antes], { cwd: dir, encoding: 'utf8' })
+  assert.equal(diff.status, 1)
+  assert.match(diff.stderr, /^git falló: .*index/)
+  const motivo = (texto) => texto.replace(/qcc-impl-indice-[\d-]+/g, 'IDX')
+  const deArbol = motivo(arbol.stdout.trim()).slice('s/d ('.length, -1)
+  assert.equal(motivo(diff.stderr.trim()), deArbol)
+  const estado = temporal('indice-danado-estado')
+  const env = {
+    ...process.env,
+    QCC_LIMITES: path.join(estado, 'no-existe.json'),
+    QCC_IMPL_TMP: path.join(estado, 'tmp'),
+    CLAUDE_CONFIG_DIR: path.join(estado, 'config'),
+    FLUJOS_REGISTROS: path.join(estado, 'registros'),
+    CLAUDE_CODE_SESSION_ID: 'sesion-indice',
+  }
+  const inicio = spawnSync(process.execPath, [SCRIPT, '--inicio'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(inicio.status, 0, inicio.stderr)
+  assert.match(inicio.stdout, /^BASE: s\/d \(git falló: /m)
+  assert.ok(inicio.stdout.split('\n').includes('MAPA: s/d (sin git)'), inicio.stdout)
+})
+
+test('sin git en el PATH, --arbol dice que git no está en el PATH', () => {
+  const dir = repo()
+  const env = { ...process.env }
+  for (const clave of Object.keys(env)) if (/^path$/i.test(clave)) delete env[clave]
+  env.PATH = ''
+  const r = spawnSync(process.execPath, [SCRIPT, '--arbol'], { cwd: dir, env, encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stdout.trim(), 's/d (git no está en el PATH)')
+})
+
+test('motivoGit describe el fallo de git', () => {
+  const error = (stderr) => Object.assign(new Error('falló'), { stderr })
+  assert.match(motivoGit(error("fatal: detected dubious ownership in repository at 'C:/x/mi repo'\n")), /safe\.directory/)
+  assert.ok(motivoGit(error("fatal: detected dubious ownership in repository at 'C:/x/mi repo'\n")).endsWith('safe.directory "C:/x/mi repo"'))
+  assert.ok(motivoGit(error("fatal: detected dubious ownership in repository at 'C:/x/$a'\n")).endsWith('safe.directory <ruta>'))
+  assert.ok(motivoGit(error("fatal: detected dubious ownership in repository at 'C:/x/it's here'\n")).endsWith('safe.directory <ruta>'))
+  assert.equal(motivoGit(error('warning: algo\nerror:   mal    índice\n')), 'git falló: error: mal índice')
+  assert.equal(motivoGit(error('uno\ndos\n\n')), 'git falló: dos')
+  assert.equal(motivoGit({ message: 'sin stderr' }), 'git falló: sin stderr')
+  assert.equal(motivoGit(error(`fatal: ${'a'.repeat(300)}`)).length, 'git falló: '.length + 200)
 })
 
 test('--arbol imprime el árbol actual y, fuera de git, s/d', () => {

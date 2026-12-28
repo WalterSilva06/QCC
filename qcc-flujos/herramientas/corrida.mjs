@@ -232,29 +232,48 @@ export function lineaLimites(lectura) {
   return `LÍMITES: ${VENTANAS.map(([n, k]) => `${n} ${pct(k)}`).join(' · ')}${bajo}`
 }
 
-const git = (cwd, args, env = process.env) => execFileSync('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }).trim()
+const git = (cwd, args, env = process.env) => execFileSync('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim()
+
+/** Motivo legible de un fallo de git: sin binario, fuera de un repo, dueño dudoso u otra línea `fatal:`/`error:`. */
+export function motivoGit(e) {
+  if (e?.code === 'ENOENT') return 'git no está en el PATH'
+  const err = String(e?.stderr ?? '')
+  if (err.includes('not a git repository')) return 'no es un repo git'
+  if (err.includes('dubious ownership')) {
+    const ruta = /repository at '(.+)'/.exec(err)?.[1]
+    return `git no confía en el dueño de esta carpeta: agrégala a safe.directory con git config --global --add safe.directory ${ruta && !/['"$`]/.test(ruta) ? `"${ruta}"` : '<ruta>'}`
+  }
+  const lineas = err.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const linea = lineas.find((l) => l.startsWith('fatal:') || l.startsWith('error:')) ?? lineas.at(-1) ?? e?.message ?? ''
+  return `git falló: ${linea.replace(/\s+/g, ' ').slice(0, 200)}`
+}
 
 /**
- * Árbol git del estado actual del directorio de trabajo, con los archivos sin seguimiento que `.gitignore` no excluye.
- * Usa una copia del índice en el temporal: el índice real no cambia. `null` fuera de un repo o si falla `write-tree`.
- * Una ruta que git no puede agregar queda en el árbol como está en el índice, o fuera si es nueva; si git add
- * aborta, da `null`.
+ * Estado del árbol git del directorio de trabajo: `{ arbol }` con el árbol actual, con los archivos sin seguimiento
+ * que `.gitignore` no excluye, o `{ motivo }` si no se puede armar. Usa una copia del índice en el temporal: el índice
+ * real no cambia. Una ruta que git no puede agregar queda en el árbol como está en el índice, o fuera si es nueva; si
+ * git add aborta sin agregar nada, da `{ motivo }`.
  */
-export function arbolActual(cwd = process.cwd()) {
+export function estadoArbol(cwd = process.cwd()) {
   let copia
   try {
-    const indice = path.resolve(cwd, git(cwd, ['rev-parse', '--git-path', 'index']))
+    const indice = path.resolve(cwd, git(cwd, ['rev-parse', '--git-path', 'index'], { ...process.env, LC_ALL: 'C' }))
     copia = path.join(os.tmpdir(), `${PREFIJO_INDICE}${process.pid}-${Date.now()}`)
     if (fs.existsSync(indice)) fs.copyFileSync(indice, copia)
-    const env = { ...process.env, GIT_INDEX_FILE: copia }
+    const env = { ...process.env, LC_ALL: 'C', GIT_INDEX_FILE: copia }
     // Con --ignore-errors, salida 1: agregó todo lo demás; otra salida: no agregó nada y aborta.
     try { git(cwd, ['add', '-A', '--ignore-errors'], env) } catch (e) { if (e.status !== 1) throw e }
-    return git(cwd, ['write-tree'], env)
-  } catch {
-    return null
+    return { arbol: git(cwd, ['write-tree'], env) }
+  } catch (e) {
+    return { motivo: motivoGit(e) }
   } finally {
     if (copia) fs.rmSync(copia, { force: true })
   }
+}
+
+/** Árbol git del estado actual del directorio, o `null` si no se puede armar. */
+export function arbolActual(cwd = process.cwd()) {
+  return estadoArbol(cwd).arbol ?? null
 }
 
 /**
@@ -644,7 +663,8 @@ function inicio(argv) {
     raiz = git(cwd, ['rev-parse', '--show-toplevel'])
   } catch {}
   const lectura = leer()
-  const base = arbolActual(cwd)
+  const estado = estadoArbol(cwd)
+  const base = estado.arbol ?? null
   limpiarViejas(dirInicio())
   limpiarViejas(os.tmpdir(), PREFIJO_INDICE)
   // El estado de opencode que dejó una corrida cortada de esta sesión no es de esta corrida.
@@ -660,7 +680,7 @@ function inicio(argv) {
   const memoria = memoriaDe(cwd)
   console.log([
     lineaLimites(lectura),
-    `BASE: ${base ?? 's/d (no es un repo git)'}`,
+    `BASE: ${base ?? `s/d (${estado.motivo})`}`,
     ...mapaDe(raiz, base),
     ...verificacionDe(raiz),
     reglasDe(raiz),
@@ -974,14 +994,17 @@ function main(argv) {
   else if (opcion === '--archivos') archivos(argv.slice(1))
   else if (opcion === '--sospechas') sospechas()
   else if (opcion === '--informe') informe(argv)
-  else if (opcion === '--arbol') console.log(arbolActual() ?? 's/d (no es un repo git)')
-  else if (opcion === '--diff' && arbol > 0) {
-    const ahora = arbolActual()
-    if (!ahora) {
-      console.error('no es un repo git')
+  else if (opcion === '--arbol') {
+    const estado = estadoArbol()
+    console.log(estado.arbol ?? `s/d (${estado.motivo})`)
+  } else if (opcion === '--diff' && arbol > 0) {
+    const estado = estadoArbol()
+    if (!estado.arbol) {
+      console.error(estado.motivo)
       process.exitCode = 1
       return
     }
+    const ahora = estado.arbol
     try {
       process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
     } catch {
