@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Hace los commits de /commit a partir de la respuesta del agente qcc-generador-commit.
 // Uso: node commitear.mjs --modo <push|solo|rama> [--anidados] [--repo <ruta>] [--archivo <ruta>]   (sin --archivo, la respuesta va por stdin)
-//      node commitear.mjs --anidados   (imprime los repos git anidados con cambios, uno por línea, o «ninguno»)
+//      node commitear.mjs --anidados   (imprime los repos git anidados con cambios o cuyo `git status` falla, uno por línea, o «ninguno»)
 // Con --repo, todo corre en ese repo anidado (una carpeta con su propio `.git` ignorada o dentro de una ignorada, ver
 // reposAnidados en solo-git.mjs).
-// Con --anidados junto a --modo, la salida termina avisando los repos anidados que quedan con cambios, uno por línea,
-// para que el agente siga con ellos.
+// Con --anidados junto a --modo, la salida termina avisando los repos anidados que quedan con cambios o cuyo `git status`
+// falla, uno por línea, para que el agente siga con ellos.
 // Con un merge, cherry-pick, revert o rebase a medias, o archivos en conflicto, no toca git: el reset lo cancelaría.
 // Si no, crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado
 // del índice con git rm --cached vuelve a salir en su grupo, también desde una subcarpeta; el origen de un renombre
@@ -14,7 +14,8 @@
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
 // (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
-// un paso de git o una entrada de EXCLUIDOS no existe, y 2 si el uso o la respuesta no sirven (en ese caso no toca git).
+// un paso de git, `git status` al comprobar «sin cambios» o una entrada de EXCLUIDOS no existe, y 2 si el uso o la respuesta no sirven (también si el agente dice
+// «sin cambios» y quedan archivos sin commit; en esos casos no toca git).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -229,10 +230,21 @@ function abrir(archivos, excluidos, sinSeguir, yaBorrados) {
   return { versionados: todos.versionados.filter((f) => !fuera(f)), nuevos, repos, sacados, faltan }
 }
 
+/**
+ * Lee `git status --short -uall` sin colores ni línea de rama y con rutas relativas al cwd: ok y salida de git, y las
+ * rutas sin el código de estado ni comillas (de un renombre, la nueva; con `sinRenombres`, sus dos lados por separado).
+ * @param {boolean} [sinRenombres]
+ * @returns {{ ok: boolean, salida: string, rutas: string[] }}
+ */
+function leerPendientes(sinRenombres = false) {
+  const r = git(['-c', 'core.quotePath=false', '-c', 'color.status=false', '-c', 'status.relativePaths=true', 'status', '--short', '-uall', '--no-branch', ...(sinRenombres ? ['--no-renames'] : [])])
+  const rutas = r.stdout.split('\n').filter(Boolean).map((l) => l.slice(3).split(' -> ').at(-1).replace(/^"(.*)"$/, (_, s) => s.replace(/\\(["\\])/g, '$1')))
+  return { ok: r.ok, salida: r.salida, rutas }
+}
+
 /** Las rutas de `git status --short -uall`, sin el código de estado ni comillas (de un renombre, la nueva). */
 function pendientes() {
-  const r = git(['-c', 'core.quotePath=false', 'status', '--short', '-uall'])
-  return r.stdout.split('\n').filter(Boolean).map((l) => l.slice(3).split(' -> ').at(-1).replace(/^"(.*)"$/, (_, s) => s.replace(/\\(["\\])/g, '$1')))
+  return leerPendientes().rutas
 }
 
 /**
@@ -242,7 +254,13 @@ function pendientes() {
  * @returns {{ texto: string, codigo: number, commits?: number, push?: string, error?: string | null, excluidos?: string[] }}
  */
 export function commitear(respuesta, modo) {
-  if (respuesta.sinCambios) return { texto: 'sin cambios', codigo: 0 }
+  if (respuesta.sinCambios) {
+    const estado = leerPendientes(true)
+    if (!estado.ok) return { texto: `\`git status\` falló: ${estado.salida}`, codigo: 1 }
+    const restantes = estado.rutas.filter((f) => !esSecreto(f) && !f.endsWith('/'))
+    if (restantes.length) return { texto: `Respuesta del agente «sin cambios», pero hay archivos sin commit: ${restantes.join(', ')}. Corre /commit de nuevo.`, codigo: 2 }
+    return { texto: 'sin cambios', codigo: 0 }
+  }
   const lineas = []
   const avisos = []
   const excluidos = respuesta.excluidos.flatMap((e) => (fs.existsSync(e) ? [e] : e.split(' -> ')))
@@ -453,9 +471,12 @@ function anotar(modo, r) {
   }
 }
 
-/** Repos git anidados del cwd con cambios sin commit. */
+/** Repos git anidados del cwd con cambios sin commit o cuyo `git status` falla. */
 function anidadosConCambios() {
-  return reposAnidados(process.cwd()).filter((d) => git(['-C', d, 'status', '--porcelain']).stdout.trim())
+  return reposAnidados(process.cwd()).filter((d) => {
+    const r = git(['-C', d, 'status', '--porcelain'])
+    return !r.ok || r.stdout.trim()
+  })
 }
 
 async function main() {

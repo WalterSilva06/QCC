@@ -683,6 +683,69 @@ test('las plantillas de .env entran en su commit y cada corrida queda en commit.
   assert.match(sinRegistro.stdout, /^sin cambios\nAviso: no anoté la corrida en commit\.jsonl \(.+\)\n$/)
 })
 
+test('sin cambios con un archivo modificado sale con 2, lo nombra y no commitea', () => {
+  const { dir } = repo()
+  escribir(dir, 'base.txt', 'cambiada\n')
+  const head = git(dir, 'rev-parse', 'HEAD')
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 2, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Respuesta del agente «sin cambios», pero hay archivos sin commit: base\.txt\. Corre \/commit de nuevo\.$/m)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+  assert.equal(git(dir, 'status', '--short'), 'M base.txt')
+})
+
+test('sin cambios en un repo limpio sale con 0', () => {
+  const { dir } = repo()
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout.trim(), 'sin cambios')
+})
+
+test('sin cambios con solo un secreto sin seguir sale con 0 y «sin cambios»', () => {
+  const { dir } = repo()
+  escribir(dir, '.env.local', 'CLAVE=2\n')
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout.trim(), 'sin cambios')
+  assert.equal(git(dir, 'status', '--short'), '?? .env.local')
+})
+
+test('sin cambios nombra un archivo con tilde y espacio tal cual, sin comillas ni escapes', () => {
+  const { dir } = repo()
+  escribir(dir, 'año nuevo.txt', 'x\n')
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 2, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Respuesta del agente «sin cambios», pero hay archivos sin commit: año nuevo\.txt\. Corre \/commit de nuevo\.$/m)
+})
+
+test('sin cambios en un repo limpio con status.branch=true sale con 0', () => {
+  const { dir } = repo()
+  git(dir, 'config', 'status.branch', 'true')
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout.trim(), 'sin cambios')
+})
+
+test('sin cambios con un renombre en stage nombra el archivo borrado y sale con 2', () => {
+  const { dir } = repo()
+  git(dir, 'mv', 'base.txt', 'prod.env')
+  const head = git(dir, 'rev-parse', 'HEAD')
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 2, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Respuesta del agente «sin cambios», pero hay archivos sin commit: base\.txt\. Corre \/commit de nuevo\.$/m)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+  assert.equal(git(dir, 'status', '--short'), 'R  base.txt -> prod.env')
+})
+
+test('sin cambios con status.relativePaths=false reconoce el secreto de una subcarpeta', () => {
+  const { dir } = repo()
+  git(dir, 'config', 'status.relativePaths', 'false')
+  escribir(dir, 'sub/.npmrc', '//registry.npmjs.org/:_authToken=abc\n')
+  const r = correr(path.join(dir, 'sub'), 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout.trim(), 'sin cambios')
+})
+
 test('sin cambios, sin bloques COMMIT y sin --modo', () => {
   const { dir } = repo()
   assert.equal(correr(dir, 'push', 'ALCANCE: sin cambios').stdout.trim(), 'sin cambios')
@@ -728,6 +791,26 @@ test('--anidados lista solo los repos anidados ignorados con cambios; sin ningun
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.stdout, 'anidado\n')
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--anidados'], { cwd: repo().dir, encoding: 'utf8' }).stdout, 'ninguno\n')
+})
+
+test('--anidados lista un repo con el índice dañado y «sin cambios» en él sale con 1', () => {
+  const { dir, quieto } = conAnidados()
+  fs.writeFileSync(path.join(quieto.dir, '.git', 'index'), 'basura')
+  const lista = spawnSync(process.execPath, [SCRIPT, '--anidados'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(lista.status, 0, lista.stderr)
+  assert.ok(lista.stdout.split('\n').includes('quieto'), lista.stdout)
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios', ['--repo', 'quieto'])
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /^`git status` falló: /m)
+  assert.match(r.stdout, /fatal:/)
+})
+
+test('sin cambios con solo un repo ajeno sin seguir en el padre sale con 0', () => {
+  const { dir } = conAnidados()
+  assert.equal(git(dir, 'status', '--short', '-uall', '--no-branch'), '?? suelto/')
+  const r = correr(dir, 'solo', 'ALCANCE: sin cambios')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout.trim(), 'sin cambios')
 })
 
 test('--repo commitea y sube en el repo anidado, sin tocar el actual, y la fila de commit.jsonl lleva su raíz', () => {
