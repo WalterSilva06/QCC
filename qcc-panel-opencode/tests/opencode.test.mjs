@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CODIGO, FALLO_ESQUEMA, FALLO_LECTURA, FALLO_VINCULOS, HORAS_REGISTRO, avisoDeVinculos, causaDeFallo, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
+import { CODIGO, FALLO_DANADA, FALLO_ESQUEMA, FALLO_LECTURA, FALLO_OCUPADA, FALLO_VINCULOS, HORAS_REGISTRO, avisoDeVinculos, causaDeFallo, comando, leerDatos, nombreEsfuerzo, nombreModelo, rutaBase, rutaVinculos } from '../hooks/opencode.ts'
 
 test('HORAS_REGISTRO vale 360', () => {
   assert.equal(HORAS_REGISTRO, 360)
@@ -10,6 +10,25 @@ test('causaDeFallo explica un Node sin node:sqlite', () => {
   const stderr = "Error [ERR_UNKNOWN_BUILTIN_MODULE]: No such built-in module: node:sqlite"
   assert.equal(causaDeFallo(stderr), 'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)')
   assert.equal(causaDeFallo('No such built-in module: node:sqlite'), 'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)')
+})
+
+test('causaDeFallo explica un Node sin db.function', () => {
+  assert.equal(
+    causaDeFallo('TypeError: db.function is not a function'),
+    'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)',
+  )
+})
+
+test('causaDeFallo explica una base ocupada por otro proceso', () => {
+  assert.equal(causaDeFallo('Error: database is locked'), FALLO_OCUPADA)
+  assert.equal(causaDeFallo('Error: database table is locked'), FALLO_OCUPADA)
+  assert.equal(FALLO_OCUPADA, 'opencode: su base está ocupada por otro proceso; se reintenta cada minuto')
+})
+
+test('causaDeFallo explica una base dañada', () => {
+  assert.equal(causaDeFallo('SqliteError: database disk image is malformed'), FALLO_DANADA)
+  assert.equal(causaDeFallo('SqliteError: file is not a database'), FALLO_DANADA)
+  assert.equal(FALLO_DANADA, 'opencode: su base está dañada; ciérralo y ábrelo de nuevo, y si sigue, restaura opencode.db de una copia')
 })
 
 test('causaDeFallo explica una base que no se puede abrir', () => {
@@ -94,6 +113,7 @@ test('comando pasa los valores como argumentos y no los pega al código', () => 
   assert.equal(comando('b', 'v', 'c', 360, false).at(-1), '0')
   assert.equal(CODIGO.includes('process.argv.slice(1)'), true)
   assert.equal(CODIGO.includes('readOnly: true'), true)
+  assert.equal(CODIGO.includes('busy_timeout'), true)
   assert.equal(CODIGO.includes('"b"'), false)
 })
 

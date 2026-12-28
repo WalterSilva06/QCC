@@ -64,7 +64,8 @@ export function rutaVinculos(home: string, flujos?: string): string | null {
  * Código que corre `node -e`: recibe por argumentos (`process.argv.slice(1)`) la ruta de la base,
  * la del archivo de vínculos, el id de la sesión de Claude, las horas del registro y `dias`
  * (`'0'` para omitir el historial por día); abre la base
- * solo para leer e imprime un JSON `{ registro, sesion, agentes, porDia }` (filas planas
+ * solo para leer, espera hasta 5 s si está ocupada por otro proceso e imprime un JSON
+ * `{ registro, sesion, agentes, porDia }` (filas planas
  * `[hora, modelo, variante, entrada, salida, leida, escrita]` y agentes crudos; `porDia` es todo
  * el historial por día local y con `dias` en `'0'` la salida sale sin `porDia`). El estado de un agente es `corriendo` si su sesión sigue abierta
  * (sin resultado, o con un turno nuevo empezado) y
@@ -77,6 +78,7 @@ const fs = require('node:fs')
 const [base, vinculos, claude, horas, dias] = process.argv.slice(1)
 const ahora = Date.now()
 const db = new DatabaseSync(base, { readOnly: true })
+db.exec('PRAGMA busy_timeout = 5000')
 // El desfase horario cambia durante el año: el inicio del día local se calcula por mensaje.
 db.function('dia', { deterministic: true }, ms => new Date(ms).setHours(0, 0, 0, 0))
 const FILAS = [
@@ -228,6 +230,12 @@ export const FALLO_PROCESO = 'opencode: node no arrancó o tardó más de 20 s; 
 /** Aviso cuando la base de opencode tiene otras tablas o columnas de las esperadas. */
 export const FALLO_ESQUEMA = 'opencode: su base no tiene el formato esperado; actualiza opencode y panel-opencode'
 
+/** Aviso cuando otro proceso mantiene ocupada la base de opencode más de 5 s. */
+export const FALLO_OCUPADA = 'opencode: su base está ocupada por otro proceso; se reintenta cada minuto'
+
+/** Aviso cuando la base de opencode está dañada. */
+export const FALLO_DANADA = 'opencode: su base está dañada; ciérralo y ábrelo de nuevo, y si sigue, restaura opencode.db de una copia'
+
 /** Aviso cuando existe el archivo de vínculos de opencode pero no se puede leer. */
 export const FALLO_VINCULOS = 'opencode: no se pudo leer opencode-sesiones.jsonl; faltan sus agentes en esta sesión; revisa los permisos del archivo'
 
@@ -240,17 +248,24 @@ export function avisoDeVinculos(stderr: string): string | null {
 
 /**
  * Explica por qué falló la lectura de la base de opencode según su `stderr`: un `node` sin
- * `node:sqlite`, una base que no se puede abrir (con `base`, la ruta que nombra el aviso), una base
- * con otro esquema (tabla o columna inexistente) o el aviso genérico de `FALLO_LECTURA`.
+ * `node:sqlite` o sin `db.function`, una base que no se puede abrir (con `base`, la ruta que nombra
+ * el aviso), una base con otro esquema (tabla o columna inexistente), una base ocupada por otro
+ * proceso, una base dañada o el aviso genérico de `FALLO_LECTURA`.
  */
 export function causaDeFallo(stderr: string, base = '~/.local/share/opencode/opencode.db'): string {
-  if (stderr.includes('ERR_UNKNOWN_BUILTIN_MODULE') || stderr.includes('No such built-in module')) {
+  if (
+    stderr.includes('ERR_UNKNOWN_BUILTIN_MODULE') ||
+    stderr.includes('No such built-in module') ||
+    /db\.function is not a function/.test(stderr)
+  ) {
     return 'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)'
   }
   if (stderr.includes('unable to open database file')) {
     return `opencode: no se pudo abrir ${base}; abre opencode una vez para crearla`
   }
   if (/no such (table|column)/i.test(stderr)) return FALLO_ESQUEMA
+  if (/database (table )?is locked/i.test(stderr)) return FALLO_OCUPADA
+  if (/database disk image is malformed|file is not a database/i.test(stderr)) return FALLO_DANADA
 
   return FALLO_LECTURA
 }

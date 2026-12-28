@@ -1,11 +1,11 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { comando, HORAS_REGISTRO, leerDatos } from '../hooks/opencode.ts'
+import { FALLO_DANADA, FALLO_OCUPADA, causaDeFallo, comando, HORAS_REGISTRO, leerDatos } from '../hooks/opencode.ts'
 
 const HORA = 3_600_000
 const AHORA = Date.now()
@@ -113,6 +113,22 @@ function correr({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO, conDi
   const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, ...env } })
 
   return { estado: r.status, stdout: r.stdout, stderr: r.stderr, datos: r.status === 0 ? JSON.parse(r.stdout) : null }
+}
+
+function correrAsync({ ruta, vinculos: archivo, claude, horas = HORAS_REGISTRO, conDias }) {
+  const [, ...args] = comando(ruta, archivo, claude, horas, conDias)
+
+  return new Promise((resolver, rechazar) => {
+    const proceso = spawn(process.execPath, args)
+    let stdout = ''
+    let stderr = ''
+    proceso.stdout.setEncoding('utf8')
+    proceso.stderr.setEncoding('utf8')
+    proceso.stdout.on('data', trozo => { stdout += trozo })
+    proceso.stderr.on('data', trozo => { stderr += trozo })
+    proceso.on('error', rechazar)
+    proceso.on('close', estado => resolver({ estado, stdout, stderr }))
+  })
 }
 
 function vinculos(dir, lineas) {
@@ -691,4 +707,56 @@ test('una terminada no se vuelve corriendo porque otra sesión del árbol escrib
   const porId = Object.fromEntries(r.datos.agentes.map(a => [a.id, a]))
   assert.equal(porId.pc.estado, 'listo')
   assert.equal(porId.hc.estado, 'corriendo')
+})
+
+test('base ocupada un instante: la lectura espera y termina bien', async () => {
+  const dir = carpeta('ocupada-momento')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's', time_created: H0 - 4 * HORA })
+  respuesta(db, 's', H0 - HORA, MODELO, 'low', [1, 2, 3, 4, 5])
+  db.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 's' })])
+  const bloqueo = new DatabaseSync(ruta)
+  let temporizador
+  try {
+    bloqueo.exec('PRAGMA journal_mode = DELETE')
+    bloqueo.exec('BEGIN EXCLUSIVE')
+    const lectura = correrAsync({ ruta, vinculos: archivo, claude: 'c1' })
+    temporizador = setTimeout(() => bloqueo.exec('COMMIT'), 1000)
+    const r = await lectura
+    assert.equal(r.estado, 0)
+    const datos = JSON.parse(r.stdout)
+    assert.deepEqual(datos.registro, [[H0 - HORA, MODELO, 'low', 1, 5, 4, 5]])
+  } finally {
+    clearTimeout(temporizador)
+    bloqueo.close()
+  }
+})
+
+test('base ocupada hasta el fin: la lectura sale con error y FALLO_OCUPADA', async () => {
+  const dir = carpeta('ocupada-siempre')
+  const { db, ruta } = crearBase(dir)
+  sesion(db, { id: 's', time_created: H0 - 4 * HORA })
+  db.close()
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 's' })])
+  const bloqueo = new DatabaseSync(ruta)
+  try {
+    bloqueo.exec('PRAGMA journal_mode = DELETE')
+    bloqueo.exec('BEGIN EXCLUSIVE')
+    const r = await correrAsync({ ruta, vinculos: archivo, claude: 'c1' })
+    assert.notEqual(r.estado, 0)
+    assert.equal(causaDeFallo(r.stderr), FALLO_OCUPADA)
+  } finally {
+    bloqueo.close()
+  }
+})
+
+test('archivo que no es una base: la lectura sale con error y FALLO_DANADA', async () => {
+  const dir = carpeta('danada')
+  const ruta = path.join(dir, 'opencode.db')
+  fs.writeFileSync(ruta, 'x'.repeat(4096))
+  const archivo = vinculos(dir, [JSON.stringify({ t: 1, claude: 'c1', opencode: 's' })])
+  const r = await correrAsync({ ruta, vinculos: archivo, claude: 'c1' })
+  assert.notEqual(r.estado, 0)
+  assert.equal(causaDeFallo(r.stderr), FALLO_DANADA)
 })
