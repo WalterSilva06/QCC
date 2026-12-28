@@ -22,7 +22,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { esNombreSecreto, esPrincipal, esRepoAnidado, reposAnidados } from './solo-git.mjs'
+import { esNombreSecreto, esPrincipal, esRepoAnidado, normalizarRuta, reposAnidados } from './solo-git.mjs'
 
 const MODOS = ['push', 'solo', 'rama']
 const USO = 'Uso: node commitear.mjs --modo <push|solo|rama> [--anidados] [--repo <ruta>] [--archivo <ruta>] (sin --archivo, la respuesta va por stdin), o node commitear.mjs --anidados'
@@ -103,16 +103,22 @@ function esNpmrcConToken(ruta) {
 /** Si el contenido de la ruta no se commitea por ser un secreto: por su nombre o, en un `.npmrc`, por su contenido. */
 const esSecreto = (ruta) => esNombreSecreto(ruta) || esNpmrcConToken(ruta)
 
+const absoluta = (ruta) => normalizarRuta(path.resolve(ruta))
+
 /**
- * Si la ruta está en `excluidos` o dentro de una de sus entradas. Cada entrada vale como archivo y como carpeta, con o sin barra final.
+ * Si la ruta está en `excluidos` o dentro de una de sus entradas. Cada entrada vale como archivo y como carpeta, con o sin barra final,
+ * y se compara por la ruta a la que apunta, no por cómo está escrita.
  * @param {string} ruta
  * @param {string[]} excluidos
  * @returns {boolean}
  */
-const estaExcluida = (ruta, excluidos) => excluidos.some((e) => {
-  const base = e.replace(/\/+$/, '')
-  return ruta === base || ruta.startsWith(base + '/')
-})
+const estaExcluida = (ruta, excluidos) => {
+  const r = absoluta(ruta)
+  return excluidos.some((e) => {
+    const base = absoluta(e)
+    return r === base || r.startsWith(base + '/')
+  })
+}
 
 /**
  * Si una entrada de EXCLUIDOS, sola o con una nota final ` (…)`, nombra un secreto que ya queda fuera por su nombre. Una ruta con

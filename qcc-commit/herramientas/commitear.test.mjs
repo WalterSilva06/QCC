@@ -1419,6 +1419,51 @@ for (const entrada of ['config/ajustes.json/', 'config/ajustes.json//']) test(`u
   assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'config/a.txt')
 })
 
+for (const entrada of ['./config/ajustes.json', 'config/../config/ajustes.json', ...(process.platform === 'win32' ? ['config\\ajustes.json', 'Config/ajustes.json'] : [])]) test(`una entrada de EXCLUIDOS se compara por la ruta a la que apunta: ${entrada}`, () => {
+  const { dir } = repo()
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: [entrada] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'config/a.txt')
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): config\/ajustes\.json$/m)
+  assert.doesNotMatch(r.stdout, /no debía/)
+})
+
+test('una entrada de EXCLUIDOS con ruta absoluta queda sin commit', () => {
+  const { dir } = repo()
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  const real = fs.realpathSync.native(dir)
+  const r = correr(real, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: [path.join(real, 'config/ajustes.json')] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'config/a.txt')
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): config\/ajustes\.json$/m)
+  assert.doesNotMatch(r.stdout, /no debía/)
+})
+
+test('una carpeta excluida con ./ deja fuera sus archivos nuevos y no los marca como olvidados', () => {
+  const { dir } = repo()
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/privado/b.txt', 'b\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: ['./config/privado'] }))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'config/a.txt')
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): config\/privado\/b\.txt$/m)
+  assert.doesNotMatch(r.stdout, /Quedó sin commit \(no debía\)/)
+})
+
+test('en Linux las mayúsculas en EXCLUIDOS cuentan y la entrada inexistente corta la corrida', { skip: process.platform !== 'linux' }, () => {
+  const { dir } = repo()
+  const head = git(dir, 'rev-parse', 'HEAD')
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['config/'], 'Agrega config']], excluidos: ['Config/ajustes.json'] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /rutas de EXCLUIDOS que no existen/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+})
+
 for (const entrada of [
   'config/.env.example(token)', '`config/.env.example`', '"config/.env.example"', '**config/.env.example**', 'config/.env.example[token]', 'config/.env.example—token', 'config/.env.example.', 'config/.ENV.EXAMPLE.bak',
   'config/ajustes.json,config/.env', 'config/ajustes.json+config/.env', 'config/ajustes.json|config/.env', 'config/ajustes.json→config/.env',
