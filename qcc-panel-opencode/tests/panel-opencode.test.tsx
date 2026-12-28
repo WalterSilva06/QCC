@@ -313,6 +313,45 @@ describe('panel-opencode', () => {
     expect(datos(m)).toEqual({ registro: {}, sesion: {}, agentes: [], porDia: {}, horas: HORAS_REGISTRO })
   })
 
+  test('tras /resume vacía datos y aviso al instante y a 1 s lee la sesión nueva con su porDia', async ($, on) => {
+    const m = motor(on)
+    m.estado.stderr = 'vinculos-ilegibles'
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe(FALLO_VINCULOS)
+    m.estado.stderr = ''
+    m.estado.id = 's2'
+    await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's2' } })
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBeNull()
+    await m.reloj.advance(1_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+    expect(m.corridas[1]?.argv[5]).toBe('s2')
+    expect(m.corridas[1]?.argv.at(-1)).toBe('0')
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBeNull()
+  })
+
+  test('una lectura vieja que termina tras /resume no escribe datos', async ($, on) => {
+    const m = motor(on)
+    m.estado.retener = true
+    await abrir($)
+    await m.reloj.settle()
+    m.estado.id = 's2'
+    await $.session.end({ reason: 'resume', sessionId: 's1', resume: { id: 's2' } })
+    expect(m.corridas.length).toBe(1)
+    m.estado.retener = false
+    liberar(m.estado)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    m.estado.stdout = JSON.stringify({ registro: [], sesion: [], agentes: [], porDia: [] })
+    await m.reloj.advance(1_000)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual({ registro: {}, sesion: {}, agentes: [], porDia: {}, horas: HORAS_REGISTRO })
+  })
+
   test('una sesión que no es /clear no toca los datos', async ($, on) => {
     const m = motor(on)
     await abrir($)

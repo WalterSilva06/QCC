@@ -10,7 +10,7 @@ import { avisoDeVinculos, causaDeFallo, comando, FALLO_LECTURA, FALLO_PROCESO, H
 const REFRESCO_MS = 60_000
 /** Cada cuánto se pide el historial por día de opencode. */
 const REFRESCO_DIAS_MS = 600_000
-/** Tras `/clear` corre ya la lectura de la sesión nueva, como en qcc-panel. */
+/** Tras `/clear` o `/resume` corre ya la lectura de la sesión nueva, como en qcc-panel. */
 const ESPERA_CLEAR_MS = 1_000
 /** Tope del proceso que lee la base de opencode. */
 const TIMEOUT_MS = 20_000
@@ -20,15 +20,15 @@ const SIN_CARPETA = 'opencode: no se encontró la carpeta personal (USERPROFILE 
 const datos = atom({ plugin: 'panel-opencode', key: 'datos' } as const, null)
 const aviso = atom({ plugin: 'panel-opencode', key: 'aviso' } as const, null)
 
-/** Sube con cada `/clear`: una lectura que empezó antes no escribe lo que leyó. */
+/** Sube con cada `/clear` o `/resume`: una lectura que empezó antes no escribe lo que leyó. */
 let epoca = 0
 /** Lecturas de la base de opencode en curso. */
 let enVuelo = 0
-/** Hay un `/clear` esperando su lectura. */
+/** Hay un `/clear` o `/resume` esperando su lectura. */
 let limpiando = false
-/** Último historial por día bueno; es de toda la base, así que `/clear` no lo borra. */
+/** Último historial por día bueno; es de toda la base, así que `/clear` o `/resume` no lo borra. */
 let dias: RegistroOpencode | null = null
-/** Hora del último intento de historial que cuenta; `/clear` no la borra. */
+/** Hora del último intento de historial que cuenta; `/clear` o `/resume` no la borra. */
 let diasEn: number | null = null
 
 /** Copia de los datos sin `porDia`, para no pasar un historial ausente por uno vacío. */
@@ -65,7 +65,7 @@ async function pedir($: EngineInterface, claude: string, conDias: boolean): Prom
 }
 
 /**
- * Una sola lectura a la vez (la de `/clear` no espera a otra: la sesión nueva no puede quedar
+ * Una sola lectura a la vez (la de `/clear` o `/resume` no espera a otra: la sesión nueva no puede quedar
  * con datos de la anterior). El historial por día se pide cada 10 min; si esa lectura falla, se
  * repite sin él y se conserva el último bueno. Nunca rechaza ni muestra toasts: si fallan las
  * dos, deja los datos en null y el aviso correspondiente.
@@ -162,18 +162,18 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
-    if (e.reason === 'clear') {
+    if (e.reason === 'clear' || e.reason === 'resume') {
       epoca++
       limpiando = true
       try {
         await update($, datos, () => null)
       } catch {
-        // No puede frenar el /clear.
+        // No puede frenar el /clear o /resume.
       }
       try {
         await update($, aviso, () => null)
       } catch {
-        // No puede frenar el /clear.
+        // No puede frenar el /clear o /resume.
       }
       try {
         $.clock.after(ESPERA_CLEAR_MS, () => {
