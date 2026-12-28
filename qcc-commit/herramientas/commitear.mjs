@@ -379,10 +379,6 @@ export function commitear(respuesta, modo) {
 
   const bien = correr()
   if (recreadosHechos.size) avisos.push(`commiteé con su contenido actual el origen de un renombre que sigue en disco: ${[...recreadosHechos].join(', ')}. Si lo habías sacado del índice a propósito, agrégalo a .gitignore y sácalo otra vez con git rm --cached`)
-  if (bien) {
-    const siguen = listar(sinSeguir, false)
-    if (siguen.length) avisos.push(`siguen versionados, aunque estaban sacados del índice: ${siguen.join(', ')}`)
-  }
   if (!bien) {
     // Sin ningún commit hecho, el stage vuelve a como estaba. Con `-m -i` conserva skip-worktree y assume-unchanged.
     if (stagePrevio && !hechos.length) {
@@ -407,6 +403,13 @@ export function commitear(respuesta, modo) {
             : `resuelve el fallo y corre git push -u origin HEAD; si el remoto tiene commits que no tienes, antes git pull --rebase origin ${actual}`
       avisos.push(`los commits quedaron en local y repetir /commit no los sube: ${pasos}`)
     }
+  }
+  try {
+    const siguen = listar(sinSeguir, false).filter((f) => sinSeguir.includes(f))
+    if (siguen.length) avisos.push(`siguen versionados, aunque estaban sacados del índice: ${siguen.join(', ')}`)
+  } catch (e) {
+    if (bien) throw e
+    avisos.push(`no se pudo comprobar si siguen versionados los sacados del índice: ${sinSeguir.join(', ')}`)
   }
   // Sin commits, la rama nueva no tiene nada: se vuelve a la de partida y se borra con -d (si tuviera commits, git se niega).
   if (ramaNueva && !hechos.length) {
