@@ -46,7 +46,8 @@ function sinPorDia(datos: DatosOpencode): DatosOpencode {
 async function pedir($: EngineInterface, claude: string, conDias: boolean): Promise<{ datos: DatosOpencode | null; aviso: string | null }> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
   const flujos = await $.env.get('FLUJOS_REGISTROS')
-  const base = rutaBase(home)
+  const xdg = await $.env.get('XDG_DATA_HOME')
+  const base = rutaBase(home, xdg)
   const vinculos = rutaVinculos(home, flujos)
   if (base === null || vinculos === null) return { datos: null, aviso: SIN_CARPETA }
 
@@ -56,7 +57,9 @@ async function pedir($: EngineInterface, claude: string, conDias: boolean): Prom
   } catch {
     return { datos: null, aviso: FALLO_PROCESO }
   }
-  if (r.exitCode !== 0) return { datos: null, aviso: causaDeFallo(r.stderr ?? '') }
+  if (r.exitCode !== 0) {
+    return { datos: null, aviso: base === rutaBase(home) ? causaDeFallo(r.stderr ?? '') : causaDeFallo(r.stderr ?? '', base) }
+  }
 
   const leidos = leerDatos(r.stdout)
   if (leidos === null) return { datos: null, aviso: FALLO_LECTURA }

@@ -176,6 +176,25 @@ describe('panel-opencode', () => {
     expect(m.corridas[0]?.argv[4]).toBe('D:\\registros\\opencode-sesiones.jsonl')
   })
 
+  test('XDG_DATA_HOME define la carpeta de la base y no cambia los vínculos', async ($, on) => {
+    const m = motor(on, { env: { XDG_DATA_HOME: 'D:\\datos' } })
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas[0]?.argv[3]).toBe('D:\\datos\\opencode\\opencode.db')
+    expect(m.corridas[0]?.argv[4]).toBe(VINCULOS)
+  })
+
+  test('con XDG_DATA_HOME el aviso de base que no se abre nombra su ruta', async ($, on) => {
+    const m = motor(on, { env: { XDG_DATA_HOME: 'D:\\datos' } })
+    m.estado.exitCode = 1
+    m.estado.stderr = 'SqliteError: unable to open database file'
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe('opencode: no se pudo abrir D:\\datos\\opencode\\opencode.db; abre opencode una vez para crearla')
+    expect(m.avisos).toEqual([])
+  })
+
   test('sin USERPROFILE usa HOME para la base', async ($, on) => {
     const m = motor(on, { env: { USERPROFILE: '', HOME: '/home/x' } })
     await abrir($)

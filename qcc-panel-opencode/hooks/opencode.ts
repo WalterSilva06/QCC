@@ -34,8 +34,15 @@ function unir(base: string, ...partes: string[]): string {
   return [base.replace(/[\\/]+$/, ''), ...partes].join(base.includes('\\') ? '\\' : '/')
 }
 
-/** Ruta de la base local de opencode (`~/.local/share/opencode/opencode.db`); `null` sin `home`. */
-export function rutaBase(home: string): string | null {
+/**
+ * Ruta de la base local de opencode: `datos` (XDG_DATA_HOME) absoluta manda aunque no haya `home`;
+ * una relativa se ignora (especificación XDG). Si no, `~/.local/share/opencode/opencode.db` bajo
+ * `home`; `null` sin ninguna de las dos.
+ */
+export function rutaBase(home: string, datos?: string): string | null {
+  const carpeta = datos?.trim() ?? ''
+  if (carpeta !== '' && /^([\\/]|[A-Za-z]:[\\/])/.test(carpeta)) return unir(carpeta, 'opencode', 'opencode.db')
+
   const limpio = home.trim()
   if (limpio === '') return null
 
@@ -233,15 +240,15 @@ export function avisoDeVinculos(stderr: string): string | null {
 
 /**
  * Explica por qué falló la lectura de la base de opencode según su `stderr`: un `node` sin
- * `node:sqlite`, una base que no se puede abrir, una base con otro esquema (tabla o columna
- * inexistente) o el aviso genérico de `FALLO_LECTURA`.
+ * `node:sqlite`, una base que no se puede abrir (con `base`, la ruta que nombra el aviso), una base
+ * con otro esquema (tabla o columna inexistente) o el aviso genérico de `FALLO_LECTURA`.
  */
-export function causaDeFallo(stderr: string): string {
+export function causaDeFallo(stderr: string, base = '~/.local/share/opencode/opencode.db'): string {
   if (stderr.includes('ERR_UNKNOWN_BUILTIN_MODULE') || stderr.includes('No such built-in module')) {
     return 'opencode: necesita Node 22.13 o posterior (en la rama 23, 23.5)'
   }
   if (stderr.includes('unable to open database file')) {
-    return 'opencode: no se pudo abrir ~/.local/share/opencode/opencode.db; abre opencode una vez para crearla'
+    return `opencode: no se pudo abrir ${base}; abre opencode una vez para crearla`
   }
   if (/no such (table|column)/i.test(stderr)) return FALLO_ESQUEMA
 

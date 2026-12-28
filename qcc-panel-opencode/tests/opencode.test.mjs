@@ -65,6 +65,22 @@ test('rutaBase arma la ruta de la base local de opencode', () => {
   assert.equal(rutaBase('  '), null)
 })
 
+test('rutaBase usa XDG_DATA_HOME absoluta e ignora vacía, con espacios o relativa', () => {
+  assert.equal(rutaBase('/home/x', '/datos/'), '/datos/opencode/opencode.db')
+  assert.equal(rutaBase('C:\\Users\\x', 'D:\\datos'), 'D:\\datos\\opencode\\opencode.db')
+  for (const datos of ['', '   ', 'datos']) {
+    assert.equal(rutaBase('/home/x', datos), rutaBase('/home/x'))
+  }
+  assert.equal(rutaBase('', '/datos'), '/datos/opencode/opencode.db')
+})
+
+test('causaDeFallo nombra la ruta de la base que no se pudo abrir', () => {
+  assert.equal(
+    causaDeFallo('unable to open database file', '/datos/opencode/opencode.db'),
+    'opencode: no se pudo abrir /datos/opencode/opencode.db; abre opencode una vez para crearla',
+  )
+})
+
 test('rutaVinculos prefiere FLUJOS_REGISTROS y si no usa home', () => {
   assert.equal(rutaVinculos('C:\\Users\\x', 'D:\\reg\\'), 'D:\\reg\\opencode-sesiones.jsonl')
   assert.equal(rutaVinculos('C:\\Users\\x'), 'C:\\Users\\x\\.claude\\flujos\\registros\\opencode-sesiones.jsonl')
