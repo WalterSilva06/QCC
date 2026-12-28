@@ -44,7 +44,8 @@ const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol explorador [--f
 /**
  * Permisos de opencode. Los frentes (`opencode.json`) niegan toda herramienta salvo read, glob, grep, edit y la shell,
  * sin git que escriba y sin leer `.env*` ni claves (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
- * `*credentials.json`, `*.git-credentials`) con read ni editar `.env*`, con un tope de pasos (`steps`); los roles
+ * `*credentials.json`, `*.git-credentials`, `*.npmrc`, `*.netrc`, `*_netrc`, `*.pypirc`, `*.pgpass`, `*.htpasswd`,
+ * `*terraform.tfvars`, `*secrets.json`) con read ni editar `.env*`, con un tope de pasos (`steps`); los roles
  * (`opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` ni claves con read, también con `steps`; el
  * cierre de un frente o un rol cortado, ninguna. El `grep` no se puede negar por ruta (su permiso mira el texto buscado):
  * el `.env*` que muestra lo marca `analizar`. Las tres declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
