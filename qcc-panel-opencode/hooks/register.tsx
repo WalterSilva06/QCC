@@ -8,6 +8,8 @@ import { avisoDeVinculos, causaDeFallo, comando, FALLO_LECTURA, FALLO_PROCESO, H
 
 /** Cada cuánto se relee la base de opencode. */
 const REFRESCO_MS = 60_000
+/** Cada cuánto se relee mientras hay agentes de opencode corriendo */
+const REFRESCO_ACTIVO_MS = 15_000
 /** Cada cuánto se pide el historial por día de opencode. */
 const REFRESCO_DIAS_MS = 600_000
 /** Tras `/clear` o `/resume` corre ya la lectura de la sesión nueva, como en qcc-panel. */
@@ -30,6 +32,8 @@ let limpiando = false
 let dias: RegistroOpencode | null = null
 /** Hora del último intento de historial que cuenta; `/clear` o `/resume` no la borra. */
 let diasEn: number | null = null
+/** La última lectura buena trajo algún agente corriendo */
+let activos = false
 
 /** Copia de los datos sin `porDia`, para no pasar un historial ausente por uno vacío. */
 function sinPorDia(datos: DatosOpencode): DatosOpencode {
@@ -99,6 +103,7 @@ async function leer($: EngineInterface, trasLimpiar = false) {
     }
     if (nuevos === null || nuevos.datos === null) {
       if (mia === epoca) {
+        activos = false
         try {
           await update($, datos, () => null)
         } catch {
@@ -123,6 +128,7 @@ async function leer($: EngineInterface, trasLimpiar = false) {
         ? nuevos.datos
         : dias === null ? sinPorDia(nuevos.datos) : { ...nuevos.datos, porDia: dias }
       await update($, datos, () => valor)
+      if (mia === epoca) activos = valor.agentes.some(a => a.estado === 'corriendo')
       try {
         await update($, aviso, () => nuevos.aviso)
       } catch {
@@ -131,6 +137,7 @@ async function leer($: EngineInterface, trasLimpiar = false) {
     }
   } catch {
     if (mia === epoca) {
+      activos = false
       try {
         await update($, datos, () => null)
       } catch {
@@ -154,8 +161,10 @@ export const register: Register = on => {
     // En segundo plano: no demora el inicio.
     void leer($)
     try {
-      $.clock.every(REFRESCO_MS, () => {
-        void leer($)
+      let pasos = 0
+      $.clock.every(REFRESCO_ACTIVO_MS, () => {
+        pasos++
+        if (activos || pasos % (REFRESCO_MS / REFRESCO_ACTIVO_MS) === 0) void leer($)
       })
     } catch {
       // Sin reloj, solo se lee al abrir.
@@ -167,6 +176,7 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       epoca++
+      activos = false
       limpiando = true
       try {
         await update($, datos, () => null)

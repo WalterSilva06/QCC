@@ -25,6 +25,13 @@ const SALIDA = JSON.stringify({
     total: 50,
   }],
 })
+const SALIDA_ACTIVA = (() => {
+  const crudo = JSON.parse(SALIDA) as { agentes: { estado: string; fin: number | null }[] }
+  crudo.agentes[0].estado = 'corriendo'
+  crudo.agentes[0].fin = null
+
+  return JSON.stringify(crudo)
+})()
 const DATOS: DatosOpencode = {
   registro: { '3600000': { 'DeepSeek 4.1|low': [1, 2, 3, 4] } },
   sesion: { '3600000': { 'DeepSeek 4.1|low': [5, 6, 7, 8] } },
@@ -556,5 +563,81 @@ describe('panel-opencode', () => {
     await m.reloj.settle()
     expect(m.corridas.length).toBe(2)
     expect(datos(m)).toEqual(DATOS)
+  })
+
+  test('con un agente corriendo relee cada 15 s y vuelve a 60 s cuando termina', async ($, on) => {
+    const m = motor(on)
+    m.estado.stdout = SALIDA_ACTIVA
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(1)
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+    m.estado.stdout = SALIDA
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(3)
+    expect(datos(m)?.agentes[0]).toMatchObject({ estado: 'listo', fin: 200 })
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(3)
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(4)
+  })
+
+  test('las relecturas de 15 s piden sin historial y conservan porDia', async ($, on) => {
+    const m = motor(on)
+    m.estado.stdout = SALIDA_ACTIVA
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas[0]?.argv.at(-1)).toBe('1')
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(3)
+    expect(m.corridas[1]?.argv.at(-1)).toBe('0')
+    expect(m.corridas[2]?.argv.at(-1)).toBe('0')
+    expect(datos(m)?.porDia).toEqual(DATOS.porDia)
+    expect(datos(m)?.agentes[0]).toMatchObject({ estado: 'corriendo' })
+    expect(datos(m)?.agentes[0]?.fin).toBeUndefined()
+  })
+
+  test('con un agente corriendo, si falla la relectura de 15 s vuelve al ritmo de 60 s', async ($, on) => {
+    const m = motor(on)
+    m.estado.stdout = SALIDA_ACTIVA
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(1)
+    m.estado.exitCode = 1
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+    expect(datos(m)).toBeNull()
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+  })
+
+  test('con un agente corriendo, una sola lectura a la vez: la de 15 s se salta si la anterior sigue en vuelo', async ($, on) => {
+    const m = motor(on)
+    m.estado.stdout = SALIDA_ACTIVA
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(1)
+    m.estado.retener = true
+    await m.reloj.advance(15_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+    await m.reloj.advance(30_000)
+    await m.reloj.settle()
+    expect(m.corridas.length).toBe(2)
+    m.estado.retener = false
+    liberar(m.estado)
+    await m.reloj.settle()
   })
 })
