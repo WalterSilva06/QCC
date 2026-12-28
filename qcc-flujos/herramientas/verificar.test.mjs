@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { PASOS, deducir, lineasDeducidas } from './verificar.mjs'
+import { PASOS, deducir, lineasDeducidas, lineaOmitidos } from './verificar.mjs'
 
 const LOCK = ['pnpm-lock.yaml']
 const cmds = (r) => r.pasos.map((p) => p.cmd)
@@ -166,6 +166,16 @@ test('lineasDeducidas imprime los pasos con su formato y devuelve vacio sin paso
   ])
   assert.deepEqual(lineasDeducidas(deducir({ scripts: { dev: 'vp dev' } }, LOCK)), [])
   assert.deepEqual(lineasDeducidas(deducir({ scripts: { build: 'vp build' } }, ['package-lock.json'])), [])
+})
+
+test('lineaOmitidos da vacio sin nada y una sola linea con avisos y omitidos sin comillas invertidas', () => {
+  assert.deepEqual(lineaOmitidos({ omitidos: [], avisos: [] }), [])
+  assert.deepEqual(lineaOmitidos({ omitidos: ['build: «--watch»'], avisos: ['sin pnpm-lock.yaml: no se deduce'] }), [
+    'SIN DEDUCIR (package.json): sin pnpm-lock.yaml: no se deduce · build: «--watch»',
+  ])
+  assert.deepEqual(lineaOmitidos({ omitidos: ['test: `a`'], avisos: ['uno\ndos'] }), [
+    'SIN DEDUCIR (package.json): uno dos · test: a',
+  ])
 })
 
 test('deducir no avisa por un packageManager de pnpm con versión', () => {

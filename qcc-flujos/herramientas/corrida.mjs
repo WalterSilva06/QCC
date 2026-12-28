@@ -44,7 +44,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { deducir, lineasDeducidas } from './verificar.mjs'
+import { deducir, lineasDeducidas, lineaOmitidos } from './verificar.mjs'
 import { esperaDe, colgadosDe } from './espera.mjs'
 import { costoEventos, mensajesDe, parteDe, lineaParte, num, anexar } from './compartido.mjs'
 
@@ -352,6 +352,8 @@ const leerSinBom = (archivo) => JSON.parse(fs.readFileSync(archivo, 'utf8').repl
 /**
  * Las líneas de VERIFICAR, de `.claude/qcc-implementador.json` (respaldo `.claude/implementador.json`); sin ellos, los
  * pasos deducidos de `package.json` con `deducir` si los hay, y si no, el mensaje que remite a CLAUDE.md o AGENTS.md.
+ * Lo que no se dedujo o se omitió sale en una línea `SIN DEDUCIR (package.json): <motivos>`, y un `package.json` que
+ * no se puede leer o parsear sale como `SIN DEDUCIR (package.json): roto (<motivo>)` junto a la línea de CLAUDE.md.
  * Un archivo que no es JSON o con un paso sin `cmd` o con `rutas` que no es una lista sale como `roto (<motivo>)`.
  */
 export function verificacionDe(raiz) {
@@ -368,14 +370,26 @@ export function verificacionDe(raiz) {
     if (!pasos.every((p) => typeof p?.cmd === 'string' && p.cmd.trim() && (p.rutas == null || Array.isArray(p.rutas)))) return [`VERIFICAR: .claude/${nombre} roto (cada paso lleva «cmd», y «rutas» es una lista): los del CLAUDE.md o AGENTS.md`]
     return [`VERIFICAR (.claude/${nombre}):`, ...pasos.map((p) => `- ${p.nombre ?? 'paso'}: \`${p.cmd}\`${p.rutas?.length ? ` · solo si toca ${p.rutas.join(', ')}` : ''}${p.paralelo ? ' · paralelo' : ''}`)]
   }
+  const mensaje = 'VERIFICAR: sin .claude/qcc-implementador.json: los del CLAUDE.md o AGENTS.md'
+  const pkg = path.join(raiz, 'package.json')
+  if (!fs.existsSync(pkg)) return [mensaje]
+  let pkgLeido
   try {
-    const pkg = path.join(raiz, 'package.json')
-    if (fs.existsSync(pkg)) {
-      const lineas = lineasDeducidas(deducir(leerSinBom(pkg), fs.readdirSync(raiz)))
-      if (lineas.length) return lineas
-    }
-  } catch {}
-  return ['VERIFICAR: sin .claude/qcc-implementador.json: los del CLAUDE.md o AGENTS.md']
+    pkgLeido = leerSinBom(pkg)
+  } catch (e) {
+    const motivo = String(e.message).replace(/`/g, '').replace(/\s+/g, ' ')
+    return [mensaje, `SIN DEDUCIR (package.json): roto (${motivo})`]
+  }
+  let archivos
+  try {
+    archivos = fs.readdirSync(raiz)
+  } catch {
+    return [mensaje]
+  }
+  const r = deducir(pkgLeido, archivos)
+  const lineas = lineasDeducidas(r)
+  if (lineas.length) return [...lineas, ...lineaOmitidos(r)]
+  return [mensaje, ...lineaOmitidos(r)]
 }
 
 /** La línea REGLAS: el archivo único para todos, o los de la carpeta por rol (sesión, explorador, revisor). */

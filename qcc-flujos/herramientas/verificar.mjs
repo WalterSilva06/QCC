@@ -94,3 +94,9 @@ export function lineasDeducidas({ pasos }) {
     'y los del CLAUDE.md o AGENTS.md',
   ]
 }
+
+/** La línea de lo que no se dedujo de `package.json`, con avisos y omitidos en una sola, sin comillas invertidas. */
+export function lineaOmitidos({ omitidos, avisos }) {
+  const textos = [...avisos, ...omitidos].map((t) => t.replace(/`/g, '').replace(/\s+/g, ' '))
+  return textos.length ? [`SIN DEDUCIR (package.json): ${textos.join(' · ')}`] : []
+}
