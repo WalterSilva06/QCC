@@ -303,22 +303,25 @@ export function rangoPeriodo(
 
 /**
  * Total del periodo anterior de `rango` en `registros`; `null` si no hay periodo anterior
- * comparable o si el registro empieza después de su inicio.
+ * comparable o si el registro empieza después de su inicio. Un día archivado que cruza el corte
+ * cuenta en proporción a sus horas transcurridas, porque su detalle por hora ya no existe.
  */
 export function compararAnterior(registros: readonly Registro[], rango: Rango, primero: number | null): number | null {
   const anterior = rango.anterior
   if (anterior === null || primero === null || primero > anterior.desde) return null
 
+  const corte = inicioDeDia(rango.hasta - RETENCION_MS)
   let total = 0
   for (const r of registros) {
     for (const [hora, porClave] of Object.entries(r)) {
       const h = Number(hora)
       if (!(h + HORA > anterior.desde && h < anterior.hasta)) continue
-      for (const c of Object.values(porClave)) total += c[0] + c[1] + c[2] + c[3]
+      const parte = h < corte && h === inicioDeDia(h) ? Math.min(1, (anterior.hasta - h) / DIA) : 1
+      for (const c of Object.values(porClave)) total += (c[0] + c[1] + c[2] + c[3]) * parte
     }
   }
 
-  return total
+  return Math.round(total)
 }
 
 /**

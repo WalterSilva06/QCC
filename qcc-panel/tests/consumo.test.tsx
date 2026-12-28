@@ -531,6 +531,43 @@ describe('compararAnterior', () => {
     const rangoTodo = rangoPeriodo('todo', [], ahora, completo)
     expect(compararAnterior([], rangoTodo, completo)).toBeNull()
   })
+
+  test('mes cuenta el día de corte a la mitad', () => {
+    const ahoraMes = new Date(2026, 5, 17, 12).getTime()
+    const rango = rangoPeriodo('mes', [], ahoraMes, new Date(2026, 0, 1).getTime())
+    const registros = [
+      {
+        [String(new Date(2026, 4, 17).getTime())]: { 'claude-opus-5-5|high': [1000, 0, 0, 0] as [number, number, number, number] },
+        [String(new Date(2026, 4, 16).getTime())]: { 'claude-opus-5-5|high': [100, 0, 0, 0] as [number, number, number, number] },
+      },
+    ]
+
+    expect(compararAnterior(registros, rango, new Date(2026, 0, 1).getTime())).toBe(600)
+  })
+
+  test('año cuenta el día de corte a la mitad', () => {
+    const ahoraAnio = new Date(2026, 5, 17, 12).getTime()
+    const rango = rangoPeriodo('anio', [], ahoraAnio, new Date(2025, 0, 1).getTime())
+    const registros = [
+      {
+        [String(new Date(2025, 5, 17).getTime())]: { 'claude-opus-5-5|high': [1000, 0, 0, 0] as [number, number, number, number] },
+      },
+    ]
+
+    expect(compararAnterior(registros, rango, new Date(2025, 0, 1).getTime())).toBe(500)
+  })
+
+  test('semana cuenta entera la hora real cerca del corte', () => {
+    const ahoraSemana = new Date(2026, 5, 17, 0, 30).getTime()
+    const rango = rangoPeriodo('semana', [], ahoraSemana, new Date(2026, 0, 1).getTime())
+    const registros = [
+      {
+        [String(new Date(2026, 5, 10).getTime())]: { 'claude-opus-5-5|high': [1000, 0, 0, 0] as [number, number, number, number] },
+      },
+    ]
+
+    expect(compararAnterior(registros, rango, new Date(2026, 0, 1).getTime())).toBe(1000)
+  })
 })
 
 describe('archivado mensual', () => {
