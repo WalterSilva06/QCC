@@ -10,7 +10,9 @@
 // Si no, crea la rama (modo rama), saca todo de stage, agrega y commitea cada grupo con su mensaje exacto (lo sacado
 // del índice con git rm --cached vuelve a salir en su grupo, también desde una subcarpeta; el origen de un renombre
 // que se volvió a crear con otro contenido entra con ese contenido y un aviso, salvo que sea un secreto o esté ignorado
-// por git, que quedan sin versionar; y un archivo agregado al stage que no está en disco no frena la corrida), corta en
+// por git, que quedan sin versionar; y un archivo agregado al stage que no está en disco no frena la corrida), antes de
+// cada commit comprueba que en stage no haya archivos ajenos al grupo (si un hook u otro proceso los agregó, sale con 1 y
+// los nombra), corta en
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
 // (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
@@ -356,6 +358,10 @@ export function commitear(respuesta, modo) {
       if (!primero.ok && !git(['switch', '-c', nombre]).ok) return fallo(`git switch -c ${respuesta.rama}`, primero.salida)
       ramaNueva = { nombre, previa, conHead }
     }
+    const clave = (f) => {
+      const base = f.replace(/\/$/, '')
+      return ignoraMayusculas ? base.toLowerCase() : base
+    }
     for (const g of grupos) {
       for (const s of g.sacados) if (!excluidos.includes(s)) excluidos.push(s)
       const quitar = g.versionados.filter((f) => sinSeguir.includes(f))
@@ -379,6 +385,10 @@ export function commitear(respuesta, modo) {
         avisos.push(`«${g.resumen}» no tenía nada que commitear: lo salté`)
         continue
       }
+      // Filtro ACMT sin D a propósito: al reemplazar un archivo por una carpeta, git borra solo la ruta vieja del índice, y un borrado no publica contenido.
+      const propios = new Set([...cambiados, ...g.nuevos].map(clave))
+      const ajenos = enStage('ACMT').filter((f) => !propios.has(clave(f)))
+      if (ajenos.length) return fallo(`archivos ajenos en stage («${g.resumen}»)`, `${ajenos.join(', ')}: los agregó un hook u otro proceso durante la corrida; sácalos con git restore --staged y corre /commit de nuevo`)
       const r = git(['commit', '-q', '-F', '-'], mensajeDe(g))
       if (!r.ok) return fallo(`git commit («${g.resumen}»)`, r.salida)
       hechos.push({ hash: git(['rev-parse', '--short', 'HEAD']).stdout.trim(), resumen: g.resumen, vinetas: g.vinetas })
