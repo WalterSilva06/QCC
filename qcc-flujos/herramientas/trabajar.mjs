@@ -384,7 +384,8 @@ export const falla = (texto) => {
 
 /**
  * Corre `cmd` por la shell, con `env` sumado al entorno, y junta su salida: `salida` (stdout), `error` (stderr) y
- * `todo`, las dos en el orden en que llegan. Pasado `ms` lo mata con sus hijos (`vencida`).
+ * `todo`, las dos en el orden en que llegan. Pasado `ms` lo mata con sus hijos (`vencida`) y resuelve a más tardar 1 s
+ * después de matar, aunque quede un proceso huérfano con la salida abierta.
  * `alTrozo`, si llega, recibe cada trozo de stdout apenas llega.
  */
 function correr(cmd, ms, env = {}, alTrozo) {
@@ -395,6 +396,7 @@ function correr(cmd, ms, env = {}, alTrozo) {
     let error = ''
     let todo = ''
     let vencida = false
+    let rescate
     hijo.stdout.setEncoding('utf8').on('data', (d) => {
       salida += d
       todo += d
@@ -410,10 +412,18 @@ function correr(cmd, ms, env = {}, alTrozo) {
         if (windows) spawnSync('taskkill', ['/pid', String(hijo.pid), '/T', '/F'], { windowsHide: true })
         else process.kill(-hijo.pid, 'SIGKILL')
       } catch {}
+      // Un proceso desligado que heredó los pipes sobrevive al corte y `close` no llega.
+      rescate = setTimeout(() => {
+        hijo.stdout.destroy()
+        hijo.stderr.destroy()
+        hijo.unref()
+        resolve({ salida, error, todo, codigo: hijo.exitCode, vencida })
+      }, 1000)
     }, ms)
     hijo.on('error', (e) => (error += e.message))
     hijo.on('close', (codigo) => {
       clearTimeout(reloj)
+      clearTimeout(rescate)
       resolve({ salida, error, todo, codigo, vencida })
     })
   })

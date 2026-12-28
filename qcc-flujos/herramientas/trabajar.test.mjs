@@ -585,6 +585,15 @@ test('probar corre el comando por la shell: VERDE, ROJO con su última línea, y
   assert.equal(await probar('rm -rf dist', 300, async () => assert.fail('no corre un comando prohibido')), 'sin correr (comando prohibido)')
 })
 
+test('probar termina aunque el comando deje un proceso desligado con la salida abierta', async () => {
+  const dir = temporal('probar-huerfano')
+  const padre = path.join(dir, 'padre.mjs')
+  fs.writeFileSync(padre, "import { spawn } from 'node:child_process'\nspawn(process.execPath, ['-e', 'setTimeout(() => {}, 15_000)'], { detached: true, stdio: 'inherit', windowsHide: true }).unref()\n")
+  const desde = Date.now()
+  assert.equal(await probar(`node "${padre.replace(/\\/g, '/')}"`, 2000), 'sin correr (tras el corte: pasó de 2 s)')
+  assert.ok(Date.now() - desde < 10_000)
+})
+
 test('falla da la primera falla y el total de los tests, también en TAP, y si no los hay la última línea', async () => {
   const node = '▶ suma\n  ✔ caso a (1ms)\n  ✖ caso vacío (2ms)\n✖ suma (3ms)\nℹ tests 2\nℹ pass 1\nℹ fail 1\n\n✖ failing tests:\n\ntest at a.test.mjs:3:3\n✖ caso vacío (2ms)\n  AssertionError: falla\n  }\n'
   assert.equal(falla(node), '✖ caso vacío (2ms) · ℹ fail 1')
