@@ -63,11 +63,12 @@ export function rutaVinculos(home: string, flujos?: string): string | null {
 /**
  * Código que corre `node -e`: recibe por argumentos (`process.argv.slice(1)`) la ruta de la base,
  * la del archivo de vínculos, el id de la sesión de Claude, las horas del registro y `dias`
- * (`'0'` para omitir el historial por día); abre la base
+ * (`'0'` para traer en `porDia` solo ayer y hoy); abre la base
  * solo para leer, espera hasta 5 s si está ocupada por otro proceso e imprime un JSON
  * `{ registro, sesion, agentes, porDia }` (filas planas
  * `[hora, modelo, variante, entrada, salida, leida, escrita]` y agentes crudos; `porDia` es todo
- * el historial por día local y con `dias` en `'0'` la salida sale sin `porDia`). El estado de un agente es `corriendo` si su sesión sigue abierta
+ * el historial por día local y con `dias` en `'0'` trae solo ayer y hoy, porque ayer se incluye
+ * para no perder lo escrito entre la última lectura completa y la medianoche). El estado de un agente es `corriendo` si su sesión sigue abierta
  * (sin resultado, o con un turno nuevo empezado) y
  * ella o una descendiente escribió en los últimos 15 min, `listo` si terminó bien y `fallo` en el
  * resto. Los valores nunca van pegados al código. Si existe el archivo de vínculos y no se
@@ -113,7 +114,15 @@ const AGENTES = [
 ].join(' ')
 const fila = r => [r.hora, r.modelo, r.variante, r.entrada, r.salida, r.leida, r.escrita]
 const registro = db.prepare(POR_HORA + FILAS + ' AND time_created >= ?' + AGRUPAR).all(ahora - Number(horas) * 3600000).map(fila)
-const porDia = dias === '0' ? undefined : db.prepare(POR_DIA + FILAS + AGRUPAR).all().map(fila)
+let porDia
+if (dias === '0') {
+  const ayer = new Date(ahora)
+  ayer.setDate(ayer.getDate() - 1)
+  ayer.setHours(0, 0, 0, 0)
+  porDia = db.prepare(POR_DIA + FILAS + ' AND time_created >= ?' + AGRUPAR).all(ayer.getTime()).map(fila)
+} else {
+  porDia = db.prepare(POR_DIA + FILAS + AGRUPAR).all().map(fila)
+}
 const ids = new Set()
 try {
   for (const linea of fs.readFileSync(vinculos, 'utf8').split(/\r?\n/)) {
@@ -154,7 +163,7 @@ process.stdout.write(JSON.stringify({ registro, sesion, agentes, porDia }))
 
 /**
  * Argumentos de `node -e` que leen la base de opencode con el código de `CODIGO`; con `conDias`
- * en `false` no pide el historial por día.
+ * en `false` pide en `porDia` solo ayer y hoy.
  */
 export function comando(base: string, vinculos: string, claude: string, horas: number, conDias = true): string[] {
   return ['node', '-e', CODIGO, base, vinculos, claude, String(horas), conDias ? '1' : '0']

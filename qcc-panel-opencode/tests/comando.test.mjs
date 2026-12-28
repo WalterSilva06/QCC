@@ -203,17 +203,83 @@ test('registro: una respuesta sin tokens, un mensaje de otro tipo y lo más viej
   assert.deepEqual(r.datos.registro, [[hora, MODELO, 'low', 1, 5, 4, 5]])
 })
 
-test('conDias false omite porDia y deja registro, sesion y agentes iguales', () => {
+test('conDias false trae en porDia solo ayer y hoy y deja registro, sesion y agentes iguales', () => {
   const caso = armarArbol('sin-dias')
   const completa = correr(caso)
   const parcial = correr({ ...caso, conDias: false })
   assert.equal(completa.estado, 0)
   assert.equal(parcial.estado, 0)
   assert.equal('porDia' in completa.datos, true)
-  assert.equal('porDia' in parcial.datos, false)
+  assert.equal('porDia' in parcial.datos, true)
+  assert.deepEqual(parcial.datos.porDia, completa.datos.porDia)
   assert.deepEqual(parcial.datos.registro, completa.datos.registro)
   assert.deepEqual(parcial.datos.sesion, completa.datos.sesion)
   assert.deepEqual(parcial.datos.agentes, completa.datos.agentes)
+})
+
+test('conDias false trae en porDia hoy y ayer con su día local y no los días viejos', () => {
+  const dir = carpeta('recientes')
+  const { db, ruta } = crearBase(dir)
+  const hoy = new Date(inicioDia(AHORA))
+  const ayer = new Date(AHORA)
+  ayer.setDate(ayer.getDate() - 1)
+  ayer.setHours(0, 0, 0, 0)
+  const mediodiaAyer = new Date(AHORA)
+  mediodiaAyer.setDate(mediodiaAyer.getDate() - 1)
+  mediodiaAyer.setHours(12, 0, 0, 0)
+  const viejo = new Date(AHORA)
+  viejo.setDate(viejo.getDate() - 20)
+  viejo.setHours(0, 0, 0, 0)
+  const mediodiaViejo = new Date(AHORA)
+  mediodiaViejo.setDate(mediodiaViejo.getDate() - 20)
+  mediodiaViejo.setHours(12, 0, 0, 0)
+  sesion(db, { id: 's1', time_created: viejo.getTime() - HORA })
+  respuesta(db, 's1', hoy.getTime(), MODELO, 'low', [2, 2, 2, 2, 2])
+  respuesta(db, 's1', mediodiaAyer.getTime(), MODELO, 'low', [1, 1, 1, 1, 1])
+  respuesta(db, 's1', mediodiaViejo.getTime(), MODELO, 'low', [4, 4, 4, 4, 4])
+  db.close()
+  const sinVinculos = path.join(dir, 'no-existe.jsonl')
+  const completa = correr({ ruta, vinculos: sinVinculos, claude: 'c1' })
+  const rapida = correr({ ruta, vinculos: sinVinculos, claude: 'c1', conDias: false })
+  assert.equal(completa.estado, 0)
+  assert.equal(rapida.estado, 0)
+  assert.deepEqual(ordenar(rapida.datos.porDia), ordenar([
+    [hoy.getTime(), MODELO, 'low', 2, 4, 2, 2],
+    [ayer.getTime(), MODELO, 'low', 1, 2, 1, 1],
+  ]))
+  assert.deepEqual(ordenar(completa.datos.porDia), ordenar([
+    [hoy.getTime(), MODELO, 'low', 2, 4, 2, 2],
+    [ayer.getTime(), MODELO, 'low', 1, 2, 1, 1],
+    [viejo.getTime(), MODELO, 'low', 4, 8, 4, 4],
+  ]))
+})
+
+test('conDias false: con el cambio de hora a medianoche, ayer entra completo', () => {
+  const TZ = 'America/Santiago'
+  const ahora = Date.UTC(2026, 8, 6, 15, 0)
+  const dir = carpeta('cambio-hora-medianoche')
+  const { db, ruta } = crearBase(dir)
+  const madrugada = Date.UTC(2026, 8, 5, 4, 0)
+  sesion(db, { id: 's1', time_created: madrugada })
+  respuesta(db, 's1', madrugada, MODELO, 'low', [10, 10, 10, 10, 10])
+  respuesta(db, 's1', Date.UTC(2026, 8, 5, 4, 30), MODELO, 'low', [100, 100, 100, 100, 100])
+  respuesta(db, 's1', Date.UTC(2026, 8, 5, 19, 0), MODELO, 'low', [1000, 1000, 1000, 1000, 1000])
+  db.close()
+  const sinVinculos = path.join(dir, 'no-existe.jsonl')
+  const correrReloj = conDias => {
+    const [, ...args] = comando(ruta, sinVinculos, 'c1', HORAS_REGISTRO, conDias)
+    args[1] = `Date.now = () => ${ahora};\n${args[1]}`
+    const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, TZ } })
+
+    return { estado: r.status, datos: r.status === 0 ? JSON.parse(r.stdout) : null }
+  }
+  const esperado = [[Date.UTC(2026, 8, 5, 4, 0), MODELO, 'low', 1110, 2220, 1110, 1110]]
+  const completa = correrReloj(true)
+  const rapida = correrReloj(false)
+  assert.equal(completa.estado, 0)
+  assert.equal(rapida.estado, 0)
+  assert.deepEqual(completa.datos.porDia, esperado)
+  assert.deepEqual(rapida.datos.porDia, esperado)
 })
 
 test('porDia: varias horas del mismo día local suman por modelo y variante', () => {

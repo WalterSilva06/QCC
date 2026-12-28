@@ -59,6 +59,7 @@ type Estado = {
   retener: boolean
   falla: boolean
   fallaDias: 'codigo' | 'rechazo' | null
+  recientes: unknown[] | null
   liberar: (() => void)[]
 }
 
@@ -75,6 +76,7 @@ function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
     retener: false,
     falla: false,
     fallaDias: null,
+    recientes: null,
     liberar: [],
   }
   const guardado: Record<string, { valor: unknown; version: number }> = {
@@ -117,7 +119,8 @@ function motor(on: On, opciones: { env?: Record<string, string> } = {}) {
     if (!conDias) {
       try {
         const crudo = JSON.parse(stdout) as Record<string, unknown>
-        delete crudo.porDia
+        if (estado.recientes !== null && estado.recientes.length > 0) crudo.porDia = estado.recientes
+        else delete crudo.porDia
         stdout = JSON.stringify(crudo)
       } catch {
         // Una salida rota sigue rota sin historial.
@@ -239,6 +242,81 @@ describe('panel-opencode', () => {
     expect(m.corridas.length).toBe(11)
     expect(m.corridas[10]?.argv.at(-1)).toBe('1')
     expect(datos(m)).toEqual(DATOS)
+  })
+
+  test('la lectura rápida reemplaza los días releídos y agrega los nuevos sobre el historial completo', async ($, on) => {
+    const m = motor(on)
+    const completo = JSON.parse(SALIDA) as Record<string, unknown>
+    completo.porDia = [
+      [86_400_000, 'deepseek-v4.1-flash', 'low', 9, 10, 11, 12],
+      [259_200_000, 'deepseek-v4.1-flash', 'low', 3, 3, 3, 3],
+    ]
+    m.estado.stdout = JSON.stringify(completo)
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)?.porDia).toEqual({
+      '86400000': { 'DeepSeek 4.1|low': [9, 10, 11, 12] },
+      '259200000': { 'DeepSeek 4.1|low': [3, 3, 3, 3] },
+    })
+    m.estado.recientes = [
+      [86_400_000, 'deepseek-v4.1-flash', 'low', 1, 2, 3, 4],
+      [172_800_000, 'deepseek-v4.1-flash', 'low', 5, 6, 7, 8],
+    ]
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(m.corridas[1]?.argv.at(-1)).toBe('0')
+    expect(datos(m)?.porDia).toEqual({
+      '86400000': { 'DeepSeek 4.1|low': [1, 2, 3, 4] },
+      '172800000': { 'DeepSeek 4.1|low': [5, 6, 7, 8] },
+      '259200000': { 'DeepSeek 4.1|low': [3, 3, 3, 3] },
+    })
+  })
+
+  test('la lectura rápida sin días recientes conserva lo ya actualizado', async ($, on) => {
+    const m = motor(on)
+    const completo = JSON.parse(SALIDA) as Record<string, unknown>
+    completo.porDia = [
+      [86_400_000, 'deepseek-v4.1-flash', 'low', 9, 10, 11, 12],
+      [259_200_000, 'deepseek-v4.1-flash', 'low', 3, 3, 3, 3],
+    ]
+    m.estado.stdout = JSON.stringify(completo)
+    await abrir($)
+    await m.reloj.settle()
+    m.estado.recientes = [
+      [86_400_000, 'deepseek-v4.1-flash', 'low', 1, 2, 3, 4],
+      [172_800_000, 'deepseek-v4.1-flash', 'low', 5, 6, 7, 8],
+    ]
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    m.estado.recientes = null
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(m.corridas[2]?.argv.at(-1)).toBe('0')
+    expect(datos(m)?.porDia).toEqual({
+      '86400000': { 'DeepSeek 4.1|low': [1, 2, 3, 4] },
+      '172800000': { 'DeepSeek 4.1|low': [5, 6, 7, 8] },
+      '259200000': { 'DeepSeek 4.1|low': [3, 3, 3, 3] },
+    })
+  })
+
+  test('si falla la lectura completa sin historial previo, días recientes no publican porDia', async ($, on) => {
+    const m = motor(on)
+    m.estado.fallaDias = 'codigo'
+    m.estado.recientes = [
+      [86_400_000, 'deepseek-v4.1-flash', 'low', 1, 2, 3, 4],
+      [172_800_000, 'deepseek-v4.1-flash', 'low', 5, 6, 7, 8],
+    ]
+    await abrir($)
+    await m.reloj.settle()
+    expect(m.corridas.map(c => c.argv.at(-1))).toEqual(['1', '0'])
+    const leidos = datos(m)
+    expect(leidos).not.toBeNull()
+    expect('porDia' in (leidos ?? {})).toBe(false)
+    expect(leidos).toMatchObject({ registro: DATOS.registro, sesion: DATOS.sesion, agentes: DATOS.agentes })
+    m.estado.recientes = null
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect('porDia' in (datos(m) ?? {})).toBe(false)
   })
 
   test('si el historial falla con exitCode, repite sin él y deja registro, sesión y agentes', async ($, on) => {

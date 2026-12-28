@@ -10,7 +10,7 @@ import { avisoDeVinculos, causaDeFallo, comando, FALLO_LECTURA, FALLO_PROCESO, H
 const REFRESCO_MS = 60_000
 /** Cada cuánto se relee mientras hay agentes de opencode corriendo */
 const REFRESCO_ACTIVO_MS = 15_000
-/** Cada cuánto se pide el historial por día de opencode. */
+/** Cada cuánto se pide el historial completo por día de opencode; ayer y hoy se releen cada minuto. */
 const REFRESCO_DIAS_MS = 600_000
 /** Tras `/clear` o `/resume` corre ya la lectura de la sesión nueva, como en qcc-panel. */
 const ESPERA_CLEAR_MS = 1_000
@@ -28,14 +28,14 @@ let epoca = 0
 let enVuelo = 0
 /** Hay un `/clear` o `/resume` esperando su lectura. */
 let limpiando = false
-/** Último historial por día bueno; es de toda la base, así que `/clear` o `/resume` no lo borra. */
+/** Último historial completo por día, con los días recientes puestos encima; es de toda la base, así que `/clear` o `/resume` no lo borra. */
 let dias: RegistroOpencode | null = null
 /** Hora del último intento de historial que cuenta; `/clear` o `/resume` no la borra. */
 let diasEn: number | null = null
 /** La última lectura buena trajo algún agente corriendo */
 let activos = false
 
-/** Copia de los datos sin `porDia`, para no pasar un historial ausente por uno vacío. */
+/** Copia de los datos sin `porDia`, para no publicar como completo un historial ausente o de solo dos días. */
 function sinPorDia(datos: DatosOpencode): DatosOpencode {
   const copia = { ...datos }
   delete copia.porDia
@@ -73,9 +73,10 @@ async function pedir($: EngineInterface, claude: string, conDias: boolean): Prom
 
 /**
  * Una sola lectura a la vez (la de `/clear` o `/resume` no espera a otra: la sesión nueva no puede quedar
- * con datos de la anterior). El historial por día se pide cada 10 min; si esa lectura falla, se
- * repite sin él y se conserva el último bueno. Nunca rechaza ni muestra toasts: si fallan las
- * dos, deja los datos en null y el aviso correspondiente.
+ * con datos de la anterior). El historial completo por día se pide cada 10 min; las lecturas
+ * rápidas releen solo ayer y hoy y los ponen encima del último completo. Si la lectura con
+ * historial falla, se repite sin él y se conserva el último completo. Nunca rechaza ni muestra
+ * toasts: si fallan las dos, deja los datos en null y el aviso correspondiente.
  */
 async function leer($: EngineInterface, trasLimpiar = false) {
   if (!trasLimpiar && (enVuelo > 0 || limpiando)) return
@@ -124,9 +125,13 @@ async function leer($: EngineInterface, trasLimpiar = false) {
       } else if (conDias) {
         diasEn = t
       }
-      const valor = conHistorial
-        ? nuevos.datos
-        : dias === null ? sinPorDia(nuevos.datos) : { ...nuevos.datos, porDia: dias }
+      let valor: DatosOpencode
+      if (conHistorial) valor = nuevos.datos
+      else if (dias === null) valor = sinPorDia(nuevos.datos)
+      else {
+        dias = { ...dias, ...(nuevos.datos.porDia ?? {}) }
+        valor = { ...nuevos.datos, porDia: dias }
+      }
       await update($, datos, () => valor)
       if (mia === epoca) activos = valor.agentes.some(a => a.estado === 'corriendo')
       try {
