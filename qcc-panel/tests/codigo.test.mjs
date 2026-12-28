@@ -164,6 +164,48 @@ test('recuperar: lee una carpeta enlazada una sola vez y un enlace al padre no l
   })
 })
 
+test('recuperar: un transcript ilegible se cuenta por stderr y no corta a los demás', () => {
+  const dir = carpeta('rec-ilegible')
+  escribir(path.join(dir, 'ilegible.jsonl'), [
+    entrada({ id: 'm-ilegible', sesion: 's-ilegible', t: H0 + 1, uso: [9, 0, 0, 0] }),
+  ])
+  escribir(path.join(dir, 'otro.jsonl'), [
+    entrada({ id: 'm-otro', sesion: 's-otro', t: H0 + 2, uso: [5, 1, 2, 3] }),
+  ])
+  const preload = path.join(raiz, 'preload-ilegible.cjs')
+  fs.writeFileSync(preload, `const fs = require('node:fs')
+const original = fs.readFileSync
+fs.readFileSync = function (ruta, ...resto) {
+  if (String(ruta).endsWith('ilegible.jsonl')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+  return original.call(this, ruta, ...resto)
+}
+`)
+  const argv = comandoRecuperar([dir], conocidas('rec-ilegible.json', []))
+  const r = spawnSync(argv[0], argv.slice(1), {
+    encoding: 'utf8',
+    env: { ...process.env, NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` },
+  })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '1')
+  assert.deepEqual(JSON.parse(r.stdout), {
+    's-otro': { [String(H0)]: { 'claude-opus-4|': [5, 1, 2, 3] } },
+  })
+})
+
+test('recuperar: sin ilegibles y con una carpeta inexistente, stderr queda vacío', () => {
+  const dir = carpeta('rec-normal')
+  escribir(path.join(dir, 'normal.jsonl'), [
+    entrada({ id: 'm-normal', sesion: 's-normal', t: H0 + 1, uso: [2, 0, 0, 0] }),
+  ])
+  const argv = comandoRecuperar([dir, path.join(dir, 'no-existe')], conocidas('rec-normal.json', []))
+  const r = spawnSync(argv[0], argv.slice(1), { encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
+  assert.deepEqual(JSON.parse(r.stdout), {
+    's-normal': { [String(H0)]: { 'claude-opus-4|': [2, 0, 0, 0] } },
+  })
+})
+
 function filaImpl(extra = {}) {
   return { t: new Date(H0 + 1000).toISOString(), modo: 'normal', minutos: 10, resultado: 'HECHO', veredictos: ['APROBADO'], roles: {}, ...extra }
 }

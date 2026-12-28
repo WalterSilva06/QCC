@@ -2151,7 +2151,7 @@ describe('/panel recuperar', () => {
     salida: string,
     exitCode = 0,
     alCorrer?: () => void,
-    opciones: { escribirRechaza?: boolean; correrRechaza?: boolean; sinConfig?: boolean } = {},
+    opciones: { escribirRechaza?: boolean; correrRechaza?: boolean; sinConfig?: boolean; stderr?: string } = {},
   ) {
     const corridas: string[][] = []
     const escritos: { path: string; text: string }[] = []
@@ -2181,7 +2181,7 @@ describe('/panel recuperar', () => {
         value: {
           exitCode: estado.exitCode,
           stdout: estado.salida,
-          stderr: '',
+          stderr: opciones.stderr ?? '',
           isStdoutTruncated: false,
           isStderrTruncated: false,
         },
@@ -2671,6 +2671,41 @@ describe('/panel recuperar', () => {
 
     const r = await $.command.run({ command: 'panel', args: 'recuperar' })
     expect(r.text).toBe('No se pudo recuperar el consumo de los transcripts. Repite /panel recuperar: no duplica nada.')
+  })
+
+  test('sin sesiones nuevas y con ilegibles avisa cuántos transcripts o carpetas no se pudieron leer', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME })
+    motorRecuperar(on, '{}', 0, undefined, { stderr: '2' })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No hay consumo por recuperar. 2 transcripts o carpetas no se pudieron leer.')
+  })
+
+  test('con una sesión recuperada y un ilegible agrega el aviso en singular', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME })
+    const salida = JSON.stringify({ nueva: { [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } } })
+    motorRecuperar(on, salida, 0, undefined, { stderr: '1' })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('Recuperada 1 sesión · 300k tokens. 1 transcript o carpeta no se pudo leer.')
+  })
+
+  test('un aviso de node en stderr se ignora', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME })
+    const salida = JSON.stringify({ nueva: { [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } } })
+    motorRecuperar(on, salida, 0, undefined, { stderr: '(node:123) ExperimentalWarning: algo' })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('Recuperada 1 sesión · 300k tokens.')
+  })
+
+  test('si falla al guardar y hubo ilegibles, agrega el aviso al texto del fallo', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME }, clave => clave === 'uso:nueva')
+    const salida = JSON.stringify({ nueva: { [HORA_ACTUAL]: { [K_HAIKU]: [300_000, 0, 0, 0] } } })
+    motorRecuperar(on, salida, 0, undefined, { stderr: '1' })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada. 1 transcript o carpeta no se pudo leer.')
   })
 })
 

@@ -962,11 +962,13 @@ async function sesionesConocidas($: EngineInterface, idPropia: string, claves?: 
  * sin duplicar y a `uso:<id>` se le suman solo las horas anteriores a la más vieja que ya
  * tiene; al terminar bien se borra la marca. Si una sesión falla, conserva su marca, sigue
  * con las demás y al final informa lo recuperado y cuántas faltaron. El total informado
- * cuenta solo lo escrito.
+ * cuenta solo lo escrito. Toda respuesta posterior a una lectura válida termina con los
+ * transcripts o carpetas ilegibles, si los hay.
  * Nunca rechaza: un fallo devuelve su causa y el siguiente paso; si falla a mitad,
  * conserva lo guardado y relee Consumo.
  */
 async function recuperarConsumo($: EngineInterface): Promise<string> {
+  let aviso = ''
   try {
     const configEnv = ((await $.env.get('CLAUDE_CONFIG_DIR')) ?? '').trim()
     const home = (await carpetaPersonal($)).trim()
@@ -990,7 +992,7 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
     }
     const textoNode = 'No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.'
     avisar($, 'Recuperando el consumo de los transcripts: puede tardar hasta 2 min.')
-    let r: { exitCode: number; stdout?: string }
+    let r: { exitCode: number; stdout?: string; stderr?: string }
     try {
       r = await $.process.run(comandoRecuperar(carpetas, ruta), { timeoutMs: 120_000 })
     } catch {
@@ -998,6 +1000,10 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
     }
     const recuperado = r.exitCode === 0 ? leerRecuperado(r.stdout ?? '') : null
     if (recuperado === null) return textoNode
+    const texto = r.stderr?.trim() ?? ''
+    if (/^[1-9]\d*$/.test(texto)) {
+      aviso = texto === '1' ? ' 1 transcript o carpeta no se pudo leer.' : ` ${texto} transcripts o carpetas no se pudieron leer.`
+    }
 
     let recuperadas = 0
     let fallidas = 0
@@ -1080,15 +1086,15 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
     }
     await releerConsumo($)
 
-    if (fallidas > 0 && recuperadas === 0) return 'No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.'
+    if (fallidas > 0 && recuperadas === 0) return `No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.${aviso}`
     if (fallidas > 0) {
-      return `${resumen()} Falló al guardar ${fallidas === 1 ? 'otra sesión' : `otras ${fallidas} sesiones`}: repite /panel recuperar para completar; no duplica nada.`
+      return `${resumen()} Falló al guardar ${fallidas === 1 ? 'otra sesión' : `otras ${fallidas} sesiones`}: repite /panel recuperar para completar; no duplica nada.${aviso}`
     }
-    if (recuperadas === 0) return 'No hay consumo por recuperar.'
+    if (recuperadas === 0) return `No hay consumo por recuperar.${aviso}`
 
-    return resumen()
+    return `${resumen()}${aviso}`
   } catch {
-    return 'No se pudo recuperar el consumo de los transcripts. Repite /panel recuperar: no duplica nada.'
+    return `No se pudo recuperar el consumo de los transcripts. Repite /panel recuperar: no duplica nada.${aviso}`
   }
 }
 

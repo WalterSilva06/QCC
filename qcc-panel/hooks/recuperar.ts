@@ -6,7 +6,9 @@ import { comoArchivo, type Registro } from './consumo'
  * Código que corre `node -e`: recibe por argumentos (`process.argv.slice(1)`) las carpetas
  * `projects` en JSON y la ruta del archivo con los ids de sesión ya anotados; recorre los
  * `.jsonl` de cada carpeta existente y escribe por stdout `sesiónId → horaMs → modelo| o
- * modelo||sub → [entrada, salida, leída, escrita]`, sin las sesiones conocidas.
+ * modelo||sub → [entrada, salida, leída, escrita]`, sin las sesiones conocidas. Por stderr
+ * escribe solo el número de transcripts y carpetas que no pudo leer (los errores ENOENT no
+ * cuentan), o nada si es 0.
  */
 export const CODIGO = String.raw`const fs = require('node:fs')
 const path = require('node:path')
@@ -22,6 +24,7 @@ try {
   if (Array.isArray(lista)) conocidas = new Set(lista.filter(s => typeof s === 'string'))
 } catch {}
 const vistos = new Set()
+let ilegibles = 0
 const porId = new Map()
 const numero = v => typeof v === 'number' && Number.isFinite(v) ? v : 0
 
@@ -29,7 +32,9 @@ function leerArchivo(ruta, raiz) {
   let real
   try {
     real = fs.realpathSync(ruta)
-  } catch {
+  } catch (e) {
+    if (e.code !== 'ENOENT') ilegibles++
+
     return
   }
   if (vistos.has(real)) return
@@ -38,7 +43,9 @@ function leerArchivo(ruta, raiz) {
   let texto
   try {
     texto = fs.readFileSync(ruta, 'utf8')
-  } catch {
+  } catch (e) {
+    if (e.code !== 'ENOENT') ilegibles++
+
     return
   }
   const enSub = path.relative(raiz, ruta).split(/[\\/]/).includes('subagents')
@@ -93,7 +100,9 @@ function recorrer(carpeta, raiz) {
   let real
   try {
     real = fs.realpathSync(carpeta)
-  } catch {
+  } catch (e) {
+    if (e.code !== 'ENOENT') ilegibles++
+
     return
   }
   if (vistos.has(real)) return
@@ -102,7 +111,9 @@ function recorrer(carpeta, raiz) {
   let entradas
   try {
     entradas = fs.readdirSync(carpeta, { withFileTypes: true })
-  } catch {
+  } catch (e) {
+    if (e.code !== 'ENOENT') ilegibles++
+
     return
   }
   for (const entrada of entradas) {
@@ -138,6 +149,7 @@ for (const msg of porId.values()) {
   porHora[hora] = porClave
   salida[msg.sesion] = porHora
 }
+if (ilegibles > 0) process.stderr.write(String(ilegibles))
 process.stdout.write(JSON.stringify(salida))`
 
 /** Argumentos de `node -e` que leen los transcripts de `carpetas` y saltan las sesiones de `rutaConocidas`. */
