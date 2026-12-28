@@ -147,7 +147,7 @@ const PROFUNDIDAD = 4
  * @returns {string[]}
  */
 export function reposAnidados(cwd) {
-  const r = spawnSync('git', ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory'], { cwd, encoding: 'utf8', windowsHide: true })
+  const r = spawnSync('git', ['ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory'], { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
   if (r.status !== 0) return []
   const repos = []
   const visitar = (rel, nivel) => {
