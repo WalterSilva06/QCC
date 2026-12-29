@@ -16,7 +16,7 @@
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
 // (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
-// un paso de git, `git status` al comprobar «sin cambios» o una entrada de EXCLUIDOS no existe, y 2 si el uso o la respuesta no sirven (también si el agente dice
+// un paso de git, `git status` al comprobar «sin cambios» o al revisar lo que quedó sin commit, o una entrada de EXCLUIDOS no existe, y 2 si el uso o la respuesta no sirven (también si el agente dice
 // «sin cambios» y quedan archivos sin commit; en esos casos no toca git).
 import fs from 'node:fs'
 import os from 'node:os'
@@ -433,8 +433,7 @@ export function commitear(respuesta, modo) {
   try {
     const siguen = listar(sinSeguir, false).filter((f) => sinSeguir.includes(f))
     if (siguen.length) avisos.push(`siguen versionados, aunque estaban sacados del índice: ${siguen.join(', ')}`)
-  } catch (e) {
-    if (bien) throw e
+  } catch {
     avisos.push(`no se pudo comprobar si siguen versionados los sacados del índice: ${sinSeguir.join(', ')}`)
   }
   if (bien || hechos.length) {
@@ -442,8 +441,7 @@ export function commitear(respuesta, modo) {
       const versionados = listar(forzados, false)
       const perdidos = forzados.filter((f) => !versionados.includes(f))
       if (perdidos.length) avisos.push(`estaban en stage con git add -f y quedaron sin versionar: ${perdidos.join(', ')}`)
-    } catch (e) {
-      if (bien) throw e
+    } catch {
       avisos.push(`no se pudo comprobar si quedaron sin versionar los agregados con git add -f: ${forzados.join(', ')}`)
     }
   }
@@ -454,7 +452,13 @@ export function commitear(respuesta, modo) {
     if (!r.ok) avisos.push(`quedó la rama ${ramaNueva.nombre}, sin commits de esta corrida: ${r.salida}`)
   }
 
-  const resto = pendientes().filter((f) => !sinSeguir.includes(f))
+  const final = leerPendientes()
+  if (!final.ok) {
+    const motivo = `git status al revisar lo que quedó: ${final.salida}`
+    if (error === null) error = motivo
+    else avisos.push(motivo)
+  }
+  const resto = final.rutas.filter((f) => !sinSeguir.includes(f))
   const secretos = resto.filter((f) => esSecreto(f) || estaExcluida(f, excluidos))
   const noDebia = resto.filter((f) => !secretos.includes(f) && !reposSeparados.has(f))
   if (hechos.length) {
