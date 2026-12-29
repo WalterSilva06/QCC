@@ -44,7 +44,7 @@ qcc-commit/                       plugin commit
   hooks/hooks.json                solo-git.mjs en PreToolUse (Bash, PowerShell)
   skills/commit/SKILL.md          /commit, en un fork del agente (context: fork)
   agents/qcc-generador-commit.md  agente Haiku high de /commit: agrupa los cambios y pasa su respuesta a commitear.mjs
-  herramientas/                   solo-git.mjs (git de lectura y la llamada del agente a commitear.mjs; reposAnidados, que commitear.mjs importa, define qué es un repo anidado: una carpeta con su propio .git, ignorada o dentro de una ignorada; esPrincipal y esNombreSecreto, que también importa), commitear.mjs (hace los commits y el push de /commit con la respuesta del agente y anota la corrida en registros/commit.jsonl; --anidados lista o recorre los repos anidados con cambios y --repo commitea en uno) y sus tests
+  herramientas/                   solo-git.mjs (git de lectura y la llamada del agente a commitear.mjs; reposAnidados, que commitear.mjs importa, define qué es un repo anidado: una carpeta con su propio .git, ignorada o dentro de una ignorada; esPrincipal y esNombreSecreto, que también importa), commitear.mjs (hace los commits y el push de /commit con la respuesta del agente y anota la corrida en registros/commit.jsonl; --anidados lista o recorre los repos anidados con cambios y --repo commitea en uno) y sus tests; los de commitear.mjs van en commitear.test.mjs y commitear-{stage,rutas,ramas,cortes}.test.mjs, para que corran en paralelo, con sus funciones comunes en commitear.comun.mjs
 qcc-panel/                        plugin panel
   .claude-plugin/plugin.json      manifiesto (nombre, versión, types)
   hooks/hooks.json                { "modules": ["./register.tsx"] }
