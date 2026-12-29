@@ -2224,7 +2224,8 @@ describe('consumo', () => {
     const pctCabecera = textos.find(t => t.text === '54%')
     const usados = textos.find(t => t.text === '90,1k')
     const ventana = textos.find(t => t.text === ' / 200k')
-    const compacta = textos.find(t => t.text === '╰ compacta en 167k')
+    const compacta = textos.find(t => /^╰ compacta a (los )?167k$/.test(t.text ?? ''))
+    const dePunto = textos.find(t => t.text === ' de 167k')
     const cuota = textos.filter(t => t.text === '◀57%')
     const faltan = textos.find(t => t.text === 'faltan 76,9k')
     const cajas = await ui.findAll({ type: 'Box' })
@@ -2238,6 +2239,7 @@ describe('consumo', () => {
     expect(cabecera?.props.justifyContent).toBe('space-between')
     expect(pctCabecera?.props.color).toBe('success')
     expect(pctCabecera?.props.bold).toBe(true)
+    expect(dePunto?.props.dimColor).toBe(true)
     expect(usados?.props.dimColor).toBeFalsy()
     expect(ventana?.props.dimColor).toBe(true)
     expect(compacta?.props.dimColor).toBe(true)
@@ -2281,15 +2283,15 @@ describe('consumo', () => {
     const textos = await ui.findAll({ type: 'Text' })
 
     expect(caja?.props.flexDirection).toBe('column')
-    expect(textos.some(t => t.text === '╰ compacta en 167k')).toBe(true)
+    expect(textos.some(t => t.text === '╰ compacta a 167k')).toBe(true)
     expect(textos.some(t => t.text === 'faltan 76,9k')).toBe(true)
     await ui.unmount()
   })
 
-  for (const { mensajes, usados, caso } of [
-    { mensajes: 128_200, usados: 166_900, caso: 'antes del punto' },
-    { mensajes: 128_300, usados: 167_000, caso: 'justo el punto' },
-    { mensajes: 130_300, usados: 169_000, caso: 'pasado el punto' },
+  for (const { mensajes, usados, caso, compacta: textoCompacta } of [
+    { mensajes: 128_200, usados: 166_900, caso: 'antes del punto', compacta: '╰ compacta a los 167k' },
+    { mensajes: 128_300, usados: 167_000, caso: 'justo el punto', compacta: '╰ compacta a 167k' },
+    { mensajes: 130_300, usados: 169_000, caso: 'pasado el punto', compacta: '╰ compacta a 167k' },
   ]) {
     test(`Contexto con ${usados} usados (${caso}): ${mensajes < 128_300 ? 'faltan los tokens' : 'avisa a punto de compactar en rojo'}`, async ($, on) => {
       mock.clock(on, { now: AHORA })
@@ -2312,11 +2314,12 @@ describe('consumo', () => {
       const ui = await $.ui.mount({ ...PANE_40, surface: 'terminal' })
       const caja = await ui.find({ type: 'Box', key: 'compactacion-ctx' })
       const textos = await ui.findAll({ type: 'Text' })
-      const compacta = textos.find(t => t.text === '╰ compacta en 167k')
+      const compacta = textos.find(t => /^╰ compacta a (los )?167k$/.test(t.text ?? ''))
       const aviso = textos.find(t => t.text === 'a punto de compactar')
       const faltan = textos.find(t => t.text?.startsWith('faltan '))
 
       expect(caja?.props.flexDirection).toBe('row')
+      expect(compacta?.text).toBe(textoCompacta)
       expect(compacta?.props.dimColor).toBe(true)
       if (mensajes < 128_300) {
         expect(faltan?.props.dimColor).toBe(true)
@@ -2335,12 +2338,41 @@ describe('consumo', () => {
         const textosAngostos = await angosta.findAll({ type: 'Text' })
 
         expect(cajaAngosta?.props.flexDirection).toBe('column')
-        expect(textosAngostos.some(t => t.text === '╰ compacta en 167k')).toBe(true)
+        expect(textosAngostos.some(t => t.text === '╰ compacta a 167k')).toBe(true)
         expect(textosAngostos.some(t => t.text === 'a punto de compactar')).toBe(true)
         await angosta.unmount()
       }
     })
   }
+
+  test('Contexto sin reserva: el % es sobre la ventana y no muestra el punto de compactación', async ($, on) => {
+    mock.clock(on, { now: AHORA })
+    motorMide(on)
+    on('session.usage', () => ({
+      value: {
+        startedAt: 0,
+        context: {
+          ...MEDIDA.context,
+          breakdown: {
+            ...DESGLOSE,
+            categories: DESGLOSE.categories.filter(c => c.name !== 'Autocompact buffer'),
+          },
+        },
+        rateLimits: MEDIDA.rateLimits,
+      },
+    }))
+    await $.session.measure(MEDIDA)
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const textos = await ui.findAll({ type: 'Text' })
+    const porcentaje = textos.find(t => t.text === '45%')
+
+    expect(porcentaje?.props.bold).toBe(true)
+    expect(porcentaje?.props.color).toBe('success')
+    expect(textos.some(t => t.text?.startsWith(' de '))).toBe(false)
+    expect(await ui.find({ type: 'Box', key: 'compactacion-ctx' })).toBeUndefined()
+    await ui.unmount()
+  })
 
   test('Inicio sin medición ni desglose: la fila ctx dibuja la barra vacía con su fondo, cifra «—» y la cola', async ($, on) => {
     mock.clock(on, { now: AHORA })

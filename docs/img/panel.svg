@@ -72,9 +72,9 @@
   <rect x="255.5" y="273" width="148.5" height="2" class="subtle"/>
   <rect x="404.5" y="268" width="63.5" height="12" fill="url(#reserva)"/>
 
-  <text x="32" y="304" class="ok b">54%</text>
+  <text x="32" y="304"><tspan class="ok b">54%</tspan><tspan class="dim"> de 167k</tspan></text>
   <text x="468" y="304" class="fin"><tspan>90,1k</tspan><tspan class="dim"> / 200k</tspan></text>
-  <text x="32" y="324" class="dim">╰ compacta en 167k</text>
+  <text x="32" y="324" class="dim">╰ compacta a los 167k</text>
   <text x="468" y="324" class="dim fin">faltan 76,9k</text>
   <text x="32" y="344" class="ok">caché ⏱  en 3 min · aciertos 92 %</text>
 

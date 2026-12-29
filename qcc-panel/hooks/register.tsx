@@ -2515,7 +2515,6 @@ export const register: Register = on => {
     const colorCache = quedaCache === null ? undefined : quedaCache === 0 ? 'error' : quedaCache <= 60_000 ? 'warning' : 'success'
     const barraAncha = d !== null && lineaCtx.medido
     const anchoBarra = barraAncha ? Math.max(3, interior - lineaCtx.etiqueta.length - 1) : lineaCtx.barra.length
-    const compactaTexto = resumen !== null && resumen.compacta ? `╰ compacta en ${tokens(resumen.punto)}` : ''
     const enElPunto = resumen !== null && resumen.compacta && resumen.usados >= resumen.punto
     const faltanTexto =
       resumen !== null && resumen.compacta
@@ -2523,6 +2522,9 @@ export const register: Register = on => {
           ? 'a punto de compactar'
           : `faltan ${tokens(resumen.punto - resumen.usados)}`
         : ''
+    // «a los N» evita leer «en N» como «dentro de N»; si no cabe junto a la otra cifra, «a N».
+    const compactaLargo = resumen !== null && resumen.compacta ? `╰ compacta a los ${tokens(resumen.punto)}` : ''
+    const compactaTexto = compactaLargo.length + faltanTexto.length + 1 > interior ? compactaLargo.replace('a los ', 'a ') : compactaLargo
     const compactacionEnColumna = compactaTexto.length + faltanTexto.length + 1 > interior
     // El borde del contexto lleva el tono de la compactación (o el de la medición sin desglose).
     const colorContexto: Color =
@@ -2561,7 +2563,10 @@ export const register: Register = on => {
 
             {resumen !== null && (
               <Box key="resumen-ctx" justifyContent="space-between">
-                <Text bold color={tonoCompactacion(resumen.porcentaje)}>{`${resumen.porcentaje}%`}</Text>
+                <Box>
+                  <Text bold color={tonoCompactacion(resumen.porcentaje)}>{`${resumen.porcentaje}%`}</Text>
+                  {resumen.compacta && resumen.punto > 0 && <Text dimColor>{` de ${tokens(resumen.punto)}`}</Text>}
+                </Box>
                 <Text wrap="truncate-end">
                   <Text>{tokens(resumen.usados)}</Text>
                   <Text dimColor>{` / ${tokens(resumen.ventana)}`}</Text>
