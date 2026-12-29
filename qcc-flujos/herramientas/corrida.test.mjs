@@ -304,10 +304,11 @@ test('arbolActual y --diff incluyen lo sin seguimiento y no tocan el índice rea
   const deUno = diff('--stat', '--', 'a.txt')
   assert.doesNotMatch(deUno, /nuevo\.txt/)
   assert.equal(correr('--stat', base, '--', 'a.txt').stdout, deUno)
-  for (const args of [[], ['--stat'], ['--', base], ['--stat', '--', base]]) {
+  for (const args of [[], ['--stat'], ['--', base], ['--stat', '--', base], ['s/d']]) {
     const r = correr(...args)
     assert.equal(r.status, 2, args.join(' '))
     assert.match(r.stderr, /^uso: corrida\.mjs /, args.join(' '))
+    assert.match(r.stderr, /falta el árbol/, args.join(' '))
   }
   assert.equal(arbolActual(temporal('sin-git')), null)
 })
@@ -2108,13 +2109,24 @@ test('consumoDe sin transcript da tokens en cero, pedido vacío y modo s/d', () 
   assert.deepEqual(r.roles.sesion, { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 } })
 })
 
-test('--diff con un árbol inexistente da un error sin traza ni stderr de git', () => {
+test('--diff con un árbol inexistente da el motivo de git en una línea, sin traza', () => {
   const dir = repo()
   const arbol = '0'.repeat(40)
   const r = spawnSync(process.execPath, [SCRIPT, '--diff', arbol], { cwd: dir, encoding: 'utf8' })
   assert.equal(r.status, 1)
   assert.equal(r.stdout, '')
-  assert.equal(r.stderr, `git diff falló con ${arbol}\n`)
+  assert.ok(r.stderr.startsWith(`git diff falló con ${arbol}: git falló: `), r.stderr)
+  assert.equal(r.stderr.trimEnd().split('\n').length, 1)
+})
+
+test('--diff con una opción inválida da el usage de git en una línea', () => {
+  const dir = repo()
+  const arbol = arbolActual(dir)
+  const r = spawnSync(process.execPath, [SCRIPT, '--diff', arbol, '--no-existe'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.equal(r.stdout, '')
+  assert.ok(r.stderr.startsWith(`git diff falló con ${arbol}: git falló: opción o uso inválido: usage:`), r.stderr)
+  assert.equal(r.stderr.trimEnd().split('\n').length, 1)
 })
 
 test('--diff fuera de git dice que no es un repo git', () => {
@@ -2191,6 +2203,7 @@ test('motivoGit describe el fallo de git', () => {
   assert.ok(motivoGit(error("fatal: detected dubious ownership in repository at 'C:/x/it's here'\n")).endsWith('safe.directory <ruta>'))
   assert.equal(motivoGit(error('warning: algo\nerror:   mal    índice\n')), 'git falló: error: mal índice')
   assert.equal(motivoGit(error('uno\ndos\n\n')), 'git falló: dos')
+  assert.equal(motivoGit(error('usage: git diff [<options>]\n\n    -a, --text            treat all files as text.\n')), 'git falló: opción o uso inválido: usage: git diff [<options>]')
   assert.equal(motivoGit({ message: 'sin stderr' }), 'git falló: sin stderr')
   assert.equal(motivoGit(error(`fatal: ${'a'.repeat(300)}`)).length, 'git falló: '.length + 200)
 })
@@ -2231,6 +2244,7 @@ test('sin opción y con una opción desconocida imprime el uso y sale con 2', ()
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8' })
     assert.equal(r.status, 2, args.join(' '))
     assert.match(r.stderr, /^uso: corrida\.mjs /, args.join(' '))
+    assert.doesNotMatch(r.stderr, /falta el árbol/, args.join(' '))
   }
 })
 

@@ -237,7 +237,7 @@ export function lineaLimites(lectura) {
 
 const git = (cwd, args, env = process.env) => execFileSync('git', args, { cwd, env, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim()
 
-/** Motivo legible de un fallo de git: sin binario, fuera de un repo, dueño dudoso u otra línea `fatal:`/`error:`. */
+/** Motivo legible de un fallo de git: sin binario, fuera de un repo, dueño dudoso, otra línea `fatal:`/`error:` o un `usage:`. */
 export function motivoGit(e) {
   if (e?.code === 'ENOENT') return 'git no está en el PATH'
   const err = String(e?.stderr ?? '')
@@ -247,8 +247,11 @@ export function motivoGit(e) {
     return `git no confía en el dueño de esta carpeta: agrégala a safe.directory con git config --global --add safe.directory ${ruta && !/['"$`]/.test(ruta) ? `"${ruta}"` : '<ruta>'}`
   }
   const lineas = err.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  const linea = lineas.find((l) => l.startsWith('fatal:') || l.startsWith('error:')) ?? lineas.at(-1) ?? e?.message ?? ''
-  return `git falló: ${linea.replace(/\s+/g, ' ').slice(0, 200)}`
+  const linea = lineas.find((l) => l.startsWith('fatal:') || l.startsWith('error:'))
+  if (linea) return `git falló: ${linea.replace(/\s+/g, ' ').slice(0, 200)}`
+  const usage = lineas.find((l) => l.startsWith('usage:'))
+  if (usage) return `git falló: opción o uso inválido: ${usage.replace(/\s+/g, ' ').slice(0, 200)}`
+  return `git falló: ${(lineas.at(-1) ?? e?.message ?? '').replace(/\s+/g, ' ').slice(0, 200)}`
 }
 
 /**
@@ -1025,13 +1028,14 @@ function main(argv) {
     }
     const ahora = estado.arbol
     try {
-      process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }))
-    } catch {
-      console.error(`git diff falló con ${argv[arbol]}`)
+      process.stdout.write(execFileSync('git', ['diff', argv[arbol], ahora, ...argv.slice(1).filter((_, i) => i + 1 !== arbol)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }))
+    } catch (e) {
+      console.error(`git diff falló con ${argv[arbol]}: ${motivoGit(e)}`)
       process.exitCode = 1
     }
   } else {
     console.error('uso: corrida.mjs --inicio [--descartes] | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --archivos [carpetas] | --sospechas | --informe [--areas < áreas]')
+    if (opcion === '--diff') console.error('--diff: falta el árbol: el hash de BASE o el que da --arbol, antes de «--»')
     process.exitCode = 2
   }
 }
