@@ -90,6 +90,62 @@ test('leerRespuesta: valores en la misma línea que su clave y líneas de DESCRI
   assert.deepEqual(leerRespuesta('COMMIT 1\nARCHIVOS: ninguno\nEXCLUIDOS: ninguno').excluidos, [])
 })
 
+test('leerRespuesta: líneas de EXCLUIDOS sin «- », mezcladas, «ninguno» y NOTA posterior', () => {
+  assert.deepEqual(leerRespuesta('ALCANCE: todo\nCOMMIT 1\nARCHIVOS:\n- a\nRESUMEN: X\nEXCLUIDOS:\nconfig/ajustes.json\nNOTA: ninguna').excluidos, ['config/ajustes.json'])
+  assert.deepEqual(leerRespuesta('ALCANCE: todo\nCOMMIT 1\nARCHIVOS:\n- a\nRESUMEN: X\nEXCLUIDOS:\n- .env\nconfig/ajustes.json\nNOTA: ninguna').excluidos, ['.env', 'config/ajustes.json'])
+  assert.deepEqual(leerRespuesta('ALCANCE: todo\nCOMMIT 1\nARCHIVOS:\n- a\nRESUMEN: X\nEXCLUIDOS:\nninguno\nNOTA: ninguna').excluidos, [])
+  const r = leerRespuesta('ALCANCE: todo\nCOMMIT 1\nARCHIVOS:\n- a\nRESUMEN: X\nEXCLUIDOS:\nconfig/ajustes.json\nNOTA: lockfile')
+  assert.deepEqual(r.excluidos, ['config/ajustes.json'])
+  assert.equal(r.nota, 'lockfile')
+  const parecidas = leerRespuesta('ALCANCE: todo\nCOMMIT 1\nARCHIVOS:\n- a\nRESUMEN: X\nEXCLUIDOS:\nNOTA.md\nRESUMEN.md')
+  assert.deepEqual(parecidas.excluidos, ['NOTA.md', 'RESUMEN.md'])
+  assert.equal(parecidas.nota, null)
+})
+
+test('leerRespuesta: en EXCLUIDOS solo cierra la lista una clave con «:» o «COMMIT <n>»', () => {
+  const leer = (...lineas) => leerRespuesta(['COMMIT 1', 'ARCHIVOS:', '- a', 'RESUMEN: X', 'EXCLUIDOS:', ...lineas].join('\n'))
+  const rutas = ['NOTA interna.md', 'RESUMEN final.md', 'NOTA.md', 'COMMIT 1 notas.md', 'NOTA', 'ARCHIVOS viejos/']
+  const r = leer(...rutas, 'NOTA: lockfile')
+  assert.deepEqual(r.excluidos, rutas)
+  assert.equal(r.nota, 'lockfile')
+  assert.deepEqual(r.commits, [{ archivos: ['a'], resumen: 'X', vinetas: [] }])
+  const dos = leer('NOTA interna.md', 'COMMIT 2', 'ARCHIVOS:', '- b', 'RESUMEN: Y')
+  assert.deepEqual(dos.excluidos, ['NOTA interna.md'])
+  assert.deepEqual(dos.commits.map((c) => c.archivos), [['a'], ['b']])
+  // Fuera de EXCLUIDOS, una clave vale sin «:».
+  assert.equal(leerRespuesta('COMMIT 1\nRESUMEN Agrega a').commits[0].resumen, 'Agrega a')
+})
+
+for (const ruta of ['NOTA interna.md', 'RESUMEN final.md']) test(`una ruta de EXCLUIDOS sin guion que empieza como una clave queda sin commit: ${ruta}`, () => {
+  const { dir } = repo()
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, ruta, 'privado\n')
+  const r = correr(dir, 'solo', `ALCANCE: todo\nCOMMIT 1\nARCHIVOS:\n- config/\n- ${ruta}\nRESUMEN: Agrega config\nDESCRIPCIÓN:\nninguna\nEXCLUIDOS:\n${ruta}\nNOTA: ninguna`)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=%s', 'HEAD'), 'Agrega config\n\nconfig/a.txt')
+  assert.ok(r.stdout.includes(`Sin commit (posibles secretos): ${ruta}`), r.stdout)
+})
+
+test('una ruta de EXCLUIDOS sin guion deja fuera ese archivo en una corrida real', () => {
+  const { dir } = repo()
+  escribir(dir, 'config/a.txt', 'a\n')
+  escribir(dir, 'config/ajustes.json', '{}\n')
+  const texto = 'ALCANCE: todo (1 grupos)\nCOMMIT 1\nARCHIVOS:\n- config/\nRESUMEN: Agrega config\nDESCRIPCIÓN:\nninguna\nEXCLUIDOS:\nconfig/ajustes.json\nNOTA: ninguna'
+  const r = correr(dir, 'solo', texto)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'config/a.txt')
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): config\/ajustes\.json$/m)
+})
+
+test('una ruta de EXCLUIDOS sin guion sin bloques COMMIT sale con 0 y la nombra en el cierre', () => {
+  const { dir } = repo()
+  escribir(dir, '.env', 'CLAVE=secreto\n')
+  const texto = 'ALCANCE: todo\nEXCLUIDOS:\n.env\nNOTA: ninguna'
+  const r = correr(dir, 'solo', texto)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /^Sin commit \(posibles secretos\): \.env$/m)
+})
+
 test('mensajeDe: resumen, línea en blanco y viñetas; solo el resumen sin viñetas', () => {
   assert.equal(mensajeDe({ resumen: 'Agrega a', vinetas: ['Uno', 'Dos'] }), 'Agrega a\n\n- Uno\n- Dos\n')
   assert.equal(mensajeDe({ resumen: 'Agrega a', vinetas: [] }), 'Agrega a\n')

@@ -37,7 +37,8 @@ const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir
 /**
  * Lee la respuesta del agente: si no hay cambios, la rama, los commits, los excluidos y la nota.
  * Tolera cercos de código, CRLF y «ninguna»/«ninguno» en la misma línea o en la siguiente, el primer valor de una
- * lista en la misma línea que su clave y, en DESCRIPCIÓN, líneas sin «- ».
+ * lista en la misma línea que su clave y, en DESCRIPCIÓN y EXCLUIDOS, líneas sin «- ».
+ * La lista de EXCLUIDOS solo la cierra una clave con «:» o `COMMIT <n>`: otra línea es una entrada, aunque empiece como una clave.
  * @param {string} texto
  * @returns {{ sinCambios: boolean, rama: string | null, commits: { archivos: string[], resumen: string, vinetas: string[] }[], excluidos: string[], nota: string | null }}
  */
@@ -49,7 +50,8 @@ export function leerRespuesta(texto) {
     const linea = crudo.trim()
     if (linea === '' || linea.startsWith('```')) continue
     const m = linea.match(/^(ALCANCE|RAMA|COMMIT|ARCHIVOS|RESUMEN|DESCRIPCI[ÓO]N|EXCLUIDOS|NOTA)\b:?\s*(.*)$/)
-    if (!m) {
+    // En EXCLUIDOS, `NOTA interna.md` es una ruta: tomarla por clave commitearía lo excluido.
+    if (!m || (clave === 'EXCLUIDOS' && linea[m[1].length] !== ':' && !/^COMMIT\s+\d+$/.test(linea))) {
       if (clave === 'NOTA') r.nota = `${r.nota ?? ''} ${linea}`.trim()
       else if (lista && linea.startsWith('- ')) lista.push(linea.slice(2).trim())
       // Una viñeta partida en dos líneas: la continuación se une a la anterior.
@@ -58,6 +60,7 @@ export function leerRespuesta(texto) {
         if (lista.length) lista[lista.length - 1] += ` ${linea}`
         else lista.push(linea)
       }
+      else if (lista && clave === 'EXCLUIDOS' && !NINGUNA.test(linea)) lista.push(linea)
       continue
     }
     clave = m[1]
