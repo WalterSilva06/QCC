@@ -15,9 +15,9 @@
 // los nombra) y, tras commitear, revisa que el commit no lleve un secreto ni un EXCLUIDO (si un hook pre-commit los agregó,
 // sale con 1 sin más commits ni push, nombra las rutas y dice cómo deshacerlo), corta en
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
-// (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
+// (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Antes de tocar el índice toma la marca `qcc-commit.json` en el `.git` del repo: otra corrida simultánea sale con 1 sin tocar git; si la anterior se cortó, la siguiente avisa del stage que quedó en la marca (con el comando para devolverlo si HEAD no cambió) y la borra al terminar. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
-// un paso de git, `git status` al comprobar «sin cambios», al comprobar una respuesta solo con EXCLUIDOS o al revisar lo que quedó sin commit, una entrada de EXCLUIDOS no existe o un commit lleva un secreto o un EXCLUIDO, y 2 si el uso o la respuesta no sirven (también si el agente dice
+// un paso de git, `git status` al comprobar «sin cambios», al comprobar una respuesta solo con EXCLUIDOS o al revisar lo que quedó sin commit, una entrada de EXCLUIDOS no existe o un commit lleva un secreto o un EXCLUIDO, hay otro /commit corriendo en el repo o se perdió el stage por una corrida cortada con HEAD sin cambios, y 2 si el uso o la respuesta no sirven (también si el agente dice
 // «sin cambios» y quedan archivos sin commit, o si la respuesta trae solo EXCLUIDOS y quedan archivos sin commit; en esos casos no toca git ni el stage ni los archivos).
 import fs from 'node:fs'
 import os from 'node:os'
@@ -31,6 +31,8 @@ const TOPE_VINETA = 72
 const ATRIBUCION = /co-authored-by|generated with \[?claude|claude\.ai\/code|claude-session/i
 const RAMA_VALIDA = /^\w[\w./-]*$/
 const NINGUNA = /^ningun[ao]\.?$/i
+// shortcut: un pid reutilizado por otro proceso bloquea como mucho una hora.
+const MARCA_VIEJA_MS = 60 * 60 * 1000
 /** Los registros compartidos entre cuentas, los mismos de /impl (`FLUJOS_REGISTROS` lo cambia). */
 const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
 
@@ -140,12 +142,12 @@ function esSecretoExcluido(entrada) {
  * @param {string[]} args
  * @param {string} [input]
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {{ ok: boolean, stdout: string, salida: string }}
+ * @returns {{ ok: boolean, status: number | null, stdout: string, salida: string }}
  */
 function git(args, input, env) {
   const r = spawnSync('git', args, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024, env })
   const salida = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || (r.error?.message ?? '')
-  return { ok: r.status === 0, stdout: r.stdout ?? '', salida }
+  return { ok: r.status === 0, status: r.status, stdout: r.stdout ?? '', salida }
 }
 
 /** Opciones que hacen que git lea las rutas de stdin, una por NUL: no hay tope de línea de comandos. */
@@ -205,6 +207,103 @@ function operacionEnCurso() {
   const marca = marcas.find((m, i) => rutas[i] && fs.existsSync(rutas[i]))
   if (marca) return `${EN_CURSO[marca]} en curso`
   return git(['ls-files', '-u']).stdout.trim() ? 'archivos en conflicto' : null
+}
+
+/** El error de otra corrida viva en el repo, con la ruta de su marca. */
+const errorCorridaViva = (ruta) => `otro /commit está corriendo en este repo: espera a que termine y corre /commit de nuevo (no toqué git). Si no hay ninguno, borra ${ruta}`
+
+/**
+ * Toma la marca de corrida del repo, `qcc-commit.json` en su `.git`. Si hay otra corrida viva o una operación a medias,
+ * o si la corrida anterior se cortó con stage perdido, devuelve el error o el aviso sin tocar git.
+ * @returns {{ ruta: string | null, error?: string, aviso?: string }}
+ */
+function tomarMarca() {
+  const r = git(['rev-parse', '--git-path', 'qcc-commit.json'])
+  // Sin trim(): la ruta puede llevar espacios; solo se quita el salto final.
+  const salida = r.stdout.replace(/\r?\n$/, '')
+  if (!r.ok || !salida) return { ruta: null }
+  const ruta = path.resolve(process.cwd(), salida)
+  const crear = () => {
+    try {
+      fs.writeFileSync(ruta, JSON.stringify({ pid: process.pid }), { flag: 'wx' })
+      return null
+    } catch (e) {
+      if (e.code === 'EEXIST') return errorCorridaViva(ruta)
+      return `no pude crear ${ruta}: ${e.message}`
+    }
+  }
+  const borrar = () => {
+    try {
+      fs.rmSync(ruta, { force: true })
+    } catch {}
+  }
+  try {
+    fs.writeFileSync(ruta, JSON.stringify({ pid: process.pid }), { flag: 'wx' })
+    return { ruta }
+  } catch (e) {
+    if (e.code !== 'EEXIST') return { ruta, error: `no pude crear ${ruta}: ${e.message}` }
+  }
+  let marca = null
+  try {
+    marca = JSON.parse(fs.readFileSync(ruta, 'utf8'))
+  } catch {
+    marca = null
+  }
+  let edad
+  try {
+    edad = Date.now() - fs.statSync(ruta).mtimeMs
+  } catch (e) {
+    if (e.code !== 'ENOENT') return { ruta, error: `no pude leer ${ruta}: ${e.message}` }
+    const error = crear()
+    if (error) return { ruta, error }
+    return { ruta }
+  }
+  const pid = marca && typeof marca === 'object' ? marca.pid : null
+  let vivo = false
+  if (marca && typeof marca === 'object' && typeof pid === 'number') {
+    try {
+      process.kill(pid, 0)
+      vivo = true
+    } catch (e) {
+      vivo = e.code === 'EPERM'
+    }
+  }
+  const viva = edad < MARCA_VIEJA_MS && (!marca || typeof marca !== 'object' || vivo)
+  if (viva) return { ruta, error: errorCorridaViva(ruta) }
+  const enCurso = operacionEnCurso()
+  if (enCurso) return { ruta, error: `${enCurso}: termínalo o cancélalo y corre /commit de nuevo (no toqué git)` }
+  const HEX = /^[0-9a-f]{40,64}$/
+  const stage = marca && typeof marca.stage === 'string' && HEX.test(marca.stage) ? marca.stage : null
+  const headGuardado = marca && typeof marca.head === 'string' && HEX.test(marca.head) ? marca.head : null
+  const rev = git(['rev-parse', '--verify', '-q', 'HEAD'])
+  const headActual = rev.ok ? rev.stdout.trim() : null
+  let perdido = false
+  if (stage && git(['cat-file', '-e', stage]).ok) {
+    const arbol = git(['write-tree'])
+    if (!arbol.ok) return { ruta, error: `la corrida anterior de /commit se cortó y no pude comparar tu stage (${arbol.salida}): resuélvelo y corre /commit de nuevo (no toqué git)` }
+    if (arbol.stdout.trim() !== stage) {
+      if (headGuardado) perdido = git(['diff', '--quiet', headGuardado, stage]).status === 1
+      else perdido = git(['ls-tree', stage]).stdout.trim() !== ''
+    }
+  }
+  const ramaActual = git(['symbolic-ref', '-q', 'HEAD']).stdout.trim()
+  const ramaGuardada = marca && typeof marca.rama === 'string' && marca.rama ? marca.rama : null
+  const sufijoRama = ramaGuardada && ramaGuardada !== ramaActual ? `; esa corrida partió de la rama ${ramaGuardada.replace(/^refs\/heads\//, '')}` : ''
+  if (perdido && headActual === headGuardado) {
+    borrar()
+    return { ruta, error: `la corrida anterior de /commit se cortó y tu stage se perdió: devuélvelo en ${process.cwd()} con git read-tree -m -i ${stage} y corre /commit de nuevo; si no lo necesitas, corre /commit otra vez (no toqué git)${sufijoRama}` }
+  }
+  if (perdido) {
+    borrar()
+    const error = crear()
+    if (error) return { ruta, error }
+    const ver = headGuardado ? `git diff ${headGuardado} ${stage}` : `git ls-tree -r ${stage}`
+    return { ruta, aviso: `la corrida anterior de /commit se cortó y HEAD ya cambió: lo que tenías en stage se ve con ${ver}${sufijoRama}` }
+  }
+  borrar()
+  const error = crear()
+  if (error) return { ruta, error }
+  return { ruta }
 }
 
 /**
@@ -318,6 +417,10 @@ export function commitear(respuesta, modo) {
   if (malos >= 0) return { texto: `Respuesta del agente sin ARCHIVOS o sin RESUMEN en el COMMIT ${malos + 1}: sin commit`, codigo: 2 }
   if (modo === 'rama' && !RAMA_VALIDA.test(respuesta.rama ?? '')) return { texto: `Respuesta del agente sin una RAMA válida (${respuesta.rama ?? 'ninguna'}): sin commit`, codigo: 2 }
 
+  const marca = tomarMarca()
+  if (marca.error) return { texto: `sin commit\nFalló: ${marca.error}`, codigo: 1, commits: 0, push: 'no', error: marca.error }
+  if (marca.aviso) avisos.push(marca.aviso)
+
   const hechos = []
   let error = null
   let push = 'no'
@@ -351,7 +454,18 @@ export function commitear(respuesta, modo) {
     if (!arbol.ok) return fallo('git write-tree', arbol.salida)
     stagePrevio = arbol.stdout.trim()
     // Sin commits todavía, HEAD no existe: el índice vacío es el equivalente a resetear contra un árbol vacío.
-    const conHead = git(['rev-parse', '--verify', '-q', 'HEAD']).ok
+    const rev = git(['rev-parse', '--verify', '-q', 'HEAD'])
+    const conHead = rev.ok
+    const head = conHead ? rev.stdout.trim() : null
+    if (marca.ruta) {
+      // La rama de partida, antes de que el modo rama cree la nueva.
+      const rama = git(['symbolic-ref', '-q', 'HEAD']).stdout.trim() || null
+      try {
+        fs.writeFileSync(marca.ruta, JSON.stringify({ pid: process.pid, stage: stagePrevio, head, rama }))
+      } catch (e) {
+        return fallo('guardar el stage', e.message)
+      }
+    }
     const reset = conHead ? git(['reset', '-q']) : git(['read-tree', '--empty'])
     if (!reset.ok) return fallo(conHead ? 'git reset -q' : 'git read-tree --empty', reset.salida)
     // Tras el reset el índice es HEAD: el origen de un renombre que difiere de él se volvió a crear, y su contenido se commitea.
@@ -496,6 +610,13 @@ export function commitear(respuesta, modo) {
   const resto = final.rutas.filter((f) => !sinSeguir.includes(f))
   const secretos = resto.filter((f) => esSecreto(f) || estaExcluida(f, excluidos))
   const noDebia = resto.filter((f) => !secretos.includes(f) && !reposSeparados.has(f))
+  if (marca.ruta) {
+    try {
+      fs.rmSync(marca.ruta, { force: true })
+    } catch (e) {
+      avisos.push(`no pude borrar la marca de la corrida (${marca.ruta}): ${e.message}`)
+    }
+  }
   if (hechos.length) {
     lineas.push('```')
     hechos.forEach((h, i) => lineas.push(...(i ? [''] : []), `${h.hash} ${h.resumen}`, ...h.vinetas.map((v) => `- ${v}`)))
