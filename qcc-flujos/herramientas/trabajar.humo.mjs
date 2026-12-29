@@ -1,5 +1,5 @@
 /**
- * Prueba de humo de /impl-o:o: corre trabajar.mjs de verdad, con opencode y deepseek-v4.1-flash, sobre una carpeta temporal.
+ * Prueba de humo de /impl-o:o y de los inspectores de /auditar-o:o: corre trabajar.mjs de verdad, con opencode y deepseek-v4.1-flash, sobre una carpeta temporal.
  * Gasta tokens y necesita red, así que no entra en `*.test.mjs`: se corre aparte con
  * `node --test qcc-flujos/herramientas/trabajar.humo.mjs`. Sin opencode o sin el modelo, se salta.
  */
@@ -57,6 +57,15 @@ test('flash explora con --rol explorador, en esfuerzo low', { skip: SALTA, timeo
   assert.equal(r.status, 0, r.stderr)
   assert.doesNotMatch(r.stdout, /^SIN RESPUESTA/, r.stdout)
   assert.match(r.stdout, /^TOKENS: /m, r.stdout)
+})
+
+test('flash inspecciona en la cola y --esperar da su resumen', { skip: SALTA, timeout: 25 * 60_000 }, () => {
+  const lanzada = correr(['--cola', '--rol', 'inspector'], '>>> 1\nPEDIDO: todo el repo\nÁREA: .\nREGLAS: ninguna\nDESCARTES: ninguno')
+  assert.match(lanzada.stdout, /^COLA: EN CURSO · 0 de 1 áreas/, lanzada.stderr)
+  let r
+  do r = correr(['--cola', '--esperar'], '')
+  while (r.stdout.startsWith('COLA: EN CURSO'))
+  assert.match(r.stdout, /^COLA: TERMINADA · 1 de 1 áreas con respuesta/, r.stdout + r.stderr)
 })
 
 test('flash hace un frente y --corregir sigue su sesión', { skip: SALTA, timeout: 35 * 60_000 }, async () => {

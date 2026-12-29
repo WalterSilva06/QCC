@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, motivoGit, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe, prefijoOpencode } from './corrida.mjs'
+import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, motivoGit, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe, prefijoOpencode, partirInspeccion } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
 /** Las entradas de `./qcc-flujos` del marketplace del repo, en su orden. */
@@ -584,10 +584,23 @@ test('consumoDe suma la espera de AskUserQuestion y los comandos colgados', () =
   assert.equal(s.colgado, 0)
 })
 
-test('las tres entradas de qcc-flujos en el marketplace llevan la misma version', () => {
-  assert.deepEqual(IMPL.map((p) => p.name), ['auditar-n', 'impl-n', 'impl-o'])
+test('las cuatro entradas de qcc-flujos en el marketplace llevan la misma version', () => {
+  assert.deepEqual(IMPL.map((p) => p.name), ['auditar-n', 'auditar-o', 'impl-n', 'impl-o'])
   assert.match(IMPL[0].version, /^\d+\.\d+\.\d+$/)
   for (const p of IMPL) assert.equal(p.version, IMPL[0].version, p.name)
+})
+
+test('cada entrada de qcc-flujos registra su skill y los agentes que esa skill lanza', () => {
+  const raiz = new URL('../', import.meta.url)
+  for (const p of IMPL) {
+    assert.equal(p.skills.length, 1, p.name)
+    const skill = fs.readFileSync(new URL(`${p.skills[0]}/SKILL.md`, raiz), 'utf8')
+    const lanzados = new Set([...skill.matchAll(new RegExp(`${p.name}:(qcc-[a-z-]+)`, 'g'))].map((m) => m[1]))
+    const registrados = p.agents.map((a) => fs.readFileSync(new URL(a, raiz), 'utf8').match(/^name: (.+)$/m)[1])
+    assert.deepEqual([...lanzados].sort(), registrados.sort(), p.name)
+  }
+  const [normal, opencode] = ['auditar-n', 'auditar-o'].map((n) => IMPL.find((p) => p.name === n).agents.map((a) => path.basename(a, '.md')))
+  assert.deepEqual(opencode, normal.filter((a) => a !== 'qcc-inspector'))
 })
 
 test('consumoDe no abre corrida con /impl:n ni con un comando cruzado', () => {
@@ -704,14 +717,90 @@ test('consumoDe reconoce /auditar-n:n, escrito o lanzado con Skill, y anota su f
   assert.equal(impl.flujo, 'impl')
 })
 
-test('consumoDe no abre corrida con /auditar-o:o, /auditar-d:d ni un comando cruzado de auditar', () => {
+test('consumoDe reconoce /auditar-o:o, escrito o lanzado con Skill, con modo opencode y el pedido sin sus opciones', () => {
+  const sesion = path.join(temporal('consumo-auditar-o'), 's.jsonl')
+  const timestamp = '2026-11-14T01:00:00Z'
+  const correr = (evento) => {
+    fs.writeFileSync(sesion, JSON.stringify({ timestamp, ...evento }))
+    const { modo, flujo, pedido } = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
+    return { modo, flujo, pedido }
+  }
+  const escrito = (args, skill = 'auditar-o:o') => correr({ type: 'user', message: { content: `<command-name>/${skill}</command-name>\n<command-args>${args}</command-args>` } })
+  const fila = (pedido, modo = 'opencode') => ({ modo, flujo: 'auditar', pedido })
+  assert.deepEqual(escrito(''), fila('todo el repo'))
+  for (const args of ['revisa X', '-p revisa X', '--a-la-vez 24 revisa X', '-p --a-la-vez 24 revisa X', '--a-la-vez 24 -p revisa X']) assert.deepEqual(escrito(args), fila('revisa X'), args)
+  assert.deepEqual(escrito('-p --a-la-vez 24'), fila('todo el repo'))
+  assert.deepEqual(escrito('revisa --a-la-vez 24 y -p'), fila('revisa --a-la-vez 24 y -p'))
+  assert.deepEqual(escrito('-p --a-la-vez 24 revisa X', 'auditar-n:n'), fila('--a-la-vez 24 revisa X', 'normal'))
+  assert.deepEqual(correr({ type: 'assistant', message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:o', args: 'revisa Y' } }], usage: { output_tokens: 1 } } }), fila('revisa Y'))
+})
+
+test('partirInspeccion cuenta las sospechas y da lo no mirado', () => {
+  assert.deepEqual(partirInspeccion('Leo.\nSOSPECHAS\n- a.js:1 · bug — cita NO MIRADO — y\n- b.js:2 · UX — x — y\nNO MIRADO\n- dist/ — generado\n- c.js — no alcanzó'), { sospechas: 2, noMirado: ['dist/ — generado', 'c.js — no alcanzó'] })
+  assert.deepEqual(partirInspeccion('SOSPECHAS\n- ninguna\nNO MIRADO\n- nada.'), { sospechas: 0, noMirado: [] })
+  assert.deepEqual(partirInspeccion('**SOSPECHAS**: ninguna'), { sospechas: 0, noMirado: [] })
+})
+
+test('partirInspeccion no pierde sospechas ni lo no mirado con otro formato de lista', () => {
+  for (const [a, b] of [['1. ', '2. '], ['1) ', '2) '], ['  - ', '  - '], ['• ', '• '], ['', '']]) {
+    assert.deepEqual(partirInspeccion(`SOSPECHAS\r\n${a}a.js:1 · bug — x — y\r\n${b}b.js:3 · UX — x — y\r\nNO MIRADO\r\n${a}dist/ — generado`), { sospechas: 2, noMirado: ['dist/ — generado'] }, `«${a}»`)
+  }
+  for (const titulo of ['NO MIRADO: ', '**NO MIRADO:** ', '## NO MIRADO\n\n']) assert.deepEqual(partirInspeccion(`SOSPECHAS\nninguna\n${titulo}dist/ — generado`), { sospechas: 0, noMirado: ['dist/ — generado'] }, titulo)
+  assert.deepEqual(partirInspeccion('SOSPECHAS\n- a.js:1 · bug — x\n  - detalle\nNO MIRADO: nada.'), { sospechas: 1, noMirado: [] })
+  assert.deepEqual(partirInspeccion('SOSPECHAS\n'), { sospechas: 0, noMirado: [] })
+  const noMirado = (texto) => partirInspeccion(`SOSPECHAS\nninguna\n${texto}`).noMirado
+  assert.deepEqual(noMirado('NO MIRADO: src/pagos.js — no alcancé\n- src/c.js — grande'), ['src/pagos.js — no alcancé', 'src/c.js — grande'])
+  assert.deepEqual(noMirado('NO MIRADO: src/pagos.js — no alcancé\n  - src/c.js — grande'), ['src/pagos.js — no alcancé · src/c.js — grande'])
+  assert.deepEqual(noMirado('NO MIRADO\nsrc/pagos.js\n- src/c.js — grande'), ['src/pagos.js', 'src/c.js — grande'])
+  assert.deepEqual(noMirado('NO MIRADO — dist/'), ['dist/'])
+  assert.deepEqual(noMirado('NO MIRADO\nnada quedó sin leer'), [])
+  assert.deepEqual(noMirado('NO MIRADO\n- ninguna prueba de src/a.js'), ['ninguna prueba de src/a.js'])
+})
+
+test('partirInspeccion no cuenta cercas, separadores ni frases que dicen que no hay nada', () => {
+  const nada = { sospechas: 0, noMirado: [] }
+  for (const texto of ['SOSPECHAS\nninguna\nNO MIRADO\nnada\n```', '```text\nSOSPECHAS\nninguna\nNO MIRADO\nnada\n```', 'SOSPECHAS\nninguna\n\n---\n\nNO MIRADO\nnada', 'SOSPECHAS\nNinguna sospecha en esta área.\n***\nNO MIRADO\n—']) assert.deepEqual(partirInspeccion(texto), nada, texto)
+})
+
+test('partirInspeccion descarta de NO MIRADO solo la frase que entera dice que no quedó nada', () => {
+  const noMirado = (entrada) => partirInspeccion(`SOSPECHAS\nninguna\nNO MIRADO\n- ${entrada}`).noMirado
+  for (const vacia of ['nada', 'Nada.', '**nada**', '`nada`', 'ninguna', 'Ninguno', 'nada más', 'nada pendiente', 'nada pendiente de leer', 'no quedó nada', 'No quedó nada sin leer.', 'nada sin leer', 'nada por revisar', 'nada quedó sin leer', 'Nada del área quedó sin leer.', 'nada quedó sin mirar en esta área', 'ninguno de los archivos quedó sin leer', 'ningún archivo quedó sin leer', 'nada (leí todo)', 'nada: todo leído.']) assert.deepEqual(noMirado(vacia), [], vacia)
+  for (const real of ['Ninguno de los archivos del área: Read falló', 'Nada del área se pudo leer', 'nada de Dockerfile, no alcancé', 'Nada del área', 'Nada leído', 'Ninguno revisado', 'nada mirado en esta área', 'ningún archivo', 'nada quedó sin leer, salvo Dockerfile', 'nada — leí todo menos Dockerfile', 'nada: todo falló']) assert.deepEqual(noMirado(real), [real], real)
+})
+
+test('partirInspeccion suma una cerca de código a su entrada sin contarla ni perder su texto', () => {
+  const sospechas = (texto) => partirInspeccion(`SOSPECHAS\n${texto}\nNO MIRADO\nnada`).sospechas
+  const a = '- a.js:1 · bug — x — y'
+  const b = '- b.js:2 · UX — x — y'
+  assert.equal(sospechas(`${a}\n\`\`\`js\nfoo()\n\nbar()\n\`\`\`\n${b}`), 2)
+  assert.equal(sospechas(`${a}\r\n\`\`\`\r\nfoo()\r\n\`\`\`\r\n${b}\r`), 2)
+  assert.equal(sospechas(`  ${a}\n\`\`\`\nfoo()\n\`\`\`\n  ${b}`), 2, 'lista con sangría')
+  assert.equal(sospechas(`${a}\n\`\`\`\`\nfoo()\n\`\`\`js\nbar()\n\`\`\`\n\`\`\`\`\n${b}`), 2, 'cerca de cuatro con otra adentro')
+  assert.equal(sospechas(`${a}\n~~~js\nfoo()\n~~~\n${b}`), 2, 'cerca de ~~~')
+  assert.equal(sospechas(`${a} \`\`\`js\nfoo()\n\`\`\`\n${b} \`\`\`js\nbar()\n\`\`\``), 2, 'cerca abierta al final de la sospecha')
+  assert.equal(sospechas(`${a}\n- \`\`\`js\nfoo()\n\`\`\`\n${b}`), 2, 'cerca tras una viñeta')
+  assert.equal(sospechas(`${a} \`\`\`foo()\`\`\`\n${b} \`\`\`bar()\`\`\``), 2, 'código dentro de la línea')
+  assert.equal(sospechas(`${a}\n\`\`\`js\nconst RE = /^\`\`\`/\n\`\`\`\n${b}`), 2, 'código que contiene la marca')
+  assert.equal(sospechas(`- \`\`\` sin cerrar en a.md:3 · bug — x — y\n${b}`), 2, 'sospecha que empieza con la marca')
+  for (const real of ['~~~docs/a.md~~~ — no alcancé', '``` docs/a.md — no alcancé', '``` Dockerfile', '```Dockerfile', '```src/a.js``` — no alcancé']) {
+    assert.deepEqual(partirInspeccion(`SOSPECHAS\nninguna\nNO MIRADO\n- ${real}\n- dist/`).noMirado, [real, 'dist/'], real)
+    assert.deepEqual(partirInspeccion(`SOSPECHAS\nninguna\nNO MIRADO\n- dist/\n- ${real}`).noMirado, ['dist/', real], real)
+  }
+  assert.equal(sospechas(`${a}\n\`\`\`foo()\`\`\`\n${b}`), 2, 'cerca de una línea')
+  assert.equal(sospechas(`\`\`\`\n${a}\n${b}\n\`\`\``), 2, 'la cerca envuelve la lista')
+  assert.equal(sospechas(`${a}\n\`\`\`\n${b}\n\`\`\``), 2, 'la cerca trae otra sospecha')
+  assert.equal(sospechas(`${a}\n\`\`\`js\n${b}`), 2, 'cerca sin cerrar')
+  assert.equal(sospechas(`${a}\n\`\`\`\n${b}\n\`\`\`js\nfoo()\n\`\`\``), 2, 'cerca sin cerrar y otra cerrada')
+  assert.deepEqual(partirInspeccion('SOSPECHAS\nninguna\nNO MIRADO\n- src/a.js — Read falló:\n```\n- EACCES\n}\n```\n- dist/ — generado').noMirado, ['src/a.js — Read falló: · - EACCES · }', 'dist/ — generado'])
+})
+
+test('consumoDe no abre corrida con /auditar-d:d ni un comando cruzado de auditar', () => {
   const sesion = path.join(temporal('consumo-auditar-ajeno'), 's.jsonl')
   const t = '2026-11-14T01:00:00Z'
   fs.writeFileSync(sesion, [
     { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-d:d</command-name>\n<command-args>viejo</command-args>' } },
-    { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-o:o</command-name>\n<command-args>sin modo</command-args>' } },
     { type: 'user', timestamp: t, message: { content: '<command-name>/auditar-n:o</command-name>\n<command-args>cruzado</command-args>' } },
-    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:n', args: 'cruzado' } }, { type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:o', args: 'sin modo' } }], usage: { output_tokens: 1 } } },
+    { type: 'assistant', timestamp: t, message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'auditar-o:n', args: 'cruzado' } }], usage: { output_tokens: 1 } } },
   ].map((e) => JSON.stringify(e)).join('\n'))
   const r = consumoDe(sesion, '2026-11-14T01:00:00.500Z', '2026-11-14T02:00:00Z')
   assert.equal(r.pedido, '')
@@ -1368,8 +1457,11 @@ test('--informe usa el nombre de la carpeta actual fuera de un repo git', () => 
   assert.equal(fs.existsSync(path.join(carpeta, 'auditorias')), false)
 })
 
-/** Una corrida de /auditar-n:n empezada en un repo temporal: `correr` lanza `corrida.mjs` y `agente` suma un subagente. */
-function auditoria(nombre, args = '-p los permisos') {
+/**
+ * Una corrida de /auditar-n:n (o de `plugin`) empezada en un repo temporal: `correr` lanza `corrida.mjs` y `agente` suma un
+ * subagente.
+ */
+function auditoria(nombre, args = '-p los permisos', plugin = 'auditar-n') {
   const dir = repo()
   const carpeta = temporal(nombre)
   const config = path.join(carpeta, 'config')
@@ -1379,11 +1471,11 @@ function auditoria(nombre, args = '-p los permisos') {
   const env = { ...process.env, QCC_LIMITES: path.join(carpeta, 'sin-snapshot.json'), QCC_IMPL_TMP: tmp, CLAUDE_CODE_SESSION_ID: 'sesion-a', CLAUDE_CONFIG_DIR: config, FLUJOS_REGISTROS: path.join(carpeta, 'registros') }
   const correr = (opciones, input = '') => spawnSync(process.execPath, [SCRIPT, ...opciones], { cwd: dir, env, encoding: 'utf8', input }).stdout.trim()
   const sub = path.join(proyecto, 'sesion-a', 'subagents')
-  const agente = (id, rol, ...textos) => subagente(sub, id, `auditar-n:qcc-${rol}`, new Date().toISOString(), ...textos)
+  const agente = (id, rol, ...textos) => subagente(sub, id, `${plugin}:qcc-${rol}`, new Date().toISOString(), ...textos)
   subagente(sub, 'previo', 'auditar-n:qcc-inspector', '2026-11-14T01:00:00Z', 'SOSPECHAS\n- previa.js:1 · bug — x — y')
   const iniciar = () => {
     correr(['--inicio'])
-    fs.writeFileSync(path.join(proyecto, 'sesion-a.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: `<command-name>/auditar-n:n</command-name>\n<command-args>${args}</command-args>` } }))
+    fs.writeFileSync(path.join(proyecto, 'sesion-a.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: `<command-name>/${plugin}:${plugin.at(-1)}</command-name>\n<command-args>${args}</command-args>` } }))
   }
   return { dir, carpeta, tmp, iniciar, correr, agente }
 }
@@ -1403,6 +1495,37 @@ test('--sospechas junta los bloques de los inspectores de la corrida y --fin bor
   correr(['--fin', '--resultado', 'COMPLETO'])
   assert.deepEqual(fs.readdirSync(tmp), [])
   assert.equal(JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8')).roles.inspector.agentes, 3)
+})
+
+test('en /auditar-o:o --sospechas junta los inspectores de opencode, --informe escribe y --fin anota modo y tokens', () => {
+  const { dir, carpeta, tmp, iniciar, correr, agente } = auditoria('auditar-o', '-p --a-la-vez 24 los permisos', 'auditar-o')
+  iniciar()
+  const estado = (id, datos) => fs.writeFileSync(path.join(tmp, `sesion-a.opencode-${id}.json`), JSON.stringify({ frente: id, rol: 'inspector', sesion: `ses_${id}`, archivos: [], correcciones: 0, pedidos: 2, tokens: { entrada: 10, leidos: 100, escritos: 0, salida: 7 }, costo: 0, avisos: [], ...datos }))
+  estado('inspector1', { respuesta: 'Leo.\nSOSPECHAS\n- a.js:1 · bug — cita NO MIRADO — y\nNO MIRADO\n- b.js — generado' })
+  estado('inspector2', {})
+  estado('inspector3', { respuesta: 7 })
+  estado('explorador1', { rol: 'explorador', respuesta: 'SOSPECHAS\n- z.js:1 · bug — ajena — y' })
+  // La cola también deja su estado: no es de ningún agente.
+  fs.writeFileSync(path.join(tmp, 'sesion-a.opencode-cola.estado'), JSON.stringify({ pid: 1, hechas: [], fin: {} }))
+  agente('f1', 'inspector-flujos', 'SOSPECHAS\n- c.js:3 · riesgo — x — y\nNO MIRADO\n- nada')
+  const archivo = path.join(tmp, 'sesion-a.sospechas.md')
+  assert.equal(correr(['--sospechas']), `SOSPECHAS EN: ${archivo}\nBLOQUES: 2 de 4 inspectores`)
+  assert.equal(fs.readFileSync(archivo, 'utf8'), 'SOSPECHAS\n- c.js:3 · riesgo — x — y\n\nSOSPECHAS\n- a.js:1 · bug — cita NO MIRADO — y\n')
+  agente('v1', 'verificador', 'CONTEOS: 1 confirmados · 0 sin confirmar · 1 descartados\n## Confirmados\n1. x')
+  const salida = correr(['--informe', '--areas'], '- b.js — generado\n')
+  assert.match(salida, /^INFORME: [^\n]+$/)
+  assert.match(fs.readFileSync(salida.slice('INFORME: '.length), 'utf8'), new RegExp(`^# Auditoría de ${path.basename(dir)} · [^\\n]+\\n\\nPedido: los permisos\\n\\nCONTEOS: 1 [\\s\\S]*\\n## Áreas no miradas\\n- b\\.js — generado\\n$`))
+  fs.rmSync(path.join(tmp, 'sesion-a.opencode-explorador1.json'))
+  correr(['--fin', '--resultado', 'COMPLETO'])
+  assert.deepEqual(fs.readdirSync(tmp), [])
+  const fila = JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8'))
+  assert.equal(fila.modo, 'opencode')
+  assert.equal(fila.pedido, 'los permisos')
+  assert.deepEqual(fila.hallazgos, { confirmados: 1, sinConfirmar: 0, descartados: 1 })
+  assert.equal('inspector' in fila.roles, false)
+  assert.equal(fila.roles['inspector-flujos'].agentes, 1)
+  const inspector = { agentes: 3, pedidos: 6, tokens: { entrada: 30, leidos: 300, escritos: 0, salida: 21 }, costo: 0 }
+  assert.deepEqual(fila.roles.opencode, { ...inspector, roles: { inspector } })
 })
 
 test('--sospechas tolera un null en el content de un inspector', () => {

@@ -440,16 +440,16 @@ const leerJsonl = (archivo) => {
 }
 
 /**
- * El comando que abre la corrida, escrito: `/impl-n:n` o `/auditar-n:n` (`normal`) y `/impl-o:o` (`opencode`). La letra
- * del plugin y la del modo coinciden, y auditar solo tiene `n`.
+ * El comando que abre la corrida, escrito: `/impl-n:n` o `/auditar-n:n` (`normal`) y `/impl-o:o` o `/auditar-o:o`
+ * (`opencode`). La letra del plugin y la del modo coinciden.
  */
-const RE_COMANDO = /<command-name>\/(impl-([no]):\2|auditar-n:n)<\/command-name>/
+const RE_COMANDO = /<command-name>\/((?:impl|auditar)-([no]):\2)<\/command-name>/
 
 /** La skill de `RE_COMANDO` lanzada con la herramienta Skill, con `/` opcional delante. */
-const RE_SKILL = /^\/?(?:impl-([no]):\1|auditar-n:n)$/
+const RE_SKILL = /^\/?(?:impl|auditar)-([no]):\1$/
 
 /** El `modo` de la fila según la skill; las `n` son `normal`. */
-const MODOS = { 'impl-o:o': 'opencode' }
+const MODOS = { 'impl-o:o': 'opencode', 'auditar-o:o': 'opencode' }
 
 /** El flujo de una skill reconocida: `auditar` para `auditar-*` e `impl` para `impl-*`. */
 const flujoDe = (skill) => (skill.startsWith('auditar-') ? 'auditar' : 'impl')
@@ -481,9 +481,13 @@ const comandoDe = (eventos, desde) => {
   return invocacionesDe(eventos).filter((i) => i.t <= tope).at(-1)
 }
 
-/** El pedido de una corrida de auditar sin texto: los argumentos sin el `-p` inicial, o `todo el repo` si no queda ninguno. */
+/**
+ * El pedido de una corrida de auditar: los argumentos sin el `-p` inicial ni, en `/auditar-o:o`, el `--a-la-vez <n>` que va
+ * delante o detrás de él; `todo el repo` si no queda ninguno.
+ */
 function pedidoDeAuditar(comando) {
-  return (comando?.args ?? '').trim().replace(/^-p(\s+|$)/, '') || 'todo el repo'
+  const opciones = comando?.skill === 'auditar-o:o' ? /^(?:-p(?:\s+|$)|--a-la-vez\s+\d+(?:\s+|$)){1,2}/ : /^-p(\s+|$)/
+  return (comando?.args ?? '').trim().replace(opciones, '') || 'todo el repo'
 }
 
 /** La lectura inicial de la corrida en curso; `undefined` sin ella, ilegible o sin `cwd` o `t` válidos. */
@@ -577,6 +581,78 @@ function respuestaDe(eventos, re) {
   return i < 0 ? undefined : [textos[i].slice(textos[i].search(re)), ...textos.slice(i + 1)].join('\n').trim()
 }
 
+/** Los dos títulos del bloque de un inspector: valen solo como línea entera, porque una sospecha puede citarlos. */
+export const RE_SOSPECHAS = /^[#* \t]*SOSPECHAS[*: \t]*(ningun[ao]\.?)?[ \t]*$/m
+const RE_NO_MIRADO = /^[#* \t]*NO MIRADO[*: \t]*(?:(?:nada|ningun[ao])\.?)?[ \t]*$/m
+
+/** El bloque SOSPECHAS de una respuesta que empieza en él, sin su NO MIRADO. */
+const bloqueSospechas = (texto) => texto.split(RE_NO_MIRADO)[0].trim()
+
+const RE_VINETA = /^(?:[-*•–]|\d+[.)])\s+/
+
+/** Una línea que puede abrir una cerca de código: el texto previo, si lo hay, y la marca. */
+const RE_ABRE = /^((?:(?!```|~~~).)*)(`{3,}|~{3,})[^`]*$/
+/** Una línea, sin espacios a los lados, que es solo la marca de una cerca, con su lenguaje o sin él. */
+const RE_MARCA = /^(`{3,}|~{3,})[\w+#-]*$/
+/** Una línea con la forma de una sospecha, `ruta:línea · tipo`. */
+const RE_SOSPECHA = /^\s*(?:(?:[-*•–]|\d+[.)])\s+)?\S+:\d\S*\s+·/
+
+/**
+ * Las líneas con texto de una lista, `{ l, codigo }`: `codigo` marca las de una cerca cerrada que sigue a otra línea y no
+ * trae sospechas. Una cerca sin cerrar, o que envuelve la lista, solo pierde las líneas que son una marca.
+ */
+function lineasDe(texto) {
+  const conTexto = (x) => /[\p{L}\d]/u.test(x)
+  const todas = texto.split('\n')
+  const lineas = []
+  for (let i = 0; i < todas.length; i++) {
+    const l = todas[i]
+    const [, antes, marca] = l.match(RE_ABRE) ?? [l, l]
+    const fin = marca ? todas.findIndex((x, j) => j > i && x.trim().match(RE_MARCA)?.[1].startsWith(marca)) : -1
+    const dentro = todas.slice(i + 1, Math.max(fin, 0))
+    const cerrada = fin > 0 && (lineas.length > 0 || conTexto(antes)) && !conTexto(todas[fin]) && !dentro.some((x) => RE_SOSPECHA.test(x))
+    const enUnaLinea = /^\s*```.*```\s*$/.test(l)
+    if (conTexto(l) && !RE_MARCA.test(l.trim())) lineas.push({ l, codigo: lineas.length > 0 && (enUnaLinea || (cerrada && !conTexto(antes))) })
+    if (!cerrada) continue
+    lineas.push(...dentro.filter((x) => x.trim()).map((x) => ({ l: x, codigo: true })))
+    i = fin
+  }
+  return lineas
+}
+
+const AREA = '(?: (?:del|de la|de esta|de mi|en el|en la|en este|en esta|en mi) área)?'
+const SIN_LEER = `(?:(?: de los)? archivos?)?${AREA}(?: qued[oó])? (?:(?:sin|por) (?:leer|mirar|revisar|abrir)|pendiente(?: de leer)?|fuera)${AREA}`
+const LEI_TODO = '(?:le[ií] todo|todo le[ií]do)'
+/** Una entrada que, entera, dice que no hay nada (`nada.`, `ninguna sospecha`, `nada quedó sin leer`). */
+const RE_NADA = new RegExp(`^[^\\p{L}\\d]*(?:no qued[oó] )?(?:nada|ning[uú]n[ao]?)(?:${SIN_LEER}| más| que reportar|(?: sospechas?)?(?: en (?:el|la|este|esta|mi) área)?)(?:[^\\p{L}\\d]+${LEI_TODO})?[^\\p{L}\\d]*$`, 'iu')
+
+/**
+ * Las entradas de una lista, sin su viñeta o número y con cualquier formato, para no perder ninguna: cada línea sin
+ * sangría es una, y las que siguen con sangría o en una cerca de código se le suman tras « · » (si todas llevan sangría,
+ * cada una es una entrada). No cuentan los separadores ni una que solo dice que no hay nada; ante la duda, cuenta.
+ */
+function entradasDe(texto = '') {
+  const lineas = lineasDe(texto)
+  const anidadas = lineas.some(({ l, codigo }) => !codigo && /^\S/.test(l))
+  const entradas = []
+  for (const { l, codigo } of lineas) {
+    const limpia = codigo ? l.trim() : l.trim().replace(RE_VINETA, '')
+    if (codigo || (anidadas && /^\s/.test(l) && entradas.length)) entradas.push(`${entradas.pop()} · ${limpia}`)
+    else entradas.push(limpia)
+  }
+  return entradas.filter((e) => !RE_NADA.test(e))
+}
+
+/**
+ * De la respuesta de un inspector, cuántas `sospechas` da y lo que dejó en `noMirado`, una entrada por línea. Aquí el
+ * título NO MIRADO puede llevar su contenido en la misma línea, tras `:` o una raya.
+ */
+export function partirInspeccion(respuesta) {
+  const texto = respuesta.slice(Math.max(0, respuesta.search(RE_SOSPECHAS))).replace(RE_SOSPECHAS, '')
+  const [sospechas, noMirado] = texto.split(/^[#* \t]*NO MIRADO\**[ \t]*(?:[:—–-]\**[ \t]*|$)/m)
+  return { sospechas: entradasDe(sospechas).length, noMirado: entradasDe(noMirado) }
+}
+
 const RE_CONTEOS = /^\**CONTEOS:/m
 const RE_VEREDICTO = /^[\s*#]*VEREDICTO:\**\s*(APROBADO|RECHAZADO)/m
 
@@ -603,7 +679,7 @@ function hallazgosDe(eventos) {
  * `undefined` sin ninguno), los `hallazgos` (`hallazgosDe` del último verificador que los da, `undefined` sin ninguno),
  * `escalados` (los frentes distintos de los trabajadores, por la línea `FRENTE: <n>` de su primer mensaje; uno
  * sin ella cuenta solo), el `pedido` (los argumentos del último comando de impl o auditar, escrito o lanzado con Skill,
- * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o`, `s/d` sin comando), su `flujo`
+ * hasta un minuto después de `desde`), su `modo` (`normal`, `opencode` con `/impl-o:o` y `/auditar-o:o`, `s/d` sin comando), su `flujo`
  * (`impl` o `auditar`; `impl` sin comando), los minutos de `espera` de
  * AskUserQuestion y los `colgado` de comandos vencidos por timeout.
  */
@@ -711,12 +787,10 @@ function inicio(argv) {
 }
 
 /**
- * Devuelve `{ datos, archivos }`: lo que gastaron los frentes y los roles de `trabajar.mjs` en esta sesión,
- * `{ agentes, pedidos, tokens, costo }`, o `undefined` sin estado (`/impl-n:n`); y los archivos de estado leídos, que `fin`
- * borra tras anotar la fila. Además `roles` (por rol, agentes, pedidos, tokens y costo), por el `rol` de cada estado
- * (`frente` o `explorador`).
+ * Lo que dejó `trabajar.mjs` en esta sesión: `estados`, los de cada frente y rol (los `.json` que se dejan leer), y
+ * `archivos`, todos los suyos.
  */
-function opencodeDe() {
+function estadosOpencode() {
   const prefijo = path.basename(prefijoOpencode())
   let archivos = []
   try {
@@ -731,6 +805,17 @@ function opencodeDe() {
       } catch {}
     }
   }
+  return { estados, archivos }
+}
+
+/**
+ * Devuelve `{ datos, archivos }`: lo que gastaron los frentes y los roles de `trabajar.mjs` en esta sesión,
+ * `{ agentes, pedidos, tokens, costo }`, o `undefined` sin estado (`/impl-n:n` y `/auditar-n:n`); y los archivos de estado,
+ * que `fin` borra tras anotar la fila. Además `roles` (por rol, agentes, pedidos, tokens y costo), por el `rol` de cada
+ * estado (`frente`, `explorador` o `inspector`).
+ */
+function opencodeDe() {
+  const { estados, archivos } = estadosOpencode()
   if (!estados.length) return { datos: undefined, archivos }
   const r = { agentes: 0, pedidos: 0, tokens: { entrada: 0, leidos: 0, escritos: 0, salida: 0 }, costo: 0 }
   const roles = Object.create(null)
@@ -799,7 +884,7 @@ function fin(argv) {
     const sesion = transcriptDe(ini)
     const { roles, veredictos, asesor, hallazgos, escalados, pedido, modo, flujo, espera, colgado } = consumoDe(sesion, ini.t, lectura.t)
     // En /impl-o:o los trabajadores Opus salen solo de la escalada: cuenta los frentes distintos que escalaron.
-    if (opencode) roles.opencode = { ...opencode, escalados }
+    if (opencode) roles.opencode = { ...opencode, ...(flujo === 'impl' ? { escalados } : {}) }
     const fila = {
       v: 1,
       t: lectura.t,
@@ -815,7 +900,7 @@ function fin(argv) {
       // El esfuerzo de la sesión: Claude Code lo pasa a los comandos de Bash en CLAUDE_EFFORT.
       esfuerzo: process.env.CLAUDE_EFFORT || 's/d',
       resultado,
-      // Con `-p` (`/impl-n:n`, `/impl-o:o` y `/auditar-n:n`), por stdin: como argumento, Git Bash reescribe
+      // Con `-p` (en los cuatro flujos), por stdin: como argumento, Git Bash reescribe
       // como ruta lo que empieza con `/` o trae `=/`.
       fallas: argv.includes('--fallas') ? fallasEnLinea(fs.readFileSync(0, 'utf8')) : undefined,
       limites,
@@ -923,15 +1008,15 @@ function agentesEnCurso(rol) {
 
 /**
  * Junta en `rutaSospechas` el bloque SOSPECHAS de cada inspector de la corrida, sin su NO MIRADO, para que el verificador
- * lo lea. Los dos títulos valen solo como línea entera: una sospecha puede citarlos. Sin ningún bloque borra el archivo
- * viejo y los dos casos sin archivo imprimen `SOSPECHAS EN: s/d (<motivo>)`.
+ * lo lea: los subagentes de Claude y, en `/auditar-o:o`, los de opencode, por la `respuesta` de su estado. Sin ningún
+ * bloque borra el archivo viejo y los dos casos sin archivo imprimen `SOSPECHAS EN: s/d (<motivo>)`.
  */
 function sospechas() {
-  const inspectores = agentesEnCurso('inspector')
-  const bloques = inspectores
-    .map(({ eventos }) => respuestaDe(eventos, /^[#* \t]*SOSPECHAS[*: \t]*(ningun[ao]\.?)?[ \t]*$/m))
-    .filter(Boolean)
-    .map((texto) => texto.split(/^[#* \t]*NO MIRADO[*: \t]*(?:(?:nada|ningun[ao])\.?)?[ \t]*$/m)[0].trim())
+  const inspectores = [
+    ...agentesEnCurso('inspector').map(({ eventos }) => respuestaDe(eventos, RE_SOSPECHAS)),
+    ...estadosOpencode().estados.filter((e) => e.rol === 'inspector').map((e) => (typeof e.respuesta === 'string' && RE_SOSPECHAS.test(e.respuesta) ? e.respuesta.slice(e.respuesta.search(RE_SOSPECHAS)) : undefined)),
+  ]
+  const bloques = inspectores.filter(Boolean).map(bloqueSospechas)
   const archivo = rutaSospechas()
   if (!bloques.length) {
     borrar(archivo)
