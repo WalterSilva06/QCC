@@ -737,6 +737,17 @@ test('la opción --entrada lee la entrada de un archivo como por stdin y falla c
   assert.equal(ilegible.status, 2)
 })
 
+test('trabajar.mjs por un junction da el mismo código y mensaje que por su ruta real', () => {
+  const enlace = path.join(temporal('enlace'), 'h')
+  fs.symlinkSync(path.dirname(SCRIPT), enlace, 'junction')
+  const real = spawnSync(process.execPath, [SCRIPT, '--entrada'], { encoding: 'utf8' })
+  const porEnlace = spawnSync(process.execPath, [path.join(enlace, 'trabajar.mjs'), '--entrada'], { encoding: 'utf8' })
+  assert.equal(porEnlace.status, 2)
+  assert.match(porEnlace.stderr, /--entrada: falta la ruta/)
+  assert.equal(porEnlace.status, real.status)
+  assert.equal(porEnlace.stderr, real.stderr)
+})
+
 test('la entrada con un BOM inicial se comporta igual que sin él por stdin y por --entrada', () => {
   const dir = temporal('cli-bom')
   execFileSync('git', ['init', '-q', dir])

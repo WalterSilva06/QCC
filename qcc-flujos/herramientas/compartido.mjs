@@ -1,5 +1,6 @@
-// Parte estimada del gasto de límites y costo por transcript; agrega filas a los registros .jsonl.
+// Parte estimada del gasto de límites y costo por transcript; agrega filas a los registros .jsonl y dice si un módulo es el principal.
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 const VENTANA = { '5h': 'five_hour', sem: 'seven_day' }
 
 /** Agrega `texto` al final de `archivo` en su propia línea, aunque la última haya quedado truncada */
@@ -76,3 +77,12 @@ export const costoEventos = (eventos, desde, hasta) => mensajesDe(eventos, desde
 
 /** La parte propia del aumento: `delta` × costo propio / costo de toda la cuenta en el intervalo; `undefined` sin datos. */
 export const parteDe = (delta, propio, total) => (Number.isFinite(delta) && Number.isFinite(propio) && total > 0 ? Math.round(delta * Math.min(1, propio / total) * 10) / 10 : undefined)
+
+/** Si el módulo de `url` es el que se está ejecutando, aunque se abra por un symlink o junction. */
+export function esPrincipal(url) {
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(url))
+  } catch {
+    return false
+  }
+}

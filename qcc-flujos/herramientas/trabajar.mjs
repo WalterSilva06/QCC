@@ -20,7 +20,7 @@ import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { estadoArbol, pedidoDe, prefijoOpencode } from './corrida.mjs'
-import { anexar } from './compartido.mjs'
+import { anexar, esPrincipal } from './compartido.mjs'
 
 /** El único modelo que corre /impl-o:o, en frentes y roles: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
@@ -747,4 +747,4 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2))
+if (esPrincipal(import.meta.url)) await main(process.argv.slice(2))

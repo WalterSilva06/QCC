@@ -49,7 +49,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { deducir, lineasDeducidas, lineaOmitidos } from './verificar.mjs'
 import { esperaDe, colgadosDe } from './espera.mjs'
-import { costoEventos, mensajesDe, parteDe, lineaParte, num, anexar } from './compartido.mjs'
+import { costoEventos, mensajesDe, parteDe, lineaParte, num, anexar, esPrincipal } from './compartido.mjs'
 
 const VENTANAS = [['5h', 'five_hour'], ['sem', 'seven_day']]
 /** Más vieja que esto (segundos), la lectura del snapshot es «sin dato». */
@@ -1036,4 +1036,4 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2))
+if (esPrincipal(import.meta.url)) main(process.argv.slice(2))

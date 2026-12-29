@@ -4,7 +4,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { leer, resumen, lineaLimites, mapa, filasDe, mapaDe, verificacionDe, reglasDe, arbolActual, motivoGit, consumoDe, pedidoDe, fallasEnLinea, carpetaDeSesion, memoriaDe, costosDeCuenta, partesDe, descarteDe, prefijoOpencode } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./corrida.mjs', import.meta.url))
@@ -2208,6 +2208,21 @@ test('--arbol imprime el árbol actual y, fuera de git, s/d', () => {
   const fuera = spawnSync(process.execPath, [SCRIPT, '--arbol'], { cwd, env, encoding: 'utf8' })
   assert.equal(fuera.status, 0)
   assert.equal(fuera.stdout.trim(), 's/d (no es un repo git)')
+})
+
+test('--arbol por un junction imprime el mismo árbol que por su ruta real', () => {
+  const dir = repo()
+  const enlace = path.join(temporal('enlace'), 'h')
+  fs.symlinkSync(path.dirname(SCRIPT), enlace, 'junction')
+  const r = spawnSync(process.execPath, [path.join(enlace, 'corrida.mjs'), '--arbol'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stdout.trim(), arbolActual(dir))
+})
+
+test('importar corrida.mjs con un argv[1] que no es archivo no corre main ni lanza', () => {
+  const r = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(pathToFileURL(SCRIPT).href)})`, 'no-existe'], { encoding: 'utf8' })
+  assert.equal(r.status, 0)
+  assert.equal(r.stderr, '')
 })
 
 test('sin opción y con una opción desconocida imprime el uso y sale con 2', () => {
