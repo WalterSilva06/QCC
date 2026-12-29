@@ -12,11 +12,12 @@
 // que se volvió a crear con otro contenido entra con ese contenido y un aviso, salvo que sea un secreto o esté ignorado
 // por git, que quedan sin versionar; y un archivo agregado al stage que no está en disco no frena la corrida), antes de
 // cada commit comprueba que en stage no haya archivos ajenos al grupo (si un hook u otro proceso los agregó, sale con 1 y
-// los nombra), corta en
+// los nombra) y, tras commitear, revisa que el commit no lleve un secreto ni un EXCLUIDO (si un hook pre-commit los agregó,
+// sale con 1 sin más commits ni push, nombra las rutas y dice cómo deshacerlo), corta en
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
 // (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
-// un paso de git, `git status` al comprobar «sin cambios» o al revisar lo que quedó sin commit, o una entrada de EXCLUIDOS no existe, y 2 si el uso o la respuesta no sirven (también si el agente dice
+// un paso de git, `git status` al comprobar «sin cambios» o al revisar lo que quedó sin commit, una entrada de EXCLUIDOS no existe o un commit lleva un secreto o un EXCLUIDO, y 2 si el uso o la respuesta no sirven (también si el agente dice
 // «sin cambios» y quedan archivos sin commit; en esos casos no toca git).
 import fs from 'node:fs'
 import os from 'node:os'
@@ -135,10 +136,11 @@ function esSecretoExcluido(entrada) {
  * Corre git sin shell. Con el tope por defecto de Node (1 MiB), una lista larga de rutas o un hook que imprime mucho mataría a git a mitad del paso.
  * @param {string[]} args
  * @param {string} [input]
+ * @param {NodeJS.ProcessEnv} [env]
  * @returns {{ ok: boolean, stdout: string, salida: string }}
  */
-function git(args, input) {
-  const r = spawnSync('git', args, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 })
+function git(args, input, env) {
+  const r = spawnSync('git', args, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024, env })
   const salida = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || (r.error?.message ?? '')
   return { ok: r.status === 0, stdout: r.stdout ?? '', salida }
 }
@@ -168,6 +170,17 @@ function listar(rutas, nuevos, ignorados = false) {
 }
 
 /**
+ * Pasa rutas relativas a la raíz del repo a relativas al cwd.
+ * @param {string[]} rutas
+ * @returns {string[]}
+ */
+function relativas(rutas) {
+  // Sin trim(): el nombre de una carpeta puede llevar espacios.
+  const prefijo = git(['rev-parse', '--show-prefix']).stdout.replace(/\r?\n$/, '')
+  return prefijo ? rutas.map((f) => path.posix.relative(prefijo, f)) : rutas
+}
+
+/**
  * Las rutas en stage de todo el repo que pasan `--diff-filter`, relativas al cwd. Un renombre sale como borrado y
  * agregado; con `-M` en `renombres`, no sale en ninguno de los dos.
  * @param {string} filtro
@@ -176,9 +189,7 @@ function listar(rutas, nuevos, ignorados = false) {
  */
 function enStage(filtro, renombres = '--no-renames') {
   const rutas = git(['diff', '--cached', '--name-only', '--no-relative', renombres, `--diff-filter=${filtro}`, '-z']).stdout.split('\0').filter(Boolean)
-  // Sin trim(): el nombre de una carpeta puede llevar espacios.
-  const prefijo = git(['rev-parse', '--show-prefix']).stdout.replace(/\r?\n$/, '')
-  return prefijo ? rutas.map((f) => path.posix.relative(prefijo, f)) : rutas
+  return relativas(rutas)
 }
 
 /** Lo que git deja a medias y un `git reset` cancelaría, por su marca en `.git`. */
@@ -398,6 +409,20 @@ export function commitear(respuesta, modo) {
       const r = git(['commit', '-q', '-F', '-'], mensajeDe(g))
       if (!r.ok) return fallo(`git commit («${g.resumen}»)`, r.salida)
       hechos.push({ hash: git(['rev-parse', '--short', 'HEAD']).stdout.trim(), resumen: g.resumen, vinetas: g.vinetas })
+      // Con un índice que no existe, diff-tree lee el árbol del commit: si un post-commit dañó el índice, no falla aquí y no tapa el aviso de git status.
+      const enIndice = path.join(os.tmpdir(), `qcc-sin-indice-${process.pid}`, 'index')
+      const tocados = git(['diff-tree', '--root', '--no-commit-id', '-r', '--name-only', '--no-relative', '--no-renames', '--diff-filter=ACMT', '-z', 'HEAD'], undefined, { ...process.env, GIT_INDEX_FILE: enIndice })
+      if (!tocados.ok) return fallo('git diff-tree', tocados.salida)
+      const colados = relativas(tocados.stdout.split('\0').filter(Boolean)).filter((f) => esSecreto(f) || (!propios.has(clave(f)) && estaExcluida(f, excluidos)))
+      if (colados.length) {
+        const rutas = colados.map((r) => `'${r.replaceAll("'", "'\\''")}'`).join(' ')
+        // En PowerShell también cierran una cadena de comillas simples las tipográficas U+2018, U+2019, U+201A y U+201B.
+        const paraBash = colados.some((r) => /['\u2018\u2019\u201A\u201B]/.test(r)) ? '. Los comandos van citados para bash: en PowerShell esa cita no vale si la ruta trae comilla simple o tipográfica' : ''
+        const deshacer = git(['rev-parse', '--verify', '-q', 'HEAD~1']).ok
+          ? `git reset --soft HEAD~1 y git restore --staged -- ${rutas}`
+          : `git update-ref -d HEAD y git rm --cached -- ${rutas}`
+        return fallo(`secretos o excluidos en el commit («${g.resumen}»)`, `${colados.join(', ')}: los agregó un hook pre-commit al commit; no hice push; no corras /commit ni git push antes de deshacerlo: lo subirían. Deshazlo en ${process.cwd()} con ${deshacer}${paraBash}`)
+      }
       for (const f of cambiados) if (recreados.includes(f)) recreadosHechos.add(f)
     }
     return true
