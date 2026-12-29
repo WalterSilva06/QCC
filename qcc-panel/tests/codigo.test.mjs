@@ -226,13 +226,15 @@ test('flujos: impl, auditar y commit; línea rota y archivo ausente se saltan', 
   escribir(path.join(dir, 'auditar.jsonl'), [
     { t: new Date(H0 + 2000).toISOString(), minutos: 4, resultado: 'HECHO', roles: { verificador: { tokens: { entrada: 7, salida: 3 } } } },
     'no es json',
+    { t: new Date(H0 + 2000).toISOString(), modo: 'normal', minutos: 4, resultado: 'COMPLETO', roles: {} },
+    { t: new Date(H0 + 2000).toISOString(), modo: 'opencode', minutos: 4, resultado: 'DETENIDO', roles: { opencode: { tokens: { entrada: 20, salida: 5 } } } },
   ])
   escribir(path.join(dir, 'commit.jsonl'), [
     { t: new Date(H0 + 3000).toISOString(), minutos: 2, commits: 3, codigo: 0, roles: {} },
     { t: new Date(H0 + 4000).toISOString(), minutos: 1, commits: 0, codigo: 1, roles: {} },
   ])
   const corridas = JSON.parse(correr(comandoFlujos(dir)))
-  assert.equal(corridas.length, 7)
+  assert.equal(corridas.length, 9)
 
   const impls = corridas.filter(c => c.flujo.startsWith('impl'))
   assert.deepEqual(impls.map(c => c.flujo), ['impl-n', 'impl-o', 'impl-d', 'impl'])
@@ -249,6 +251,8 @@ test('flujos: impl, auditar y commit; línea rota y archivo ausente se saltan', 
   assert.equal(auditadas[0].tokens, 10)
   assert.equal(auditadas[0].aprobado, null)
   assert.equal(auditadas[0].error, false)
+  const porModo = corridas.filter(c => c.flujo.startsWith('auditar-'))
+  assert.deepEqual(porModo.map(c => [c.flujo, c.tokens, c.error]), [['auditar-n', 0, false], ['auditar-o', 25, true]])
 
   const commits = corridas.filter(c => c.flujo === 'commit')
   assert.equal(commits.length, 2)

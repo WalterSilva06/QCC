@@ -87,6 +87,11 @@ describe('resumen de corridas de los flujos', () => {
     expect(resumenFlujos(lista, 1000)).toEqual([])
   })
 
+  test('resumenFlujos separa los dos modos de auditar', () => {
+    const lista = [corrida({ flujo: 'auditar-n', tokens: 300 }), corrida({ flujo: 'auditar-o', tokens: 200 }), corrida({ flujo: 'auditar-o', tokens: 200 })]
+    expect(resumenFlujos(lista, 0).map(f => [f.flujo, f.corridas, f.tokens])).toEqual([['auditar-o', 2, 400], ['auditar-n', 1, 300]])
+  })
+
   test('haceCuanto expresa la antigüedad en una sola unidad', () => {
     const ahora = 10 * 86_400_000 + 1
     expect(haceCuanto(ahora, ahora)).toBe('ahora')
@@ -130,6 +135,11 @@ describe('resumen de corridas de los flujos', () => {
       { flujo: 'auditar', corridas: 1, tokens: 0, minutos: 30, aprobadas: 0, revisadas: 0, commits: 0, errores: 1 },
       40,
     )).toEqual(['auditar · 1 corrida', '30 min · 1 detenida'])
+
+    for (const flujo of ['auditar-n', 'auditar-o']) {
+      const f = { flujo, corridas: 2, tokens: 1_200_000, minutos: 45, aprobadas: 0, revisadas: 0, commits: 0, errores: 0 }
+      expect(lineasFlujo(f, 40)).toEqual([`${flujo} · 2 corridas · 1,2M`, '45 min · 0 detenidas'])
+    }
 
     expect(lineasFlujo(
       { flujo: 'impl', corridas: 5, tokens: 0, minutos: 1234, aprobadas: 4, revisadas: 5, commits: 0, errores: 2 },

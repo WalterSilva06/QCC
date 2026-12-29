@@ -87,7 +87,7 @@ for (const fila of filas('auditar.jsonl')) {
   const t = fecha(fila)
   if (Number.isNaN(t)) continue
   corridas.push({
-    flujo: 'auditar',
+    flujo: fila.modo === 'normal' ? 'auditar-n' : fila.modo === 'opencode' ? 'auditar-o' : 'auditar',
     t,
     tokens: tokensDe(fila.roles),
     minutos: numero(fila.minutos),
@@ -220,7 +220,7 @@ export function lineasFlujo(f: Omit<ResumenFlujo, 'ultima'>, interior: number): 
   let segunda: string
   if (f.flujo === 'commit') {
     segunda = `${f.commits} ${f.commits === 1 ? 'commit' : 'commits'} · ${f.errores} con error`
-  } else if (f.flujo === 'auditar') {
+  } else if (f.flujo.startsWith('auditar')) {
     segunda = `${tiempo} · ${f.errores} ${f.errores === 1 ? 'detenida' : 'detenidas'}`
   } else if (f.revisadas === 0) {
     const detenidas = f.errores > 0 ? ` · ${f.errores} ${f.errores === 1 ? 'detenida' : 'detenidas'}` : ''
@@ -230,7 +230,7 @@ export function lineasFlujo(f: Omit<ResumenFlujo, 'ultima'>, interior: number): 
     segunda = `${tiempo} · ${Math.round((f.aprobadas / f.revisadas) * 100)} % aprobadas${detenidas}`
   }
 
-  if (f.flujo !== 'commit' && f.flujo !== 'auditar' && segunda.length > interior) segunda = segunda.replace('aprobadas', 'aprob.')
+  if (f.flujo !== 'commit' && !f.flujo.startsWith('auditar') && segunda.length > interior) segunda = segunda.replace('aprobadas', 'aprob.')
   if (f.errores > 0 && f.flujo !== 'commit' && segunda.length > interior) segunda = segunda.slice(tiempo.length + ' · '.length)
 
   return [recortar(primera, interior), recortar(segunda, interior)]

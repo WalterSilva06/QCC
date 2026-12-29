@@ -127,7 +127,7 @@ export type Pestana = 'inicio' | 'consumo' | 'agentes' | 'flujos'
 
 /** Una corrida de un flujo de /impl o /auditar anotada en la pestaña «Flujos». */
 export type CorridaFlujo = {
-  /** Nombre del flujo (`impl-n`, `impl-o`, `impl-d`, `impl`, `auditar`, `commit`). */
+  /** Nombre del flujo (`impl-n`, `impl-o`, `impl-d`, `impl`, `auditar-n`, `auditar-o`, `auditar`, `commit`). */
   flujo: string
   /** Hora (ms) de la corrida. */
   t: number
