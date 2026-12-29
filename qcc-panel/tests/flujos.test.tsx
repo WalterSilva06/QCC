@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { CODIGO, comando, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
+import { cabeceraFlujos, CODIGO, comando, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
+import { tokens } from '../hooks/formato'
+import { fechaCorta } from '../hooks/graficos'
 import type { CorridaFlujo } from '../types'
 
 function corrida(parcial: Partial<CorridaFlujo> = {}): CorridaFlujo {
@@ -203,5 +205,66 @@ describe('resumen de corridas de los flujos', () => {
     const hora = 3_600_000
     expect(haceCuanto(0, hora + 59 * 60_000)).toBe('hace 1 h')
     expect(haceCuanto(0, 24 * hora - 1)).toBe('hace 23 h')
+  })
+})
+
+describe('cabeceraFlujos', () => {
+  const desde = new Date(2026, 5, 15, 0).getTime()
+  const t1 = new Date(2026, 5, 16, 10).getTime()
+  const t2 = new Date(2026, 5, 17, 11).getTime()
+
+  test('suma los tokens y pluraliza las corridas', () => {
+    const lista = [corrida({ t: t1, tokens: 100_000_000 }), corrida({ t: t2, tokens: 20_000_000 })]
+    expect(cabeceraFlujos(lista, 'semana', desde, 40)).toEqual([
+      'SEMANA 120M · 2 corridas',
+      `desde ${fechaCorta(desde, 'semana')}`,
+    ])
+  })
+
+  test('con una corrida usa el singular', () => {
+    const lista = [corrida({ t: t1, tokens: 5000 })]
+    expect(cabeceraFlujos(lista, 'hoy', desde, 40)[0]).toBe(`HOY ${tokens(5000)} · 1 corrida`)
+  })
+
+  test('sin tokens omite el total', () => {
+    const lista = [corrida({ t: t1 }), corrida({ t: t2 })]
+    expect(cabeceraFlujos(lista, 'semana', desde, 40)[0]).toBe('SEMANA · 2 corridas')
+  })
+
+  test('excluye las corridas anteriores a desde', () => {
+    const lista = [
+      corrida({ t: desde - 1, tokens: 7_000_000 }),
+      corrida({ t: desde, tokens: 1_000_000 }),
+    ]
+    expect(cabeceraFlujos(lista, 'semana', desde, 40)[0]).toBe(`SEMANA ${tokens(1_000_000)} · 1 corrida`)
+  })
+
+  test('en todo anota desde la corrida más vieja aunque no sea la primera', () => {
+    const masVieja = new Date(2026, 2, 3, 9).getTime()
+    const lista = [
+      corrida({ t: new Date(2026, 5, 16, 10).getTime() }),
+      corrida({ t: masVieja }),
+      corrida({ t: new Date(2026, 4, 1, 8).getTime() }),
+    ]
+    expect(cabeceraFlujos(lista, 'todo', 0, 40)[1]).toBe(`anotado desde ${fechaCorta(masVieja, 'todo')}`)
+  })
+
+  test('sin corridas en el periodo devuelve lista vacía', () => {
+    expect(cabeceraFlujos([], 'semana', desde, 40)).toEqual([])
+    expect(cabeceraFlujos([corrida({ t: desde - 1 })], 'semana', desde, 40)).toEqual([])
+  })
+
+  test('ninguna línea pasa de interior', () => {
+    const lista = [
+      corrida({ t: new Date(2026, 5, 16, 10).getTime(), tokens: 120_000_000 }),
+      corrida({ t: new Date(2026, 5, 17, 11).getTime(), tokens: 1_000_000 }),
+    ]
+    for (const periodo of ['semana', 'todo'] as const) {
+      for (const interior of [32, 6]) {
+        for (const linea of cabeceraFlujos(lista, periodo, desde, interior)) {
+          expect(linea.length).toBeLessThanOrEqual(interior)
+        }
+      }
+    }
   })
 })

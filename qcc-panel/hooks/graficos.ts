@@ -4,7 +4,7 @@ import type { Consumo, Periodo } from '../types'
 import { etiquetaDia } from './consumo'
 import { barraApilada, tokens } from './formato'
 
-const TITULOS: Record<Periodo, string> = {
+export const TITULOS: Record<Periodo, string> = {
   hoy: 'HOY',
   semana: 'SEMANA',
   mes: 'MES',
@@ -36,7 +36,7 @@ function dos(n: number): string {
 }
 
 /** Fecha de un inicio o del dato más viejo, según el periodo. */
-function fechaCorta(ms: number, periodo: Periodo): string {
+export function fechaCorta(ms: number, periodo: Periodo): string {
   const f = new Date(ms)
   if (periodo === 'hoy') return `${dos(f.getHours())}:${dos(f.getMinutes())}`
   if (periodo === 'semana') return `${etiquetaDia(ms)}, ${dos(f.getHours())}:${dos(f.getMinutes())}`

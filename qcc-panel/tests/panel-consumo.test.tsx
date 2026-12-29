@@ -2850,6 +2850,38 @@ describe('pestaña Flujos', () => {
     await ui.press({ key: 'pestana-flujos' })
     const nodos = await conTexto(ui, 'sin corridas en este periodo')
     expect(nodos.some(n => n.type === 'Text' && n.text === 'sin corridas en este periodo')).toBe(true)
+    expect(nodos.some(n => n.key === 'flujos-cabecera')).toBe(false)
+    await ui.unmount()
+  })
+
+  /** Los dos textos de la cabecera de Flujos. */
+  function textosCabeceraFlujos(nodos: Nodo[]): Nodo[] {
+    const i = nodos.findIndex(n => n.type === 'Box' && n.key === 'flujos-cabecera')
+
+    return i < 0 ? [] : nodos.slice(i + 1).filter(n => n.type === 'Text').slice(0, 2)
+  }
+
+  test('la cabecera de Flujos muestra el total del periodo y desde cuándo cuenta', async ($, on) => {
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    motorFlujos(on)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, 'SEMANA 120M · 2 corridas')
+
+    const [primera, segunda] = textosCabeceraFlujos(nodos)
+    expect(primera?.text).toBe('SEMANA 120M · 2 corridas')
+    expect(segunda?.text.startsWith('desde ')).toBe(true)
+    expect(primera?.props.bold).toBe(true)
+    expect(segunda?.props.dimColor).toBe(true)
+
+    await ui.press({ key: 'periodo-hoy' })
+    const nodosHoy = await conTexto(ui, 'HOY 120M · 2 corridas')
+    expect(textosCabeceraFlujos(nodosHoy)[0]?.text.startsWith('HOY')).toBe(true)
+
+    await ui.press({ key: 'periodo-todo' })
+    const nodosTodo = await conTexto(ui, 'HISTÓRICO 120M · 2 corridas')
+    expect(textosCabeceraFlujos(nodosTodo)[1]?.text.startsWith('anotado desde ')).toBe(true)
     await ui.unmount()
   })
 

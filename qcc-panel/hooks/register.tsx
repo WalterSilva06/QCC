@@ -93,7 +93,7 @@ import {
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
 import { evolucion } from './evolucion'
 import { cabeceraConsumo, composicion, origenes, partesDeOrigen, resumenPeriodo } from './graficos'
-import { comando as comandoFlujos, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from './flujos'
+import { cabeceraFlujos, comando as comandoFlujos, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from './flujos'
 import {
   PREFIJO_META,
   anotarLimites,
@@ -2049,6 +2049,7 @@ export const register: Register = on => {
     if (pest === 'flujos') {
       const desde = per === 'todo' ? 0 : rangoPeriodo(per, limites, t, null).desde
       const lista = Array.isArray(corridasFlujos) ? resumenFlujos(corridasFlujos, desde) : []
+      const cabeceraF = Array.isArray(corridasFlujos) ? cabeceraFlujos(corridasFlujos, per, desde, ancho) : []
 
       return (
         <Box flexDirection="column">
@@ -2060,6 +2061,16 @@ export const register: Register = on => {
             'claude',
             <Box key="flujos" flexDirection="column">
               {filaPeriodos(interior)}
+              {cabeceraF.length > 0 && (
+                <Box key="flujos-cabecera" flexDirection="column" marginTop={1}>
+                  <Text key="flujos-cabecera-0" bold color="claude" wrap="truncate-end">
+                    {cabeceraF[0] ?? ''}
+                  </Text>
+                  <Text key="flujos-cabecera-1" dimColor wrap="truncate-end">
+                    {cabeceraF[1] ?? ''}
+                  </Text>
+                </Box>
+              )}
               {corridasFlujos === null ? (
                 <Box key="flujos-vacio" marginTop={1}>
                   <Text dimColor>leyendo registros…</Text>

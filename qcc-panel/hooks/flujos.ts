@@ -2,9 +2,10 @@
 // (impl.jsonl, auditar.jsonl y commit.jsonl), valida su salida y arma las líneas del panel.
 // Sin `$`, para poder probarlo solo.
 
-import type { CorridaFlujo } from '../types'
+import type { CorridaFlujo, Periodo } from '../types'
 
 import { duracion, tokens } from './formato'
+import { fechaCorta, TITULOS } from './graficos'
 
 function unir(base: string, ...partes: string[]): string {
   return [base.replace(/[\\/]+$/, ''), ...partes].join(base.includes('\\') ? '\\' : '/')
@@ -190,6 +191,24 @@ function recortar(texto: string, interior: number): string {
   if (texto.length <= interior) return texto
 
   return `${texto.slice(0, interior - 1).trimEnd()}…`
+}
+
+/** Cabecera de la pestaña Flujos: total del periodo y desde cuándo cuenta. */
+export function cabeceraFlujos(corridas: readonly CorridaFlujo[], periodo: Periodo, desde: number, interior: number): string[] {
+  const dentro = corridas.filter(c => c.t >= desde)
+  if (dentro.length === 0) return []
+  const suma = dentro.reduce((total, c) => total + c.tokens, 0)
+  const n = dentro.length === 1 ? '1 corrida' : `${dentro.length} corridas`
+  const primera = suma > 0 ? `${TITULOS[periodo]} ${tokens(suma)} · ${n}` : `${TITULOS[periodo]} · ${n}`
+  let segunda: string
+  if (periodo === 'todo') {
+    const masVieja = dentro.reduce((min, c) => Math.min(min, c.t), Infinity)
+    segunda = `anotado desde ${fechaCorta(masVieja, 'todo')}`
+  } else {
+    segunda = `desde ${fechaCorta(desde, periodo)}`
+  }
+
+  return [recortar(primera, interior), recortar(segunda, interior)]
 }
 
 /** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, su tiempo, su resultado y, en impl, las corridas detenidas. Con detenidas, si no cabe, el tiempo se suelta antes que el aviso. */
