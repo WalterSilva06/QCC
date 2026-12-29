@@ -6,7 +6,7 @@ context: fork
 agent: commit:qcc-generador-commit
 allowed-tools:
   - Bash(git branch --show-current)
-  - Bash(git status --short)
+  - Bash(git status --short -unormal)
   - Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/commitear.mjs*)
 ---
 
@@ -18,7 +18,7 @@ Corres en un fork, como el agente `qcc-generador-commit` y con contexto limpio: 
 
 **Estado actual:**
 - Rama: !`git branch --show-current`
-- Cambios: !`git status --short`
+- Cambios: !`git status --short -unormal`
 - Repos anidados con cambios: !`node "${CLAUDE_PLUGIN_ROOT}/herramientas/commitear.mjs" --anidados`
 
 ## Pasos

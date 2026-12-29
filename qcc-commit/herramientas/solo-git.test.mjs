@@ -12,6 +12,7 @@ const RUTA = fileURLToPath(new URL('./solo-git.mjs', import.meta.url))
 
 const PERMITIDOS = [
   'git status --short',
+  'git status --short -unormal',
   'git status --short -uall -- src/',
   'git diff --cached --stat',
   'git diff --stat',
@@ -20,6 +21,7 @@ const PERMITIDOS = [
   'git show --stat HEAD',
   '  git status  ',
   'git -c core.quotePath=false status --short',
+  'git -c core.quotePath=false status --short -unormal',
   'git -c core.quotepath=false status --short -uall -- src/',
   'git -c core.quotePath=false diff -- "diseño.md"',
   "git -c core.quotePath=false diff HEAD -- 'sucursales/$id.tsx'",

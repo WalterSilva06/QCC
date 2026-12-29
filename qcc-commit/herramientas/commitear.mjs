@@ -545,7 +545,7 @@ function anotar(modo, r) {
 /** Repos git anidados del cwd con cambios sin commit o cuyo `git status` falla. */
 function anidadosConCambios() {
   return reposAnidados(process.cwd()).filter((d) => {
-    const r = git(['-C', d, 'status', '--porcelain'])
+    const r = git(['-C', d, 'status', '--porcelain', '-unormal'])
     return !r.ok || r.stdout.trim()
   })
 }

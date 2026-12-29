@@ -921,6 +921,15 @@ test('--anidados lista solo los repos anidados ignorados con cambios; sin ningun
   assert.equal(spawnSync(process.execPath, [SCRIPT, '--anidados'], { cwd: repo().dir, encoding: 'utf8' }).stdout, 'ninguno\n')
 })
 
+test('--anidados lista un repo con solo archivos nuevos aunque status.showUntrackedFiles=no', () => {
+  const { dir, quieto } = conAnidados()
+  escribir(quieto.dir, 'nuevo.txt', 'n\n')
+  git(quieto.dir, 'config', 'status.showUntrackedFiles', 'no')
+  const r = spawnSync(process.execPath, [SCRIPT, '--anidados'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, 'anidado\nquieto\n')
+})
+
 test('--anidados lista un repo con el índice dañado y «sin cambios» en él sale con 1', () => {
   const { dir, quieto } = conAnidados()
   fs.writeFileSync(path.join(quieto.dir, '.git', 'index'), 'basura')
@@ -1816,4 +1825,15 @@ test('con --repo, el corte por un secreto dice en qué repo correr los comandos 
   const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']] }), ['--repo', 'anidado'])
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.ok(r.stdout.includes(`Deshazlo en ${anidado.dir} con `), r.stdout)
+})
+
+test('Cambios de SKILL.md figura igual en allowed-tools y lleva -unormal', () => {
+  const texto = fs.readFileSync(new URL('../skills/commit/SKILL.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+  const match = texto.match(/^- Cambios: !`([^`]+)`$/m)
+  assert.ok(match, 'no encontré la línea «Cambios» en SKILL.md')
+  const comando = match[1]
+  assert.ok(comando.includes('-unormal'), comando)
+  const frontmatter = texto.split('---')[1]
+  const allowed = frontmatter.slice(frontmatter.indexOf('allowed-tools:'))
+  assert.ok(allowed.split('\n').some((l) => l.trim() === `- Bash(${comando})`), allowed)
 })
