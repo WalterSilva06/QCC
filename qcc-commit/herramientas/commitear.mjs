@@ -17,8 +17,8 @@
 // el primer fallo (sin ningún commit hecho, el stage y la rama vuelven a como estaban), revisa lo que quedó sin commit, hace el push
 // (salvo modo solo), imprime el cierre —que, si el push falla, avisa que los commits quedaron en local y da el comando para subirlos— y anota la corrida en registros/commit.jsonl. Nunca agrega rutas de EXCLUIDOS, archivos con nombre de secreto, un .npmrc con un
 // token literal (esSecreto) ni otro repo git sin ignorar que no esté en `.gitmodules`, ni atribuciones, en las viñetas ni en el resumen. Sale con 0 si todo salió bien, 1 si falló
-// un paso de git, `git status` al comprobar «sin cambios» o al revisar lo que quedó sin commit, una entrada de EXCLUIDOS no existe o un commit lleva un secreto o un EXCLUIDO, y 2 si el uso o la respuesta no sirven (también si el agente dice
-// «sin cambios» y quedan archivos sin commit; en esos casos no toca git).
+// un paso de git, `git status` al comprobar «sin cambios», al comprobar una respuesta solo con EXCLUIDOS o al revisar lo que quedó sin commit, una entrada de EXCLUIDOS no existe o un commit lleva un secreto o un EXCLUIDO, y 2 si el uso o la respuesta no sirven (también si el agente dice
+// «sin cambios» y quedan archivos sin commit, o si la respuesta trae solo EXCLUIDOS y quedan archivos sin commit; en esos casos no toca git ni el stage ni los archivos).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -293,7 +293,14 @@ export function commitear(respuesta, modo) {
   const excluidos = respuesta.excluidos.flatMap((e) => (fs.existsSync(e) ? [e] : e.split(' -> ')))
   const nota = respuesta.nota && !NINGUNA.test(respuesta.nota) ? `Nota: ${respuesta.nota}` : null
   if (!respuesta.commits.length && !excluidos.length) return { texto: 'Respuesta del agente vacía o sin bloques COMMIT ni EXCLUIDOS: sin commit', codigo: 2 }
-  if (!respuesta.commits.length) return { texto: [`Sin commit (posibles secretos): ${respuesta.excluidos.join(', ')}`, 'sin commit', ...(nota ? [nota] : [])].join('\n'), codigo: 0, excluidos: respuesta.excluidos }
+  if (!respuesta.commits.length) {
+    const soloLineas = [`Sin commit (posibles secretos): ${respuesta.excluidos.join(', ')}`, 'sin commit', ...(nota ? [nota] : [])]
+    const estado = leerPendientes(true)
+    if (!estado.ok) return { texto: `\`git status\` falló: ${estado.salida}`, codigo: 1 }
+    const restantes = estado.rutas.filter((f) => !esSecreto(f) && !f.endsWith('/') && !estaExcluida(f, excluidos))
+    if (restantes.length) return { texto: [`Respuesta del agente solo con EXCLUIDOS, pero hay archivos sin commit: ${restantes.join(', ')}. Corre /commit de nuevo.`, ...soloLineas].join('\n'), codigo: 2, excluidos: respuesta.excluidos }
+    return { texto: soloLineas.join('\n'), codigo: 0, excluidos: respuesta.excluidos }
+  }
   for (const c of respuesta.commits) {
     // El resumen se corta donde empieza la atribución, sin el separador que la precedía: «Agrega x (generated with Claude)».
     const enResumen = c.resumen.match(ATRIBUCION)

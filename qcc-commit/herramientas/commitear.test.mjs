@@ -874,6 +874,53 @@ test('sin cambios con status.relativePaths=false reconoce el secreto de una subc
   assert.equal(r.stdout.trim(), 'sin cambios')
 })
 
+test('solo EXCLUIDOS con un archivo modificado sin commit sale con 2, lo nombra y no toca HEAD ni el stage', () => {
+  const { dir } = repo()
+  escribir(dir, '.env', 'CLAVE=secreto\n')
+  escribir(dir, 'src/a.ts', 'a\n')
+  git(dir, 'add', 'src/a.ts')
+  git(dir, 'commit', '-q', '-m', 'Agrega a')
+  escribir(dir, 'src/a.ts', 'b\n')
+  git(dir, 'add', '.env')
+  const head = git(dir, 'rev-parse', 'HEAD')
+  const stage = git(dir, 'diff', '--cached', '--name-status')
+  const registros = path.join(REGISTROS, 'solo-excluidos-con-cambios')
+  const r = correr(dir, 'solo', 'ALCANCE: todo (2 archivos)\nEXCLUIDOS:\n- .env\nNOTA: ninguna', [], registros)
+  assert.equal(r.status, 2, r.stdout + r.stderr)
+  assert.equal(r.stdout.trim(), 'Respuesta del agente solo con EXCLUIDOS, pero hay archivos sin commit: src/a.ts. Corre /commit de nuevo.\nSin commit (posibles secretos): .env\nsin commit')
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+  assert.equal(git(dir, 'diff', '--cached', '--name-status'), stage)
+  const fila = JSON.parse(fs.readFileSync(path.join(registros, 'commit.jsonl'), 'utf8').trim())
+  assert.equal(fila.codigo, 2)
+  assert.deepEqual(fila.excluidos, ['.env'])
+})
+
+test('solo EXCLUIDOS con solo el secreto excluido sale con 0 y el cierre actual', () => {
+  const { dir } = repo()
+  escribir(dir, '.env', 'CLAVE=secreto\n')
+  const r = correr(dir, 'solo', 'ALCANCE: todo (2 archivos)\nEXCLUIDOS:\n- .env\nNOTA: ninguna')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout, 'Sin commit (posibles secretos): .env\nsin commit\n')
+})
+
+test('solo EXCLUIDOS con una carpeta excluida y varios archivos nuevos sale con 0', () => {
+  const { dir } = repo()
+  escribir(dir, 'datos/a.txt', 'a\n')
+  escribir(dir, 'datos/b.txt', 'b\n')
+  escribir(dir, 'datos/sub/c.txt', 'c\n')
+  const r = correr(dir, 'solo', 'ALCANCE: todo (2 archivos)\nEXCLUIDOS:\n- datos/\nNOTA: ninguna')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stdout.trim(), 'Sin commit (posibles secretos): datos/\nsin commit')
+})
+
+test('solo EXCLUIDOS con git status roto sale con 1', () => {
+  const { dir } = repo()
+  fs.writeFileSync(path.join(dir, '.git', 'index'), 'basura')
+  const r = correr(dir, 'solo', 'ALCANCE: todo (2 archivos)\nEXCLUIDOS:\n- .env\nNOTA: ninguna')
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.ok(r.stdout.startsWith('`git status` falló'), r.stdout)
+})
+
 test('sin cambios, sin bloques COMMIT y sin --modo', () => {
   const { dir } = repo()
   assert.equal(correr(dir, 'push', 'ALCANCE: sin cambios').stdout.trim(), 'sin cambios')
