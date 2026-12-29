@@ -852,7 +852,7 @@ test('opencode.json niega toda herramienta salvo las del frente y fija sus pasos
   assert.equal(permission['*'], 'deny')
   for (const h of ['glob', 'grep', 'external_directory']) assert.equal(permission[h], 'allow', h)
   assert.deepEqual(Object.entries(permission.edit), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['.env*', 'deny'], ['*/.env*', 'deny'], ['*.env.example', 'allow']])
-  assert.deepEqual(Object.entries(permission.read), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['.env*', 'deny'], ['*/.env*', 'deny'], ['*.env.example', 'allow'], ['*.pem', 'deny'], ['*.key', 'deny'], ['*.p12', 'deny'], ['*.pfx', 'deny'], ['id_rsa*', 'deny'], ['*/id_rsa*', 'deny'], ['id_ed25519*', 'deny'], ['*/id_ed25519*', 'deny'], ['*credentials.json', 'deny'], ['*.git-credentials', 'deny'], ['*.npmrc', 'deny'], ['*.netrc', 'deny'], ['*_netrc', 'deny'], ['*.pypirc', 'deny'], ['*.pgpass', 'deny'], ['*.htpasswd', 'deny'], ['*terraform.tfvars', 'deny'], ['*secrets.json', 'deny']])
+  assert.deepEqual(Object.entries(permission.read), [['*', 'allow'], ['*.env', 'deny'], ['*.env.*', 'deny'], ['.env*', 'deny'], ['*/.env*', 'deny'], ['*.env.example', 'allow'], ['*.pem', 'deny'], ['*.key', 'deny'], ['*.p12', 'deny'], ['*.pfx', 'deny'], ['id_rsa*', 'deny'], ['*/id_rsa*', 'deny'], ['id_ed25519*', 'deny'], ['*/id_ed25519*', 'deny'], ['*credentials.json', 'deny'], ['*.git-credentials', 'deny'], ['*.npmrc', 'deny'], ['*.netrc', 'deny'], ['*_netrc', 'deny'], ['*.pypirc', 'deny'], ['*.pgpass', 'deny'], ['*.htpasswd', 'deny'], ['*terraform.tfvars', 'deny'], ['*secrets.json', 'deny'], ['*.p8', 'deny'], ['*.ppk', 'deny'], ['*.jks', 'deny'], ['*.keystore', 'deny'], ['*.kdbx', 'deny'], ['*.tfstate', 'deny'], ['*.tfstate.backup', 'deny'], ['*service-account*.json', 'deny'], ['*service_account*.json', 'deny'], ['*serviceaccount*.json', 'deny'], ['*secrets.yml', 'deny'], ['*secrets.yaml', 'deny']])
   assert.equal(permission.bash['*'], 'allow')
   assert.equal(agents.build.steps, 60)
   assert.match(TIEMPO, /unos 60 pasos/)
@@ -902,8 +902,8 @@ test('read niega .env* y las credenciales en opencode.json y opencode.lectura.js
   const frentes = JSON.parse(fs.readFileSync(new URL('./opencode.json', import.meta.url), 'utf8')).permission
   const lectura = JSON.parse(fs.readFileSync(new URL('./opencode.lectura.json', import.meta.url), 'utf8')).permission
   for (const [archivo, read] of [['opencode.json', frentes.read], ['opencode.lectura.json', lectura.read]]) {
-    for (const c of ['.envrc', 'apps/web/.envrc', '.env-local', '.npmrc', '/home/x/.netrc', '_netrc', '.pypirc', '.pgpass', '.htpasswd', 'infra/terraform.tfvars', 'config/secrets.json']) assert.equal(efecto(read, c), 'deny', `${archivo}: ${c}`)
-    for (const c of ['.env.example', 'apps/web/.env.example', 'src/secrets.ts']) assert.equal(efecto(read, c), 'allow', `${archivo}: ${c}`)
+    for (const c of ['.envrc', 'apps/web/.envrc', '.env-local', '.npmrc', '/home/x/.netrc', '_netrc', '.pypirc', '.pgpass', '.htpasswd', 'infra/terraform.tfvars', 'config/secrets.json', 'infra/terraform.tfstate', 'infra/terraform.tfstate.backup', 'config/service-account.json', 'config/service_account-prod.json', 'AuthKey.p8', 'claves/servidor.ppk', 'android/release.jks', 'android/release.keystore', 'boveda.kdbx', 'config/secrets.yml', 'config/secrets.yaml']) assert.equal(efecto(read, c), 'deny', `${archivo}: ${c}`)
+    for (const c of ['.env.example', 'apps/web/.env.example', 'src/secrets.ts', 'src/keystore.ts', 'src/service-account.ts']) assert.equal(efecto(read, c), 'allow', `${archivo}: ${c}`)
   }
   assert.equal(efecto(frentes.edit, '.envrc'), 'deny')
   assert.equal(efecto(frentes.edit, '.env.example'), 'allow')
