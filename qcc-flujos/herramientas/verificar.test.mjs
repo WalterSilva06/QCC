@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { PASOS, deducir, lineasDeducidas, lineaOmitidos } from './verificar.mjs'
 
 const LOCK = ['pnpm-lock.yaml']
+const NPM = ['package-lock.json']
 const cmds = (r) => r.pasos.map((p) => p.cmd)
 
 test('PASOS tiene typecheck, lint, test y build en ese orden', () => {
@@ -113,13 +114,151 @@ test('deducir no se cuelga con scripts que se llaman en ciclo', () => {
   assert.deepEqual(cmds(deducir({ scripts: { build: 'pnpm run build', test: 'pnpm a', a: 'pnpm test' } }, LOCK)), ['pnpm test', 'pnpm build'])
 })
 
-test('sin pnpm-lock.yaml no se deducen pasos y se avisa', () => {
-  const npm = deducir({ scripts: { build: 'vite build' } }, ['package-lock.json'])
-  assert.deepEqual([npm.pasos, npm.avisos], [[], ['lockfile package-lock.json sin pnpm-lock.yaml: no se deduce']])
+test('sin gestor deducido no se deducen pasos y se avisa', () => {
   const nada = deducir({ scripts: { build: 'vite build' } })
   assert.deepEqual([nada.pasos, nada.omitidos, nada.avisos], [[], [], ['sin pnpm-lock.yaml: no se deduce']])
   const yarn = deducir({ scripts: { test: 'vitest' } }, ['yarn.lock'])
   assert.deepEqual([yarn.pasos, yarn.avisos], [[], ['lockfile yarn.lock sin pnpm-lock.yaml: no se deduce']])
+})
+
+test('deducir con npm deduce los pasos en orden con npm run y sin avisos', () => {
+  const r = deducir({ scripts: { dev: 'vp dev', build: 'vp build', start: 'node s.mjs', preview: 'vp preview', test: 'node --test', lint: 'vp lint .', typecheck: 'tsc --noEmit' } }, NPM)
+  assert.deepEqual(cmds(r), ['npm run typecheck', 'npm run lint', 'npm run test', 'npm run build'])
+  assert.deepEqual([r.omitidos, r.avisos], [[], []])
+})
+
+test('deducir con npm agrega -- --run a vitest o vp test directo sin run', () => {
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest' } }, NPM)), ['npm run test -- --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vp test' } }, NPM)), ['npm run test -- --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest --coverage' } }, NPM)), ['npm run test -- --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest run' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vp test run' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest --run' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'node --test' } }, NPM)), ['npm run test'])
+})
+
+test('deducir con npm reconoce vitest o vp test llamados por otro gestor como binarios', () => {
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'yarn vitest' } }, NPM)), ['npm run test -- --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'pnpm vitest' } }, NPM)), ['npm run test -- --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'pnpm vp test' } }, NPM)), ['npm run test -- --run'])
+  const encadenado = deducir({ scripts: { test: 'tsc && yarn vitest' } }, NPM)
+  assert.deepEqual([cmds(encadenado), encadenado.omitidos], [[], ['test: vitest sin run encadenado']])
+})
+
+test('deducir con npm omite vitest sin run con npm exec sin --', () => {
+  const exec = deducir({ scripts: { test: 'npm exec vitest' } }, NPM)
+  assert.deepEqual([cmds(exec), exec.omitidos], [[], ['test: vitest sin run con npm exec sin --']])
+  const x = deducir({ scripts: { test: 'npm x vitest' } }, NPM)
+  assert.deepEqual([cmds(x), x.omitidos], [[], ['test: vitest sin run con npm exec sin --']])
+  const vp = deducir({ scripts: { test: 'npm exec vp test' } }, NPM)
+  assert.deepEqual([cmds(vp), vp.omitidos], [[], ['test: vitest sin run con npm exec sin --']])
+  for (const test of ['npm --silent exec vitest', 'npm -s exec vitest', 'npm --prefix web exec vitest', 'npm --no-install x vitest', 'npm exec --yes vitest']) {
+    const r = deducir({ scripts: { test } }, NPM)
+    assert.deepEqual([cmds(r), r.omitidos], [[], ['test: vitest sin run con npm exec sin --']], test)
+  }
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec -- vitest' } }, NPM)), ['npm run test -- --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm --silent exec -- vitest' } }, NPM)), ['npm run test -- --run'])
+})
+
+test('deducir con npm omite vitest sin run llamado desde otro script', () => {
+  const directo = deducir({ scripts: { test: 'npm run unit', unit: 'vitest' } }, NPM)
+  assert.deepEqual([cmds(directo), directo.omitidos], [[], ['test: vitest sin run llamado desde otro script']])
+  const vp = deducir({ scripts: { test: 'npm run unit', unit: 'vp test' } }, NPM)
+  assert.deepEqual([cmds(vp), vp.omitidos], [[], ['test: vitest sin run llamado desde otro script']])
+  const dos = deducir({ scripts: { test: 'npm run a', a: 'npm run b', b: 'vitest' } }, NPM)
+  assert.deepEqual([cmds(dos), dos.omitidos], [[], ['test: vitest sin run llamado desde otro script']])
+  const ciclo = deducir({ scripts: { test: 'npm run a', a: 'npm run b', b: 'npm run a' } }, NPM)
+  assert.deepEqual([cmds(ciclo), ciclo.omitidos], [['npm run test'], []])
+  const conRun = deducir({ scripts: { test: 'npm run unit', unit: 'vitest run' } }, NPM)
+  assert.deepEqual([cmds(conRun), conRun.omitidos], [['npm run test'], []])
+})
+
+test('deducir con npm no confunde el nombre de un script llamado con vitest', () => {
+  const conRun = deducir({ scripts: { test: 'npm run test:vitest', 'test:vitest': 'vitest run' } }, NPM)
+  assert.deepEqual([cmds(conRun), conRun.omitidos], [['npm run test'], []])
+  const sinRun = deducir({ scripts: { test: 'npm run test:vitest', 'test:vitest': 'vitest' } }, NPM)
+  assert.deepEqual([cmds(sinRun), sinRun.omitidos], [[], ['test: vitest sin run llamado desde otro script']])
+})
+
+test('deducir con npm omite vitest sin run encadenado', () => {
+  const primero = deducir({ scripts: { test: 'vitest && echo x' } }, NPM)
+  assert.deepEqual([cmds(primero), primero.omitidos], [[], ['test: vitest sin run encadenado']])
+  const ultimo = deducir({ scripts: { test: 'tsc --noEmit && vitest' } }, NPM)
+  assert.deepEqual([cmds(ultimo), ultimo.omitidos], [[], ['test: vitest sin run encadenado']])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest run && node x' } }, NPM)), ['npm run test'])
+})
+
+test('deducir salta el valor de --loglevel del gestor como opción con valor', () => {
+  for (const test of ['npm --loglevel silent run unit', 'npm run --loglevel silent unit']) {
+    const r = deducir({ scripts: { test, unit: 'vitest' } }, NPM)
+    assert.deepEqual([cmds(r), r.omitidos], [[], ['test: vitest sin run llamado desde otro script']], test)
+  }
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm --loglevel silent run unit', unit: 'vitest run' } }, NPM)), ['npm run test'])
+  const exec = deducir({ scripts: { test: 'npm --loglevel silent exec vitest' } }, NPM)
+  assert.deepEqual([cmds(exec), exec.omitidos], [[], ['test: vitest sin run con npm exec sin --']])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm --loglevel silent exec -- vitest' } }, NPM)), ['npm run test -- --run'])
+  const conDb = deducir({ scripts: { test: 'pnpm --loglevel silent db', db: 'migrate' } }, LOCK)
+  assert.deepEqual([conDb.pasos, conDb.omitidos], [[], ['db: «migrate»']])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'pnpm --loglevel silent unit', unit: 'vitest' } }, LOCK)), ['pnpm test --run'])
+  const npmDev = deducir({ scripts: { test: 'npm --loglevel silent run dev' } }, NPM)
+  assert.deepEqual([cmds(npmDev), npmDev.omitidos], [[], ['test: «dev»']])
+})
+
+test('deducir con npm exec sin -- no cuenta el --run que se queda npm', () => {
+  for (const test of ['npm exec vitest --run', 'npm x vitest --run', 'npm exec vp test --run', 'npm --loglevel silent exec vitest --run']) {
+    const r = deducir({ scripts: { test } }, NPM)
+    assert.deepEqual([cmds(r), r.omitidos], [[], ['test: vitest sin run con npm exec sin --']], test)
+  }
+  const llamado = deducir({ scripts: { test: 'npm run unit', unit: 'npm exec vitest --run' } }, NPM)
+  assert.deepEqual([cmds(llamado), llamado.omitidos], [[], ['test: vitest sin run llamado desde otro script']])
+  const encadenado = deducir({ scripts: { test: 'npm exec vitest --run && node x' } }, NPM)
+  assert.deepEqual([cmds(encadenado), encadenado.omitidos], [[], ['test: vitest sin run encadenado']])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec vitest run' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec -- vitest --run' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec vitest -- --run' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec vitest --run -- --coverage' } }, NPM)), ['npm run test -- --run'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec -c "vitest --run"' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npx vitest --run' } }, NPM)), ['npm run test'])
+})
+
+test('deducir con npm exec sin -- descarta --run con valor o entre comillas que se queda npm', () => {
+  for (const test of ['npm exec vitest --run=true', 'npm exec vitest "--run"', "npm x vitest '--run'"]) {
+    const r = deducir({ scripts: { test } }, NPM)
+    assert.deepEqual([cmds(r), r.omitidos], [[], ['test: vitest sin run con npm exec sin --']], test)
+  }
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec -c "vitest --run"' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec vitest -- "--run"' } }, NPM)), ['npm run test'])
+})
+
+test('deducir con npm omite scripts peligrosos por texto y por llamar a otro peligroso', () => {
+  const r = deducir({ scripts: { test: 'vitest watch', lint: 'eslint . --fix', build: 'npm run build:web && npm run deploy:web', 'build:web': 'vite build', 'deploy:web': 'vercel --prod', typecheck: 'tsc --watch' } }, NPM)
+  assert.deepEqual(cmds(r), [])
+  assert.deepEqual(r.omitidos, ['typecheck: «--watch»', 'lint: «--fix»', 'test: «watch»', 'build: «deploy»'])
+})
+
+test('deducir con npm acepta package-lock.json, npm-shrinkwrap.json y packageManager npm', () => {
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'node --test' } }, NPM)), ['npm run test'])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'node --test' } }, ['npm-shrinkwrap.json'])), ['npm run test'])
+  const pm = deducir({ scripts: { test: 'node --test' }, packageManager: 'npm@10.9.0' }, NPM)
+  assert.deepEqual([cmds(pm), pm.avisos], [['npm run test'], []])
+})
+
+test('deducir no elige npm con lockfiles mezclados ni packageManager de otro gestor', () => {
+  const mezcla = deducir({ scripts: { test: 'vitest' } }, ['package-lock.json', 'yarn.lock'])
+  assert.deepEqual([mezcla.pasos, mezcla.avisos], [[], ['lockfile package-lock.json, yarn.lock sin pnpm-lock.yaml: no se deduce']])
+  const yarn = deducir({ scripts: { test: 'vitest' }, packageManager: 'yarn@4' }, NPM)
+  assert.deepEqual([yarn.pasos, yarn.avisos], [[], ['lockfile package-lock.json sin pnpm-lock.yaml: no se deduce', 'packageManager yarn@4']])
+  const bun = deducir({ scripts: { test: 'vitest' } }, ['package-lock.json', 'bun.lock'])
+  assert.deepEqual([bun.pasos, bun.avisos], [[], ['lockfile package-lock.json, bun.lock sin pnpm-lock.yaml: no se deduce']])
+  const bl = deducir({ scripts: { test: 'vitest' } }, ['package-lock.json', 'bun.lockb'])
+  assert.deepEqual([bl.pasos, bl.avisos], [[], ['lockfile package-lock.json, bun.lockb sin pnpm-lock.yaml: no se deduce']])
+})
+
+test('deducir con pnpm-lock.yaml y package-lock.json sigue con pnpm', () => {
+  const r = deducir({ scripts: { test: 'vitest' } }, ['pnpm-lock.yaml', 'package-lock.json'])
+  assert.deepEqual([cmds(r), r.avisos], [['pnpm test --run'], ['lockfile package-lock.json junto a pnpm-lock.yaml']])
+  const pm = deducir({ scripts: { test: 'node --test' }, packageManager: 'npm@10' }, ['pnpm-lock.yaml'])
+  assert.deepEqual([cmds(pm), pm.avisos], [['pnpm test'], ['packageManager npm@10']])
 })
 
 test('deducir avisa lockfiles ajenos junto a pnpm-lock.yaml y packageManager ajeno', () => {
@@ -165,7 +304,12 @@ test('lineasDeducidas imprime los pasos con su formato y devuelve vacio sin paso
     'y los del CLAUDE.md o AGENTS.md',
   ])
   assert.deepEqual(lineasDeducidas(deducir({ scripts: { dev: 'vp dev' } }, LOCK)), [])
-  assert.deepEqual(lineasDeducidas(deducir({ scripts: { build: 'vp build' } }, ['package-lock.json'])), [])
+  assert.deepEqual(lineasDeducidas(deducir({ scripts: { build: 'vp build' } }, ['yarn.lock'])), [])
+  assert.deepEqual(lineasDeducidas(deducir({ scripts: { test: 'node --test' } }, NPM)), [
+    'VERIFICAR (deducido de package.json):',
+    '- test: `npm run test`',
+    'y los del CLAUDE.md o AGENTS.md',
+  ])
 })
 
 test('lineaOmitidos da vacio sin nada y una sola linea con avisos y omitidos sin comillas invertidas', () => {

@@ -240,14 +240,15 @@ test('verificacionDe avisa un paso mal escrito como un JSON roto, sin lanzar', (
   for (const rutas of [undefined, null, []]) assert.deepEqual(con([{ ...bueno, rutas }]), ['VERIFICAR (.claude/qcc-implementador.json):', '- test: `node --test`'])
 })
 
-test('verificacionDe deduce los pasos de package.json con pnpm-lock.yaml y descarta los peligrosos', () => {
+test('verificacionDe deduce los pasos de package.json según el lockfile y descarta los peligrosos', () => {
   const dir = temporal('verificar')
   const mensaje = ['VERIFICAR: sin .claude/qcc-implementador.json: los del CLAUDE.md o AGENTS.md']
-  const escribir = (scripts, lock = true) => {
+  const locks = ['pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lock', 'bun.lockb']
+  const escribir = (scripts, lock = 'pnpm-lock.yaml') => {
     fs.rmSync(path.join(dir, 'package.json'), { force: true })
-    fs.rmSync(path.join(dir, 'pnpm-lock.yaml'), { force: true })
+    for (const nombre of locks) fs.rmSync(path.join(dir, nombre), { force: true })
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts }))
-    if (lock) fs.writeFileSync(path.join(dir, 'pnpm-lock.yaml'), '')
+    if (lock) fs.writeFileSync(path.join(dir, lock), '')
   }
   assert.deepEqual(verificacionDe(dir), mensaje)
   escribir({ test: 'node --test', build: 'tsc' })
@@ -262,10 +263,10 @@ test('verificacionDe deduce los pasos de package.json con pnpm-lock.yaml y desca
   assert.deepEqual(verificacionDe(dir), [...mensaje, 'SIN DEDUCIR (package.json): sin pnpm-lock.yaml: no se deduce'])
   escribir({ dev: 'vite' })
   assert.deepEqual(verificacionDe(dir), mensaje)
-  fs.writeFileSync(path.join(dir, 'package-lock.json'), '{}')
-  escribir({ test: 'node --test' }, false)
-  assert.deepEqual(verificacionDe(dir), [...mensaje, 'SIN DEDUCIR (package.json): lockfile package-lock.json sin pnpm-lock.yaml: no se deduce'])
-  fs.rmSync(path.join(dir, 'package-lock.json'), { force: true })
+  escribir({ test: 'node --test' }, 'package-lock.json')
+  assert.deepEqual(verificacionDe(dir), ['VERIFICAR (deducido de package.json):', '- test: `npm run test`', 'y los del CLAUDE.md o AGENTS.md'])
+  escribir({ test: 'node --test' }, 'yarn.lock')
+  assert.deepEqual(verificacionDe(dir), [...mensaje, 'SIN DEDUCIR (package.json): lockfile yarn.lock sin pnpm-lock.yaml: no se deduce'])
   escribir({ dev: 'vite' })
   assert.deepEqual(verificacionDe(dir), mensaje)
   fs.writeFileSync(path.join(dir, 'package.json'), '{ roto')

@@ -255,7 +255,7 @@ Los registros se comparten entre cuentas, y la base local de opencode es una sol
 }
 ```
 
-`rutas` corre el paso solo si el cambio toca alguna, y `paralelo` lo corre junto con los demás que lo llevan; los dos son opcionales. Sin el archivo, `/impl` deduce los pasos de los `scripts` de `package.json` si hay `pnpm-lock.yaml`; si no, usa los que nombren el CLAUDE.md o el AGENTS.md. Lo que no se dedujo de `package.json` sale en la línea `SIN DEDUCIR (package.json): …`, con su motivo, y se resuelve escribiendo `.claude/qcc-implementador.json`.
+`rutas` corre el paso solo si el cambio toca alguna, y `paralelo` lo corre junto con los demás que lo llevan; los dos son opcionales. Sin el archivo, `/impl` deduce los pasos de los `scripts` de `package.json` como `pnpm <script>` o `npm run <script>` según el lockfile: con `pnpm-lock.yaml`, con pnpm; sin él, con `package-lock.json` o `npm-shrinkwrap.json`, sin lockfile de yarn ni de bun y sin `packageManager` de otro gestor, con npm; si no, usa los que nombren el CLAUDE.md o el AGENTS.md. Lo que no se dedujo de `package.json` sale en la línea `SIN DEDUCIR (package.json): …`, con su motivo (por ejemplo, `lockfile yarn.lock sin pnpm-lock.yaml: no se deduce`), y se resuelve escribiendo `.claude/qcc-implementador.json`.
 
 **`.claude/qcc-implementador/`**, las reglas propias del proyecto, un archivo por rol:
 
