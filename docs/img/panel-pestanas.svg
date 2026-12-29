@@ -52,7 +52,7 @@
   <text x="28" y="342">Opus   5.5 high</text>
   <rect x="190" y="335" width="80" height="8" class="claude"/><rect x="270" y="335" width="32" height="8" class="purple"/>
   <text x="364" y="342" class="fin">44M</text>
-  <text x="28" y="360"><tspan>GLM    5.1 high </tspan><tspan class="ok">■</tspan><tspan class="dim"> x2</tspan></text>
+  <text x="28" y="360"><tspan>GLM    5.1 high </tspan><tspan class="ok">●</tspan><tspan class="dim"> x2</tspan></text>
   <rect x="190" y="353" width="71" height="8" class="purple"/><rect x="261" y="353" width="41" height="8" class="vacio"/>
   <text x="364" y="360" class="fin">28M</text>
   <text x="28" y="378">Sonnet 5.5 high</text>

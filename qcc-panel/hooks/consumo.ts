@@ -784,7 +784,7 @@ export function estadoActividad(a: Actividad, id: string, ahora: number): 'activ
   return f.pendiente && ahora - f.desde <= ESPERA_MAX_MS ? 'espera' : 'inactivo'
 }
 
-/** El estado del ■ único de una fila: `activo` si algún id lo está; si no, `espera` si alguno espera; si no, `inactivo`. */
+/** El estado del glifo de actividad (● ◐ ○) de una fila: `activo` si algún id lo está; si no, `espera` si alguno espera; si no, `inactivo`. */
 export function estadoDeFila(a: Actividad, ids: string[], ahora: number): 'activo' | 'espera' | 'inactivo' {
   const estados = ids.map(id => estadoActividad(a, id, ahora))
   if (estados.includes('activo')) return 'activo'

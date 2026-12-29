@@ -82,7 +82,7 @@ Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o u
 - **Caché del prompt:** la cuenta regresiva de su duración (5 minutos o 1 hora según lo que informe la respuesta; sin ese dato, 5 minutos) y el % de aciertos.
 - **Lo más pesado:** los 3 archivos de memoria, servidores MCP, skills o agentes que más ocupan.
 - **Sesión:** los tokens por modelo y esfuerzo. La barra separa lo directo (naranja) de los subagentes (violeta).
-- **El ■ de cada fila:** verde si trabaja, amarillo si espera una herramienta y gris si reposa; `xN` es cuántos subagentes corren con ese modelo y esfuerzo (en opencode, cuántos de sus agentes).
+- **El glifo de cada fila:** ● verde si trabaja, ◐ amarillo si espera una herramienta y ○ gris si reposa; `xN` es cuántos subagentes corren con ese modelo y esfuerzo (en opencode, cuántos de sus agentes).
 
 <br clear="right">
 
@@ -105,7 +105,7 @@ El panel avisa una vez cuando el contexto pasa del 80 % de lo que cabe antes de 
 - **Lectura:** lee la base local de opencode en solo lectura y deja el resultado en su `$.state`. Sin la extensión el panel se ve igual.
 - **Consumo:** mezcla las filas de opencode (modelo y esfuerzo) con las de Claude en el mismo orden de mayor a menor, la barra de cada fila se mide contra la fila mayor (la mayor la llena) y su ancho es lo que sobra tras la etiqueta; la evolución y la cabecera suman los dos. La composición por origen muestra opencode solo si hay algo de opencode.
 - **Esta sesión:** suma lo vinculado a la sesión de Claude abierta con la misma tabla y la línea de subtotales. Lo de opencode cuenta en el tramo de subagentes de la sesión y en el tramo opencode de Consumo.
-- **Estado y ■:** el estado de la cabecera y el pulso cuentan a los agentes de opencode corriendo. En las filas de opencode de Consumo (Hoy y Semana), el ■ verde y ` xN` salen solo mientras corren agentes con ese modelo y esfuerzo y sin ellos la fila no lleva marca.
+- **Estado y glifo:** el estado de la cabecera y el pulso cuentan a los agentes de opencode corriendo. En Consumo, la fila de opencode lleva ● verde con ` xN` solo si N > 0 (hay agentes de ese modelo y esfuerzo corriendo) y ninguna marca si no; en «Esta sesión», las filas de opencode llevan ● verde u ○ gris, nunca ◐.
 - **Agentes:** la pestaña lista también los agentes de opencode, mezclados con los de Claude: van primero los que están en curso o esperando y, dentro de cada grupo, el más reciente primero, con su estado, tiempo, tokens y modelo con esfuerzo, sin número de herramientas. El tope de 40 agentes vale para los dos juntos y la línea resumen los cuenta.
 - **Alcance:** en Consumo cuenta todo lo corrido en opencode, también lo lanzado a mano: Hoy y Semana por hora (los últimos 15 días) y Mes, Año y Todo por día (todo el historial de opencode); en la sesión, solo lo vinculado por `qcc-flujos`. La base de opencode es una sola para todas las cuentas de Claude.
 - **Instalación:** `claude plugin install panel-opencode@qcc` la agrega y `claude plugin uninstall panel-opencode@qcc` la quita.

@@ -148,8 +148,11 @@ const datosOpencode = atom({ plugin: 'panel-opencode', key: 'datos' } as const, 
 // Solo se lee: el aviso de la última lectura de la extensión opcional panel-opencode, haya o no datos.
 const avisoOpencode = atom({ plugin: 'panel-opencode', key: 'aviso' } as const, null)
 
-/** Color de cada ■ de «Esta sesión» según el estado de su origen (el del principal y el del subagente pueden diferir). */
+/** Color de cada glifo de actividad de «Esta sesión» según el estado de su origen (el del principal y el del subagente pueden diferir). */
 const COLOR_ACTIVIDAD = { activo: 'success', espera: 'warning', inactivo: 'subtle' } as const
+
+/** Glifo de actividad de cada fila según su estado: activo (●), espera (◐) o inactivo (○). */
+const GLIFO_ACTIVIDAD = { activo: '●', espera: '◐', inactivo: '○' } as const
 
 /** El estado de toda la sesión en la cabecera del panel: el de la petición más activa de la sesión, tenga o no fila. */
 const TEXTO_ACTIVIDAD = { activo: '● trabajando', espera: '◐ esperando', inactivo: '○ en reposo' } as const
@@ -567,7 +570,7 @@ async function marcarActividad($: EngineInterface, cambio: (a: Actividad, t: num
     const t = await $.clock.now()
     await update($, actividad, a => cambio(a, t))
   } catch {
-    // Sin seguimiento los cuadrados quedan como estaban.
+    // Sin seguimiento los glifos de actividad quedan como estaban.
   }
 }
 
@@ -1481,7 +1484,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       try {
-        // Los subagentes que esperan su tarea de fondo siguen esperando: su ■ no vuelve a gris.
+        // Los subagentes que esperan su tarea de fondo siguen esperando: su glifo de actividad no vuelve a ○.
         const filas = filasEnEspera(await read($, agentes))
         await update($, actividad, a => limpiarPendientes(a, filas))
       } catch {
@@ -1610,7 +1613,7 @@ export const register: Register = on => {
       esDeOpencode(clavesOpencode, f)
         ? enCursoOpencode(datos?.agentes, f.modelo, f.esfuerzo)
         : agentesEnCurso(ags, `${f.modelo} ${f.esfuerzo}`)
-    /** El estado de una fila para su ■: activo, espera o inactivo. */
+    /** El estado de una fila para su glifo de actividad: activo, espera o inactivo. */
     const estadoFila = (clavesOpencode: ReadonlySet<string>, f: FilaConsumo) =>
       esDeOpencode(clavesOpencode, f)
         ? (enCurso(clavesOpencode, f) > 0 ? 'activo' : 'inactivo')
@@ -1620,8 +1623,8 @@ export const register: Register = on => {
      * Tokens por modelo y esfuerzo de la sesión.
      * Alinea en columnas las etiquetas de sus propias filas (familia · versión · esfuerzo).
      * Bajo cada fila va su barra con el % de la sección (barra + % = ancho).
-     * Con `conActividad`, cada fila lleva un solo ■ y « xN» (`agentesEnCurso`, x0 sin ninguno). El ■ lleva el color
-     * de la fila (`estadoDeFila`): verde si alguna petición está en vuelo, amarillo si espera, gris si está inactiva.
+     * Con `conActividad`, cada fila lleva un solo glifo de actividad (● ◐ ○) y « xN» (`agentesEnCurso`, x0 sin ninguno). El glifo
+     * lleva el color de la fila (`estadoDeFila`): verde si alguna petición está en vuelo, amarillo si espera, gris si está inactiva.
      * Con `conDesglose`, bajo la barra de cada fila con subagentes va su desglose (`desgloseTramos`).
      * El encabezado lleva el total y la salida.
      */
@@ -1637,9 +1640,9 @@ export const register: Register = on => {
       clavesOpencode: ReadonlySet<string> = new Set(),
     ) => {
       const conSalida = s === null ? '' : totalConSalida(s.total, s.salida)
-      // Las etiquetas van en columnas y dejan sitio a las cifras y, con `conActividad`, al sufijo « ■ xN».
+      // Las etiquetas van en columnas y dejan sitio a las cifras y, con `conActividad`, al sufijo « ● xN».
       const anchoSufijo =
-        conActividad && s !== null ? Math.max(0, ...s.filas.map(f => ' ■ x'.length + String(enCurso(clavesOpencode, f)).length)) : 0
+        conActividad && s !== null ? Math.max(0, ...s.filas.map(f => ' ● x'.length + String(enCurso(clavesOpencode, f)).length)) : 0
       const etiquetas =
         s !== null ? etiquetasAlineadas(s.filas, Math.max(1, interior - COLUMNAS_CIFRAS - anchoSufijo)) : []
 
@@ -1679,7 +1682,7 @@ export const register: Register = on => {
                       <Box flexGrow={1}>
                         <Text wrap="truncate-end">{etiquetas[indice] ?? ''}</Text>
                         {conActividad && (
-                          <Text color={COLOR_ACTIVIDAD[estadoFila(clavesOpencode, f)]}>{' ■'}</Text>
+                          <Text color={COLOR_ACTIVIDAD[estadoFila(clavesOpencode, f)]}>{` ${GLIFO_ACTIVIDAD[estadoFila(clavesOpencode, f)]}`}</Text>
                         )}
                         {conActividad && <Text dimColor>{` x${enCurso(clavesOpencode, f)}`}</Text>}
                       </Box>
@@ -2368,7 +2371,7 @@ export const register: Register = on => {
                             <Box flexGrow={1}>
                               <Text wrap="truncate-end">{etiquetasModelos[i]?.padEnd(anchoEtiqueta) ?? ''}</Text>
                               {enMarcha[i] > 0 && (
-                                <Text color={COLOR_ACTIVIDAD[estadoFila(clavesPeriodo, f)]}>{' ■'}</Text>
+                                <Text color={COLOR_ACTIVIDAD[estadoFila(clavesPeriodo, f)]}>{` ${GLIFO_ACTIVIDAD[estadoFila(clavesPeriodo, f)]}`}</Text>
                               )}
                               {enMarcha[i] > 0 && <Text dimColor>{` x${enMarcha[i]}`}</Text>}
                             </Box>

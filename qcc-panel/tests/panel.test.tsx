@@ -70,7 +70,7 @@ const PANE = {
   },
 } as const
 
-/** El panel con el ancho real del usuario (49 columnas): ahí caben varios ■ en la fila. */
+/** El panel con el ancho real del usuario (49 columnas): ahí caben varios glifos de actividad en la fila. */
 const PANE_ANCHO = { ...PANE, props: { ...PANE.props, bodyColumns: 49 + MARCO } } as const
 
 /** El panel con el ancho de diseño (40 columnas dentro de las tarjetas; al abrirse pide 48 para descontar el marco del dock). */
@@ -1483,7 +1483,7 @@ describe('consumo', () => {
     expect(textos.some(t => t.startsWith('SEMANA '))).toBe(false)
     // Las etiquetas de la sesión llevan relleno al largo común: se comparan sin él.
     const deSesion = todos.slice(ses).map(t => t.trimEnd())
-    // El sufijo « ■ x0» de la fila unida de medium resta 5 columnas al presupuesto de etiquetas (32 − 14 − 5 = 13): se acorta con «…».
+    // El sufijo « ○ x0» de la fila unida de medium resta 5 columnas al presupuesto de etiquetas (32 − 14 − 5 = 13): se acorta con «…».
     expect(deSesion.filter(t => t === 'Opus 5.5 med…')).toHaveLength(1)
     expect(deSesion.filter(t => t === 'Opus 5.5 high')).toHaveLength(1)
     expect(deSesion.indexOf('Opus 5.5 med…')).toBeLessThan(deSesion.indexOf('Opus 5.5 high'))
@@ -1756,7 +1756,7 @@ describe('consumo', () => {
 
     expect(ses).toBeGreaterThan(-1)
     const deSesion = textos.slice(ses)
-    // A 32 columnas el sufijo « ■ x0» deja 13 para la etiqueta: se acorta con «…».
+    // A 32 columnas el sufijo « ○ x0» deja 13 para la etiqueta: se acorta con «…».
     expect(deSesion).toContain('Opus 5.5 med…')
     expect(deSesion.map(t => t.trimEnd())).not.toContain('Sonnet 5.5 low')
 
@@ -1789,11 +1789,11 @@ describe('consumo', () => {
     const ses = textos.indexOf('SESIÓN  ')
 
     // Sesión: una sola fila, es el 100 % de su sección.
-    // A 32 columnas la etiqueta se acorta a 13 para dejar sitio al sufijo « ■ x0».
+    // A 32 columnas la etiqueta se acorta a 13 para dejar sitio al sufijo « ○ x0».
     const i = textos.indexOf('Opus 5.5 med…', ses)
     expect(i).toBeGreaterThan(ses)
-    // Tras la etiqueta van el ■ de actividad y su « xN» (solo en la sesión): por eso son 7 textos y no 5.
-    expect(textos.slice(i, i + 7)).toEqual(['Opus 5.5 med…', ' ■', ' x0', '   100k', '     2k', '█'.repeat(25), ' 100,0%'])
+    // Tras la etiqueta van el glifo de actividad y su « xN» (solo en la sesión): por eso son 7 textos y no 5.
+    expect(textos.slice(i, i + 7)).toEqual(['Opus 5.5 med…', ' ○', ' x0', '   100k', '     2k', '█'.repeat(25), ' 100,0%'])
 
     await ui.press({ key: 'pestana-consumo' })
     await esperar()
@@ -1813,7 +1813,7 @@ describe('consumo', () => {
     await ui.unmount()
   })
 
-  test('Consumo alinea sus etiquetas en columnas, sin cuadrados en la lista', async ($, on) => {
+  test('Consumo alinea sus etiquetas en columnas, sin glifos de actividad en la lista', async ($, on) => {
     const h = String(inicioDeHora(AHORA))
     mock.clock(on, { now: AHORA })
     motorMide(on)
@@ -1832,7 +1832,7 @@ describe('consumo', () => {
     const sem = textos.findIndex(t => t.startsWith('SEMANA '))
     expect(sem).toBeGreaterThan(-1)
 
-    // Solo la lista de modelos: la leyenda, que va antes, no cuenta como cuadrado de la tabla.
+    // Solo la lista de modelos: la leyenda, que va antes, no cuenta como glifo de actividad de la tabla.
     const deConsumo = textos.slice(sem)
     const etiquetas = deConsumo.filter(t => /^(Sonnet|Haiku) +5\.5 /.test(t))
     expect(etiquetas.slice().sort().map(t => t.trimEnd())).toEqual(['Haiku  5.5 max', 'Sonnet 5.5 high'])
@@ -1841,6 +1841,7 @@ describe('consumo', () => {
     const lista = deConsumo.slice(desde, deConsumo.indexOf('origen', desde))
     expect(lista).not.toContain(' ■')
     expect(lista.some(t => t.includes('■'))).toBe(false)
+    expect(lista.some(t => / [●◐○]$/.test(t))).toBe(false)
     await ui.unmount()
   })
 
@@ -2868,7 +2869,7 @@ function celdasDeBarras(nodos: (NodoDeBarra & { key?: unknown })[], prefijo: str
 }
 
 /**
- * Los `color` de los ■ seguidos que siguen a la etiqueta de la fila, en orden (el del principal primero).
+ * Los `color` de los glifos de actividad seguidos que siguen a la etiqueta de la fila, en orden (el del principal primero).
  * La etiqueta se compara sin el relleno final; principal y subagente del mismo modelo y esfuerzo
  * van unidos en una sola fila de «Esta sesión», así que la etiqueta es única.
  */
@@ -2877,14 +2878,30 @@ async function coloresDe(ui: Ui, etiqueta: string): Promise<unknown[]> {
   const i = arbol.findIndex(n => n.type === 'Text' && (n.text ?? '').trimEnd() === etiqueta)
   const colores: unknown[] = []
   let j = i + 1
-  while (i !== -1 && arbol[j]?.type === 'Text' && arbol[j]?.text === ' ■') colores.push(arbol[j++]?.props.color)
+  while (i !== -1 && arbol[j]?.type === 'Text' && /^ [●◐○]$/.test(arbol[j]?.text ?? '')) colores.push(arbol[j++]?.props.color)
 
   return colores
 }
 
-/** El `color` del primer ■ de la fila con esa etiqueta (el del principal si la fila lo tiene). */
+/** El `color` del primer glifo de actividad de la fila con esa etiqueta (el del principal si la fila lo tiene). */
 async function colorDe(ui: Ui, etiqueta: string): Promise<unknown> {
   return (await coloresDe(ui, etiqueta))[0]
+}
+
+/** Los glifos de actividad seguidos que siguen a la etiqueta de la fila, en orden (el del principal primero). */
+async function glifosDe(ui: Ui, etiqueta: string): Promise<string[]> {
+  const arbol = await ui.findAll({})
+  const i = arbol.findIndex(n => n.type === 'Text' && (n.text ?? '').trimEnd() === etiqueta)
+  const glifos: string[] = []
+  let j = i + 1
+  while (i !== -1 && arbol[j]?.type === 'Text' && /^ [●◐○]$/.test(arbol[j]?.text ?? '')) glifos.push(arbol[j++]?.text ?? '')
+
+  return glifos
+}
+
+/** El primer glifo de actividad de la fila con esa etiqueta (el del principal si la fila lo tiene). */
+async function glifoDe(ui: Ui, etiqueta: string): Promise<string | undefined> {
+  return (await glifosDe(ui, etiqueta))[0]
 }
 
 describe('leyenda de colores en el panel', () => {
@@ -3040,13 +3057,14 @@ describe('actividad en el panel', () => {
     return motorControlado(on, modelo)
   }
 
-  test('una petición en curso pinta el ■ de su fila en success y, al terminar, en subtle', async ($, on) => {
+  test('una petición en curso pinta el glifo de actividad de su fila en ● success y, al terminar, en ○ subtle', async ($, on) => {
     const motor = preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     expect(await colorDe(ui, 'Opus 5.5 high')).toBe('subtle')
+    expect(await glifoDe(ui, 'Opus 5.5 high')).toBe(' ○')
     // La cabecera del panel sigue a la fila más activa.
     expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel○ en reposo')
 
@@ -3054,11 +3072,13 @@ describe('actividad en el panel', () => {
     const enCurso = paso($, 'claude-opus-5-5', 'high')
     await esperar()
     expect(await colorDe(ui, 'Opus 5.5 high')).toBe('success')
+    expect(await glifoDe(ui, 'Opus 5.5 high')).toBe(' ●')
     expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel● trabajando')
 
     abrir()
     await enCurso
     expect(await colorDe(ui, 'Opus 5.5 high')).toBe('subtle')
+    expect(await glifoDe(ui, 'Opus 5.5 high')).toBe(' ○')
     expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel○ en reposo')
     await ui.unmount()
   })
@@ -3090,7 +3110,7 @@ describe('actividad en el panel', () => {
     await ui.unmount()
   })
 
-  test('el principal pide herramienta mientras un subagente sigue en curso: el ■ único va en success y luego en warning', async ($, on) => {
+  test('el principal pide herramienta mientras un subagente sigue en curso: el glifo de actividad único va en ● success y luego en ◐ warning', async ($, on) => {
     const motor = preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
@@ -3103,13 +3123,15 @@ describe('actividad en el panel', () => {
     motor.pidenHerramienta.add('principal')
     await paso($, 'claude-opus-5-5', 'high')
 
-    // Una sola fila unida con un solo ■: el principal espera pero el subagente va en vuelo, y activo gana.
+    // Una sola fila unida con un solo glifo de actividad: el principal espera pero el subagente va en vuelo, y activo gana.
     expect(await coloresDe(ui, 'Opus 5.5 high')).toEqual(['success'])
+    expect(await glifosDe(ui, 'Opus 5.5 high')).toEqual([' ●'])
 
     // Al terminar el subagente el principal sigue esperando su herramienta (hasta turn.complete o una nueva petición).
     abrirSub()
     await sub
     expect(await coloresDe(ui, 'Opus 5.5 high')).toEqual(['warning'])
+    expect(await glifosDe(ui, 'Opus 5.5 high')).toEqual([' ◐'])
     expect((await ui.find({ type: 'Box', key: 'cabecera-panel' }))?.text).toBe('◆ QCC · panel◐ esperando')
     await ui.unmount()
   })
@@ -3173,20 +3195,20 @@ describe('actividad en el panel', () => {
     await ui.unmount()
   })
 
-  test('Consumo no lleva « ■» con espacio delante; «Esta sesión» lleva un solo ■ con « x0» en su única fila unida', async ($, on) => {
+  test('Consumo no lleva glifo de actividad; «Esta sesión» lleva uno solo con « x0» en su única fila unida', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
     await paso($, 'claude-opus-5-5', 'high', 'agente-1')
 
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    // Inicio: «Esta sesión» con un solo ■ por fila y su « x0».
+    // Inicio: «Esta sesión» con un solo glifo de actividad por fila y su « x0».
     const inicio = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
-    expect(inicio.filter(t => t === ' ■')).toHaveLength(1)
+    expect(inicio.filter(t => /^ [●◐○]$/.test(t))).toHaveLength(1)
     expect(inicio.filter(t => t === ' x0')).toHaveLength(1)
     expect(await coloresDe(ui, 'Opus 5.5 high')).toEqual(['subtle'])
 
-    // Pestaña Consumo: los ■ de la leyenda de colores van sin espacio delante, nunca « ■».
+    // Pestaña Consumo: los ■ de la leyenda de colores van sin espacio delante, nunca un glifo de actividad de fila.
     await ui.press({ key: 'pestana-consumo' })
     await esperar()
     const textos = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
@@ -3195,7 +3217,9 @@ describe('actividad en el panel', () => {
     expect(sem).toBeGreaterThan(-1)
     expect(textos.slice(sem).map(t => t.trimEnd())).toContain('Opus 5.5 high')
     expect(textos.slice(sem)).not.toContain(' ■')
+    expect(textos.slice(sem).some(t => / [●◐○]$/.test(t))).toBe(false)
     expect(textos).not.toContain(' ■')
+    expect(textos.some(t => / [●◐○]$/.test(t))).toBe(false)
     await ui.unmount()
   })
 
@@ -3687,7 +3711,7 @@ describe('pestañas y agentes en el panel', () => {
     expect((error as Error).message).toMatch(/turn\.step/)
     expect((error as Error).message).not.toMatch(/panel/i)
 
-    // La actividad bajó: ningún ■ de la fila queda en curso.
+    // La actividad bajó: ningún glifo de actividad de la fila queda en curso.
     await ui.press({ key: 'pestana-inicio' })
     const colores = await coloresDe(ui, 'Sonnet 5.5 high')
     expect(colores.length).toBeGreaterThan(0)
@@ -3767,7 +3791,7 @@ describe('pestañas y agentes en el panel', () => {
   const FILA_EXPLORADOR = 'Haiku 5.5 high'
 
   /**
-   * Los `color` de los ■ seguidos que siguen a la etiqueta de la fila (uno solo), su sufijo « xN» y si tras
+   * Los `color` de los glifos de actividad seguidos que siguen a la etiqueta de la fila (uno solo), su sufijo « xN» y si tras
    * ellos viene la cifra de total. La etiqueta se compara sin el relleno final; principal y subagente
    * van unidos en una fila, así que es única.
    */
@@ -3776,7 +3800,7 @@ describe('pestañas y agentes en el panel', () => {
     const i = arbol.findIndex(n => n.type === 'Text' && (n.text ?? '').trimEnd() === etiqueta)
     const colores: unknown[] = []
     let j = i + 1
-    while (i !== -1 && arbol[j]?.type === 'Text' && arbol[j]?.text === ' ■') colores.push(arbol[j++]?.props.color)
+    while (i !== -1 && arbol[j]?.type === 'Text' && /^ [●◐○]$/.test(arbol[j]?.text ?? '')) colores.push(arbol[j++]?.props.color)
     const x = /^ x\d+$/.test(arbol[j]?.text ?? '') ? arbol[j++]?.text : undefined
 
     return { colores, x, total: /^ *\d/.test(arbol[j]?.text ?? '') }
@@ -3836,15 +3860,15 @@ describe('pestañas y agentes en el panel', () => {
     return { ui, motor, modelo, abrir, vuelos }
   }
 
-  test('la fila de los exploradores lleva un solo ■ con « xN» por explorador en curso y baja a x0', async ($, on) => {
+  test('la fila de los exploradores lleva un solo glifo de actividad con « xN» por explorador en curso y baja a x0', async ($, on) => {
     const { ui, modelo, abrir, vuelos } = await explorando($, on)
     await paso($, HAIKU, 'high')
 
-    // Fila unida: un solo ■ gris y « x3» (los tres exploradores en curso), antes de las cifras.
+    // Fila unida: un solo glifo de actividad en warning y « x3» (los tres exploradores en curso), antes de las cifras.
     let fila = await cuadradosDe(ui, FILA_EXPLORADOR)
     expect(fila).toEqual({ colores: ['warning'], x: ' x3', total: true })
 
-    // Otra petición del subagente en vuelo: el ■ único va en verde y la cuenta sigue en x3.
+    // Otra petición del subagente en vuelo: el glifo de actividad único va en verde y la cuenta sigue en x3.
     const abrirPeticion = modelo.detener('agente-A')
     const peticion = paso($, HAIKU, 'high', 'agente-A')
     await esperar()
@@ -3870,12 +3894,12 @@ describe('pestañas y agentes en el panel', () => {
     await ui.unmount()
   })
 
-  test('la fila unida lleva un solo ■ con el estado del conjunto: activo gana a espera', async ($, on) => {
+  test('la fila unida lleva un solo glifo de actividad con el estado del conjunto: activo gana a espera', async ($, on) => {
     const { ui, modelo, abrir, vuelos } = await explorando($, on)
     await paso($, HAIKU, 'high')
     expect(await cuadradosDe(ui, FILA_EXPLORADOR)).toMatchObject({ colores: ['warning'], x: ' x3' })
 
-    // El principal en vuelo: el ■ único en success.
+    // El principal en vuelo: el glifo de actividad único en success.
     const abrirPrincipal = modelo.detener('principal')
     const enCurso = paso($, HAIKU, 'high')
     await esperar()
@@ -3883,7 +3907,7 @@ describe('pestañas y agentes en el panel', () => {
     abrirPrincipal()
     await enCurso
 
-    // El principal pide una herramienta (espera) mientras un explorador sigue en vuelo: un ■ verde, no dos.
+    // El principal pide una herramienta (espera) mientras un explorador sigue en vuelo: un glifo de actividad verde, no dos.
     modelo.pidenHerramienta.add('principal')
     await paso($, HAIKU, 'high')
     const abrirSub = modelo.detener('agente-A')
@@ -3903,7 +3927,7 @@ describe('pestañas y agentes en el panel', () => {
     await ui.unmount()
   })
 
-  test('■: con 3 exploradores y 1 petición en vuelo, un solo ■ en success en toda la sesión', async ($, on) => {
+  test('glifo de actividad: con 3 exploradores y 1 petición en vuelo, uno solo en success en toda la sesión', async ($, on) => {
     const { ui, modelo, abrir, vuelos } = await explorando($, on)
     await paso($, HAIKU, 'high')
 
@@ -3911,7 +3935,7 @@ describe('pestañas y agentes en el panel', () => {
     const peticion = paso($, HAIKU, 'high', 'agente-A')
     await esperar()
 
-    expect((await ui.findAll({ type: 'Text' })).filter(t => t.text === ' ■').map(t => t.props.color)).toEqual(['success'])
+    expect((await ui.findAll({ type: 'Text' })).filter(t => /^ [●◐○]$/.test(t.text ?? '')).map(t => t.props.color)).toEqual(['success'])
     expect(await cuadradosDe(ui, FILA_EXPLORADOR)).toMatchObject({ x: ' x3' })
 
     abrirPeticion()
@@ -4142,17 +4166,17 @@ describe('pestañas y agentes en el panel', () => {
     }
   }
 
-  /** Cada fila de «Esta sesión»: su etiqueta, cuántos ■ lleva, su « xN», si tras ellos viene el total y el color de su barra. */
+  /** Cada fila de «Esta sesión»: su etiqueta, cuántos glifos de actividad lleva, su « xN», si tras ellos viene el total y el color de su barra. */
   const filasDeSesion = async (ui: Ui) => {
     const arbol = await ui.findAll({})
     const ses = arbol.findIndex(n => n.type === 'Text' && n.text === 'SESIÓN  ')
     const dentro = arbol.slice(ses)
 
     return dentro.flatMap((n, i) => {
-      if (n.type !== 'Text' || n.text === ' ■' || dentro[i + 1]?.text !== ' ■') return []
+      if (n.type !== 'Text' || /^ [●◐○]$/.test(n.text ?? '') || !/^ [●◐○]$/.test(dentro[i + 1]?.text ?? '')) return []
 
       let j = i + 1
-      while (dentro[j]?.type === 'Text' && dentro[j]?.text === ' ■') j++
+      while (dentro[j]?.type === 'Text' && /^ [●◐○]$/.test(dentro[j]?.text ?? '')) j++
       const cuadrados = j - i - 1
       const x = /^ x\d+$/.test(dentro[j]?.text ?? '') ? dentro[j++]?.text : undefined
 
@@ -4168,10 +4192,10 @@ describe('pestañas y agentes en el panel', () => {
     })
   }
 
-  test('Esta sesión alinea las filas y los ■ empiezan en la misma columna', async ($, on) => {
+  test('Esta sesión alinea las filas y los glifos de actividad empiezan en la misma columna', async ($, on) => {
     const { ui, abrir, vuelos, terminan } = await alineando($, on, PANE_ANCHO)
 
-    // Con 3 exploradores en curso: cada fila lleva un solo ■; la de subagente dice x3 y la principal x0, tras etiquetas del mismo largo.
+    // Con 3 exploradores en curso: cada fila lleva un solo glifo de actividad; la de subagente dice x3 y la principal x0, tras etiquetas del mismo largo.
     let filas = await filasDeSesion(ui)
     expect(filas.map(f => f.etiqueta).sort()).toEqual(['Haiku  5.5 high', 'Sonnet 5.5 high'])
     expect(filas.map(f => f.etiqueta.length)).toEqual([15, 15])
@@ -4199,7 +4223,7 @@ describe('pestañas y agentes en el panel', () => {
 
     const filas = await filasDeSesion(ui)
     const haiku = filas.filter(f => f.etiqueta === 'Haiku  5.5 high')
-    // Una sola etiqueta y una sola fila: un solo ■ con x3 (los tres exploradores en curso).
+    // Una sola etiqueta y una sola fila: un solo glifo de actividad con x3 (los tres exploradores en curso).
     expect(filas.filter(f => f.etiqueta.startsWith('Haiku'))).toHaveLength(1)
     expect(haiku).toHaveLength(1)
     expect(haiku[0]?.cuadrados).toBe(1)
@@ -4219,7 +4243,7 @@ describe('pestañas y agentes en el panel', () => {
   test('con 32 columnas las etiquetas se acortan al presupuesto y las cifras de total siguen apareciendo', async ($, on) => {
     const { ui, abrir, vuelos } = await alineando($, on, PANE)
 
-    // Presupuesto: 32 − 14 de cifras − 5 del sufijo « ■ x3» = 13 columnas para la etiqueta.
+    // Presupuesto: 32 − 14 de cifras − 5 del sufijo « ● x3» = 13 columnas para la etiqueta.
     const filas = await filasDeSesion(ui)
     expect(filas.map(f => f.etiqueta).sort()).toEqual(['Haiku  5.5 h…', 'Sonnet 5.5 h…'])
     expect(filas.map(f => f.etiqueta.length)).toEqual([13, 13])
@@ -5424,7 +5448,7 @@ describe('agentes en el panel', () => {
     expect(await textosDe(ui)).toContain(' x1')
     expect(await coloresDe(ui, 'Haiku 5.5 low')).toEqual(['warning'])
 
-    // Termina el turno del hilo principal: el agente sigue esperando su tarea y su ■ no vuelve a gris.
+    // Termina el turno del hilo principal: el agente sigue esperando su tarea y su glifo de actividad no vuelve a ○.
     await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 10, isAborted: false, turnId: 't' })
     expect(await coloresDe(ui, 'Haiku 5.5 low')).toEqual(['warning'])
 
@@ -5806,14 +5830,14 @@ describe('opencode en el panel', () => {
     return nodos.find(n => n.type === 'Text' && n.props.dimColor === true && /^directo \d/.test(n.text))?.text
   }
 
-  /** La fila de «Esta sesión» de un modelo y esfuerzo: el color de su ■, su « xN» y el color de su barra. */
+  /** La fila de «Esta sesión» de un modelo y esfuerzo: el color de su glifo de actividad, su « xN» y el color de su barra. */
   function filaDe(nodos: Nodo[], nombre: string) {
     const i = nodos.findIndex(n => String(n.key).startsWith(`n-${nombre}-`))
     expect(i).toBeGreaterThan(-1)
     const dentro = nodos.slice(i)
 
     return {
-      cuadrado: dentro.find(n => n.type === 'Text' && n.text === ' ■')?.props.color,
+      cuadrado: dentro.find(n => n.type === 'Text' && /^ [●◐○]$/.test(n.text ?? ''))?.props.color,
       x: dentro.find(n => n.type === 'Text' && /^ x\d+$/.test(n.text))?.text,
       barra: dentro.find(esBarraDeFila)?.props.color,
     }
@@ -5950,9 +5974,9 @@ describe('opencode en el panel', () => {
     const nodos = await dibujar($, 'inicio')
 
     expect(cajasCon(nodos, 'n-').map(t => t.replace(/█.*/, ''))).toEqual([
-      'DeepSeek 4.1 medium ■ x0 400k 100k',
-      'Opus 5.5 high ■ x0 300k 100k',
-      'GLM 5.3 — ■ x0 200k 0',
+      'DeepSeek 4.1 medium ○ x0 400k 100k',
+      'Opus 5.5 high ○ x0 300k 100k',
+      'GLM 5.3 — ○ x0 200k 0',
     ])
     expect(subtotales(nodos)).toEqual(['Claude 300k · opencode 600k'])
     expect(cajasCon(nodos, 'nota-n')).toEqual(['900k · sal 200k · total incluye caché'])
@@ -5965,7 +5989,7 @@ describe('opencode en el panel', () => {
     const vacia = await dibujar($, 'inicio')
 
     for (const nodos of [sinLeer, vacia]) {
-      expect(cajasCon(nodos, 'n-').map(t => t.replace(/█.*/, ''))).toEqual(['DeepSeek 4.1 medium ■ x0 400k 100k', 'GLM 5.3 — ■ x0 200k 0'])
+      expect(cajasCon(nodos, 'n-').map(t => t.replace(/█.*/, ''))).toEqual(['DeepSeek 4.1 medium ○ x0 400k 100k', 'GLM 5.3 — ○ x0 200k 0'])
       expect(subtotales(nodos)).toEqual(['Claude 0 · opencode 600k'])
     }
   })
@@ -5988,7 +6012,7 @@ describe('opencode en el panel', () => {
     expect(filaDe(await dibujar($, 'inicio'), 'GLM 5.3-—').barra).toBe(COLOR_SUB)
   })
 
-  test('el ■ y « xN» de una fila de opencode cuentan a sus agentes corriendo con ese modelo y esfuerzo', async ($, on) => {
+  test('el glifo de actividad y « xN» de una fila de opencode cuentan a sus agentes corriendo con ese modelo y esfuerzo', async ($, on) => {
     const { extension } = preparar(on, undefined, USO_CLAUDE)
     await $.session.measure(MEDIDA)
     const con = async (agentes: AgenteOpencode[]) => {
@@ -6011,7 +6035,7 @@ describe('opencode en el panel', () => {
     expect(filaDe(ninguno, 'DeepSeek 4.1-medium')).toMatchObject({ cuadrado: 'subtle', x: ' x0' })
 
     const sinEsfuerzo = await con([deOpencode({ modelo: 'GLM 5.3', esfuerzo: '' })])
-    expect(cajasCon(sinEsfuerzo, 'n-GLM')[0]).toMatch(/^GLM 5\.3 — ■ x1 200k 0/)
+    expect(cajasCon(sinEsfuerzo, 'n-GLM')[0]).toMatch(/^GLM 5\.3 — ● x1 200k 0/)
     expect(filaDe(sinEsfuerzo, 'GLM 5.3-—')).toMatchObject({ cuadrado: 'success', x: ' x1' })
   })
 

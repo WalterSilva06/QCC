@@ -840,7 +840,7 @@ describe('pestaña Consumo con opencode', () => {
     }
   })
 
-  test('una fila de opencode sin agentes corriendo no lleva ■ ni x0', async ($, on) => {
+  test('una fila de opencode sin agentes corriendo no lleva glifo de actividad ni x0', async ($, on) => {
     preparar(on, USO, datos({ registro: REGISTRO_DEEPSEEK(), agentes: [agenteEnMarcha(0, 'listo')] }))
     await $.session.measure(MEDIDA)
     const ui = await montar($)
@@ -852,12 +852,15 @@ describe('pestaña Consumo con opencode', () => {
     expect(filas.length).toBeGreaterThan(0)
     for (const fila of filas) {
       expect(fila.text).not.toContain('■')
+      expect(fila.text).not.toContain('●')
+      expect(fila.text).not.toContain('◐')
+      expect(fila.text).not.toContain('○')
       expect(fila.text).not.toContain('x0')
     }
   })
 
   for (const n of [1, 10]) {
-    test(`con ${n} agentes corriendo la fila de opencode termina la etiqueta con « ■ x${n}» y nada pasa del ancho`, async ($, on) => {
+    test(`con ${n} agentes corriendo la fila de opencode termina la etiqueta con « ● x${n}» y nada pasa del ancho`, async ($, on) => {
       const agentes = Array.from({ length: n }, (_, i) => agenteEnMarcha(i))
       preparar(on, USO, datos({ registro: REGISTRO_DEEPSEEK(), agentes }))
       await $.session.measure(MEDIDA)
@@ -869,7 +872,7 @@ describe('pestaña Consumo con opencode', () => {
       const fila = filaDe(nodos, 'DeepSeek 4.1')
       const sufijo = 4 + String(n).length
       const anchoEtiqueta = 'DeepSeek 4.1 xhigh'.length
-      expect(fila?.text.startsWith(`${'DeepSeek 4.1 xhigh'.padEnd(anchoEtiqueta)} ■ x${n}`)).toBe(true)
+      expect(fila?.text.startsWith(`${'DeepSeek 4.1 xhigh'.padEnd(anchoEtiqueta)} ● x${n}`)).toBe(true)
       expect(fila?.text).not.toContain('…')
       expect(barraDe(nodos, 'DeepSeek 4.1').length).toBe(40 - anchoEtiqueta - sufijo - 1 - 6 - 4)
       expect(nodos.some(x => x.type === 'Text' && x.text === '   sal')).toBe(false)
