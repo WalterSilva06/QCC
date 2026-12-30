@@ -1,4 +1,5 @@
 import type { On, SessionContextBreakdown, SessionMeasureInput } from 'claude-code'
+import type { Engine, Mounted } from 'claude-code/testing'
 
 export const AHORA = Date.parse('2026-10-09T15:00:00Z')
 
@@ -165,4 +166,141 @@ export function motorStore(on: On, inicial: Record<string, unknown> = {}) {
   on('store.keys', () => ({ value: [...guardados.keys()] }))
 
   return guardados
+}
+
+export const USO = { input_tokens: 1_000, output_tokens: 2_000, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 7_000 }
+
+/** El modelo bajo los plugins: responde sin chunks, con el uso dado y los campos extra de `extraUso`. */
+export function motorResponde(on: On, modelo: string, extraUso: Record<string, unknown> = {}) {
+  on('turn.step', async function* (_$, e) {
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: 'ok',
+      toolUses: [],
+      stopReason: 'end_turn',
+      usage: { ...USO, ...extraUso, model: modelo },
+    }
+  })
+}
+
+export async function paso($: Engine, modelo: string, effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max', agentId?: string) {
+  const s = $.turn.step({ turnId: 't', index: 0, model: modelo, messageCount: 1, ...(effort ? { effort } : {}), ...(agentId ? { agentId } : {}) })
+  for await (const _ of s) {
+    // sin chunks
+  }
+  await esperar()
+
+  return s.result
+}
+
+export type Ui = Mounted<'terminal', 'Pane'>
+
+export const textosDe = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+
+/** El `turn.step` simulado: un subagente sigue pidiendo herramienta hasta que su id entra en `terminan`. */
+export function simularPasos(on: On, terminan: Set<string>) {
+  on('turn.step', async function* (_$, e) {
+    const pide = e.agentId !== undefined && !terminan.has(e.agentId)
+
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: 'ok',
+      toolUses: pide ? [{ name: 'Read', input: {} }] : [],
+      stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
+      usage: { ...USO, model: e.model },
+    }
+  })
+}
+
+/**
+ * El modelo bajo los plugins, con control: cada petición espera la compuerta de quien la hace
+ * (`principal` o su `agentId`), y puede pedir una herramienta o fallar.
+ */
+export function motorControlado(on: On, modelo: string) {
+  const compuertas = new Map<string, Promise<void>>()
+  const pidenHerramienta = new Set<string>()
+  const fallan = new Set<string>()
+  on('turn.step', async function* (_$, e) {
+    const quien = e.agentId ?? 'principal'
+    await compuertas.get(quien)
+    if (fallan.has(quien)) throw new Error('modelo caído')
+    const pide = pidenHerramienta.has(quien)
+
+    return {
+      turnId: e.turnId,
+      index: e.index,
+      answer: '',
+      toolUses: pide ? [{ name: 'Read', input: {} }] : [],
+      stopReason: pide ? ('tool_use' as const) : ('end_turn' as const),
+      usage: { ...USO, model: modelo },
+    }
+  })
+
+  /** Cierra la compuerta de `quien`; devuelve cómo abrirla. */
+  function detener(quien: string): () => void {
+    let abrir: () => void = () => undefined
+    compuertas.set(quien, new Promise<void>(r => (abrir = r)))
+
+    return abrir
+  }
+
+  return { detener, pidenHerramienta, fallan }
+}
+
+export type NodoDeBarra = { type: string; text?: string | undefined; props: Record<string, unknown> }
+
+/** Un tramo de barra: solo `█`, o los espacios con fondo de lo vacío. */
+export const esBarraDeFila = (n: NodoDeBarra) => n.type === 'Text' && (/^█+$/.test(n.text ?? '') || n.props.backgroundColor === FONDO_VACIO)
+
+/** El color de un tramo de barra (el fondo, en lo vacío) y su texto. */
+export const tramoDeBarra = (n: NodoDeBarra) => [n.props.color ?? n.props.backgroundColor, n.text]
+
+/** Las celdas `[llenas, vacías]` de la barra de cada fila cuya clave empieza con `prefijo`. */
+export function celdasDeBarras(nodos: (NodoDeBarra & { key?: unknown })[], prefijo: string): [number, number][] {
+  const filas: [number, number][] = []
+  for (const n of nodos) {
+    if (n.type === 'Box' && String(n.key).startsWith(prefijo)) filas.push([0, 0])
+    const fila = filas[filas.length - 1]
+    if (fila !== undefined && esBarraDeFila(n)) fila[n.props.backgroundColor === FONDO_VACIO ? 1 : 0] += (n.text ?? '').length
+  }
+
+  return filas
+}
+
+/**
+ * Los `color` de los glifos de actividad seguidos que siguen a la etiqueta de la fila, en orden (el del principal primero).
+ * La etiqueta se compara sin el relleno final; principal y subagente del mismo modelo y esfuerzo
+ * van unidos en una sola fila de «Esta sesión», así que la etiqueta es única.
+ */
+export async function coloresDe(ui: Ui, etiqueta: string): Promise<unknown[]> {
+  const arbol = await ui.findAll({})
+  const i = arbol.findIndex(n => n.type === 'Text' && (n.text ?? '').trimEnd() === etiqueta)
+  const colores: unknown[] = []
+  let j = i + 1
+  while (i !== -1 && arbol[j]?.type === 'Text' && /^ [●◐○]$/.test(arbol[j]?.text ?? '')) colores.push(arbol[j++]?.props.color)
+
+  return colores
+}
+
+/** El `color` del primer glifo de actividad de la fila con esa etiqueta (el del principal si la fila lo tiene). */
+export async function colorDe(ui: Ui, etiqueta: string): Promise<unknown> {
+  return (await coloresDe(ui, etiqueta))[0]
+}
+
+/** Los glifos de actividad seguidos que siguen a la etiqueta de la fila, en orden (el del principal primero). */
+export async function glifosDe(ui: Ui, etiqueta: string): Promise<string[]> {
+  const arbol = await ui.findAll({})
+  const i = arbol.findIndex(n => n.type === 'Text' && (n.text ?? '').trimEnd() === etiqueta)
+  const glifos: string[] = []
+  let j = i + 1
+  while (i !== -1 && arbol[j]?.type === 'Text' && /^ [●◐○]$/.test(arbol[j]?.text ?? '')) glifos.push(arbol[j++]?.text ?? '')
+
+  return glifos
+}
+
+/** El primer glifo de actividad de la fila con esa etiqueta (el del principal si la fila lo tiene). */
+export async function glifoDe(ui: Ui, etiqueta: string): Promise<string | undefined> {
+  return (await glifosDe(ui, etiqueta))[0]
 }
