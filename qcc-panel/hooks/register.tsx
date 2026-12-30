@@ -39,9 +39,7 @@ import {
   PREFIJO,
   PREFIJO_ARCHIVO,
   RETENCION_MS,
-  anotar,
   archivar,
-  clave,
   comoArchivo,
   comoRegistro,
   compararAnterior,
@@ -64,15 +62,11 @@ import {
   resumir,
   terminarPeticion,
 } from './consumo'
-import type { NivelEsfuerzo, Registro, Uso } from './consumo'
+import type { Registro } from './consumo'
 import { cabeceraFlujos, comando as comandoFlujos, leerCorridas, resumenFlujos, rutaRegistros } from './flujos'
 import {
   PREFIJO_META,
-  anotarLimites,
-  anotarRespuesta,
   comoMeta,
-  cuentaDe,
-  proyectoDe,
   respuestasDesde,
 } from './historial'
 import type { Meta } from './historial'
@@ -82,6 +76,7 @@ import { dibujarInicio } from './pestana-inicio'
 import { dibujarAgentes, dibujarFlujos } from './pestanas'
 import { piezas } from './piezas'
 import { comando as comandoRecuperar, leerRecuperado } from './recuperar'
+import { anotarMetadatosLimites, anotarUso, archivarStore, cuentaActual, enFila } from './store'
 
 const PANEL = 'qcc-panel'
 const COLUMNAS = 40
@@ -138,89 +133,12 @@ const PREF_PERIODO = 'prefs:periodo'
 /** Color del tramo de subagentes en las tablas («Esta sesión» y «Consumo»). */
 const COLOR_SUB = 'purple_FOR_SUBAGENTS_ONLY'
 
-// Las escrituras al store van en fila: el hilo principal y los subagentes responden a la vez.
-let cola: Promise<unknown> = Promise.resolve()
-
-function enFila<T>(trabajo: () => Promise<T>): Promise<T> {
-  const hecho = cola.then(trabajo)
-  cola = hecho.catch(() => undefined)
-
-  return hecho
-}
-
 // La relectura del consumo corre en segundo plano: una en curso y como mucho una pendiente.
 let releyendo = false
 let otraRelectura = false
 
 /** Si la última respuesta no se pudo anotar: una racha de fallos avisa una sola vez. */
 let fallaAnotar = false
-
-/** La cuenta de este proceso (`CLAUDE_CONFIG_DIR`); `.claude` si falla. */
-async function cuentaActual($: EngineInterface): Promise<string> {
-  try {
-    return cuentaDe(await $.env.get('CLAUDE_CONFIG_DIR'))
-  } catch {
-    return '.claude'
-  }
-}
-
-/** El último segmento de la raíz de la sesión; `''` si falla. */
-async function proyectoActual($: EngineInterface): Promise<string> {
-  try {
-    return proyectoDe(await $.session.root())
-  } catch {
-    return ''
-  }
-}
-
-/**
- * Una clave por sesión: dos terminales abiertas no se pisan la misma clave.
- * Se cuenta todo lo que la API informó, hilo principal y subagentes.
- */
-async function anotarUso(
-  $: EngineInterface,
-  modelo: string,
-  nivel: NivelEsfuerzo,
-  subagente: boolean,
-  uso: Uso,
-) {
-  await enFila(async () => {
-    const id = await $.session.id()
-    const k = `${PREFIJO}${id}`
-    const t = await $.clock.now()
-    const antes = comoRegistro(await $.store.get(k))
-    await $.store.set(k, anotar(antes, t, clave(modelo, nivel, subagente), uso))
-    try {
-      const kMeta = `${PREFIJO_META}${id}`
-      const meta = anotarRespuesta(comoMeta(await $.store.get(kMeta)), t, await cuentaActual($), await proyectoActual($))
-      await $.store.set(kMeta, meta)
-    } catch {
-      // Sin metadatos el consumo sigue igual.
-    }
-  })
-  releerEnFondo($)
-}
-
-/** Anota los límites medidos en los metadatos de la sesión cuando cambian. Nunca rechaza. */
-async function anotarMetadatosLimites($: EngineInterface, limites: readonly SessionRateLimit[]) {
-  try {
-    await enFila(async () => {
-      const id = await $.session.id()
-      const kMeta = `${PREFIJO_META}${id}`
-      const t = await $.clock.now()
-      const m = anotarLimites(
-        comoMeta(await $.store.get(kMeta)),
-        t,
-        await cuentaActual($),
-        await proyectoActual($),
-        limites,
-      )
-      if (m !== null) await $.store.set(kMeta, m)
-    })
-  } catch {
-    // Sin metadatos los límites siguen midiendo.
-  }
-}
 
 /**
  * Suma todas las sesiones del store (lee también lo que otras terminales escribieron)
@@ -494,38 +412,6 @@ async function marcarActividad($: EngineInterface, cambio: (a: Actividad, t: num
   } catch {
     // Sin seguimiento los glifos de actividad quedan como estaban.
   }
-}
-
-/**
- * Lo de hace más de 15 días se archiva por día en `archivo:AAAA-MM:<sesión>`: la semana del límite nunca
- * mira tan atrás. La clave lleva la sesión para que dos terminales no se pisen: `enFila` solo ordena este proceso.
- */
-async function archivarStore($: EngineInterface) {
-  await enFila(async () => {
-    const corte = inicioDeDia((await $.clock.now()) - RETENCION_MS)
-    for (const k of await $.store.keys()) {
-      if (!k.startsWith(PREFIJO)) continue
-      const id = k.slice(PREFIJO.length)
-      const registro = comoRegistro(await $.store.get(k))
-      const { dias } = archivar(registro, corte)
-      if (Object.keys(dias).length === 0) continue
-      const porMes = new Map<string, Registro>()
-      for (const [dia, porClave] of Object.entries(dias)) {
-        const mes = mesDe(Number(dia))
-        porMes.set(mes, { ...(porMes.get(mes) ?? {}), [dia]: porClave })
-      }
-      for (const [mes, diasDelMes] of porMes) {
-        const kArchivo = `${PREFIJO_ARCHIVO}${mes}:${id}`
-        const archivo = comoArchivo(await $.store.get(kArchivo))
-        archivo[id] = { ...(archivo[id] ?? {}), ...diasDelMes }
-        await $.store.set(kArchivo, archivo)
-      }
-      // Se relee justo antes de escribir: otra terminal puede haber anotado mientras se archivaba.
-      const { quedan } = archivar(comoRegistro(await $.store.get(k)), corte)
-      if (quedan === null) await $.store.delete(k)
-      else await $.store.set(k, quedan)
-    }
-  })
 }
 
 /**
@@ -1354,6 +1240,7 @@ export const register: Register = on => {
       const uso = r.usage
       try {
         await anotarUso($, r.usage.model || e.model, e.effort, e.agentId !== undefined, r.usage)
+        releerEnFondo($)
         fallaAnotar = false
       } catch {
         // Perder una cuenta es mejor que frenar la respuesta.
