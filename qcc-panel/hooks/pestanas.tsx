@@ -7,7 +7,7 @@ import { TOPE_ARCHIVOS, resumenAgentes } from './agentes'
 import { haceCuanto, lineasFlujo, partirFallo } from './flujos'
 import type { ResumenFlujo } from './flujos'
 
-type Ui = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text'>
+export type Ui = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text'>
 
 /** La tarjeta del render: borde redondeado del color de su sección y un hueco de 1 a cada lado. */
 type Tarjeta = (clave: string, color: Color, contenido: JSX.Element) => JSX.Element
