@@ -97,16 +97,20 @@ test('cortaLimite corta en el 5.º intento seguido, aunque el evento llegue part
   assert.equal(corta(evento.slice(40)), true)
 })
 
-test('la cola acepta más partes que el tope, no lo pasa y lanza la siguiente apenas termina una', async () => {
+test('la cola acepta más partes que el tope, no lo pasa y lanza la siguiente apenas termina una', { timeout: 10_000 }, async () => {
   let corriendo = 0
   let maximo = 0
   const eventos = []
+  let soltar
+  const ultima = new Promise((r) => { soltar = r })
   const ejecutar = async (args) => {
     const id = idDe(args)
     eventos.push(`+${id}`)
+    if (id === '30') soltar()
     maximo = Math.max(maximo, ++corriendo)
-    // La 1 dura lo que todas las demás: la cola no espera a que termine una tanda.
-    await new Promise((r) => setTimeout(r, id === '1' ? 400 : 5))
+    // La 1 no termina hasta que se lanza la 30: la cola no espera a que termine una tanda.
+    if (id === '1') await ultima
+    else await new Promise((r) => setTimeout(r, 5))
     corriendo--
     eventos.push(`-${id}`)
     return bien()
