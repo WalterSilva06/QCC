@@ -144,3 +144,25 @@ export const WINDOWS = [
     '@($s.Windows()) | Where-Object { -not $_.Visible -and $(try { $_.Document.Folder.Self.Path -eq $p } catch { $false }) } | ForEach-Object { $_.Quit() }; ' +
     '$s.Open($p)',
 ]
+
+/** Deja correr las promesas pendientes del motor de prueba (la petición en curso avanza hasta su compuerta). */
+export const esperar = () => new Promise<void>(r => setTimeout(r, 25))
+
+/** El store de prueba con su contenido a la vista: devuelve el mapa para leer lo que el panel guardó. */
+export function motorStore(on: On, inicial: Record<string, unknown> = {}) {
+  const guardados = new Map<string, unknown>(Object.entries(inicial))
+  on('store.get', (_$, e) => ({ value: guardados.get(e.key) }))
+  on('store.set', (_$, e) => {
+    guardados.set(e.key, e.value)
+
+    return { value: undefined }
+  })
+  on('store.delete', (_$, e) => {
+    guardados.delete(e.key)
+
+    return { value: undefined }
+  })
+  on('store.keys', () => ({ value: [...guardados.keys()] }))
+
+  return guardados
+}

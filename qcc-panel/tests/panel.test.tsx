@@ -3,7 +3,6 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 
 import { TOPE_AGENTES } from '../hooks/agentes'
-import { rutaLimites, snapshotLimites } from '../hooks/limites'
 import { barra, lineaContexto } from '../hooks/formato'
 import {
   anotar,
@@ -30,8 +29,10 @@ import {
   PANE_ANCHO,
   PANE_40,
   WINDOWS,
+  esperar,
   motorCarpeta,
   motorMide,
+  motorStore,
   motorUsa,
 } from './comun'
 
@@ -1899,9 +1900,6 @@ function simularPasos(on: On, terminan: Set<string>) {
   })
 }
 
-/** Deja correr las promesas pendientes del motor de prueba (la petición en curso avanza hasta su compuerta). */
-const esperar = () => new Promise<void>(r => setTimeout(r, 25))
-
 /**
  * El modelo bajo los plugins, con control: cada petición espera la compuerta de quien la hace
  * (`principal` o su `agentId`), y puede pedir una herramienta o fallar.
@@ -2334,25 +2332,6 @@ describe('actividad en el panel', () => {
     await ui.unmount()
   })
 })
-
-/** El store de prueba con su contenido a la vista: devuelve el mapa para leer lo que el panel guardó. */
-function motorStore(on: On, inicial: Record<string, unknown> = {}) {
-  const guardados = new Map<string, unknown>(Object.entries(inicial))
-  on('store.get', (_$, e) => ({ value: guardados.get(e.key) }))
-  on('store.set', (_$, e) => {
-    guardados.set(e.key, e.value)
-
-    return { value: undefined }
-  })
-  on('store.delete', (_$, e) => {
-    guardados.delete(e.key)
-
-    return { value: undefined }
-  })
-  on('store.keys', () => ({ value: [...guardados.keys()] }))
-
-  return guardados
-}
 
 describe('pestañas y agentes en el panel', () => {
   /** El motor bajo los plugins: el turno responde tal cual; `Agent` espera su compuerta y puede fallar. */
@@ -3344,184 +3323,6 @@ describe('pestañas y agentes en el panel', () => {
     abrir.B()
     abrir.C()
     await Promise.all(Object.values(vuelos))
-    await ui.unmount()
-  })
-})
-
-describe('límites', () => {
-  /** El motor bajo el panel: `node` responde la carpeta personal; `llamadas.node` cuenta cuántas veces se pidió. */
-  function motorLimites(on: On) {
-    mock.clock(on, { now: AHORA })
-    motorMide(on)
-    motorUsa(on)
-    on('session.id', () => ({ value: 's1' }))
-    motorStore(on)
-    const llamadas = { node: 0 }
-    on('process.run', () => {
-      llamadas.node++
-
-      return { value: { exitCode: 0, stdout: 'C:\\Users\\x\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-    })
-
-    return { llamadas }
-  }
-
-  test('cada medición escribe el snapshot de límites en la carpeta de la cuenta, sin repetirlo si no cambió', async ($, on) => {
-    const { llamadas } = motorLimites(on)
-    const config = { valor: 'C:\\Users\\x\\.claude-cuenta2' as string | undefined }
-    on('env.get', () => ({ value: config.valor }))
-    const escritos: { path: string; text: string }[] = []
-    on('fs.write', (_$, e) => {
-      escritos.push({ path: e.path, text: e.text })
-
-      return { value: undefined }
-    })
-
-    await $.session.measure(MEDIDA)
-    await esperar()
-    expect(escritos).toHaveLength(1)
-    expect(escritos[0]?.path).toBe('C:\\Users\\x\\.claude-cuenta2\\qcc-limites.json')
-    expect(JSON.parse(escritos[0]?.text ?? '')).toEqual({
-      t: new Date(AHORA).toISOString(),
-      seven_day: { pct: 61, resetsAt: '2026-10-11T12:00:00Z' },
-      five_hour: { pct: 23, resetsAt: '2026-10-09T17:10:00Z' },
-    })
-    // Los mismos límites en el mismo minuto: no se reescribe.
-    await $.session.measure(MEDIDA)
-    await esperar()
-    expect(escritos).toHaveLength(1)
-    // Cambió el % de 5 h: se escribe; sin CLAUDE_CONFIG_DIR va a `<home>/.claude`.
-    config.valor = undefined
-    await $.session.measure({ ...MEDIDA, rateLimits: [{ kind: 'five_hour', percentUsed: 24, resetsAt: '2026-10-09T17:10:00Z' }] })
-    await esperar()
-    expect(escritos.map(e => e.path)).toEqual(['C:\\Users\\x\\.claude-cuenta2\\qcc-limites.json', 'C:\\Users\\x\\.claude\\qcc-limites.json'])
-    expect(JSON.parse(escritos[1]?.text ?? '')).toEqual({ t: new Date(AHORA).toISOString(), five_hour: { pct: 24, resetsAt: '2026-10-09T17:10:00Z' } })
-    expect(llamadas.node).toBe(1)
-    // Sin límites (sin suscripción o antes de la 1.ª respuesta) no se escribe nada: /impl anota «s/d».
-    await $.session.measure({ ...MEDIDA, rateLimits: [] })
-    await esperar()
-    expect(escritos).toHaveLength(2)
-  })
-
-  test('si la medida no se puede guardar, los límites se escriben igual', async ($, on) => {
-    motorLimites(on)
-    on('env.get', () => ({ value: 'C:\\Users\\x\\.claude-cuenta3' }))
-    const escritos: { path: string; text: string }[] = []
-    on('fs.write', (_$, e) => {
-      escritos.push({ path: e.path, text: e.text })
-
-      return { value: undefined }
-    })
-    const fallos = { n: 0 }
-    on('state.set', (_$, e, next) => {
-      if (e.plugin === 'panel' && e.key === 'medida') {
-        fallos.n++
-        // Un hook que lanza el motor lo salta; con una versión vieja `update` rechaza.
-        return { value: { isSet: false, version: 99 } }
-      }
-
-      return next(e)
-    })
-
-    const r = await $.session.measure({ ...MEDIDA, rateLimits: [{ kind: 'five_hour', percentUsed: 37, resetsAt: '2026-10-09T17:10:00Z' }] })
-    await esperar()
-    expect(fallos.n).toBeGreaterThan(0)
-    expect(escritos).toHaveLength(1)
-    expect(escritos[0]?.path).toBe('C:\\Users\\x\\.claude-cuenta3\\qcc-limites.json')
-    expect(JSON.parse(escritos[0]?.text ?? '')).toMatchObject({ five_hour: { pct: 37 } })
-    expect(r.changed).toEqual(['context', 'rateLimits'])
-  })
-
-  test('snapshotLimites y rutaLimites: el archivo que lee /impl, en la carpeta de la cuenta', () => {
-    const t = Date.parse('2026-11-10T12:00:00.000Z')
-    expect(snapshotLimites(MEDIDA.rateLimits, t)).toEqual({
-      t: '2026-11-10T12:00:00.000Z',
-      seven_day: { pct: 61, resetsAt: '2026-10-11T12:00:00Z' },
-      five_hour: { pct: 23, resetsAt: '2026-10-09T17:10:00Z' },
-    })
-    // Cada ventana por separado; el límite de gasto no va; sin ninguna, null (nunca ceros).
-    expect(snapshotLimites([{ kind: 'five_hour', percentUsed: 7.5 }, { kind: 'spend_limit', percentUsed: 120 }], t)).toEqual({ t: '2026-11-10T12:00:00.000Z', five_hour: { pct: 7.5, resetsAt: undefined } })
-    expect(snapshotLimites([], t)).toBeNull()
-    expect(snapshotLimites([{ kind: 'spend_limit', percentUsed: 3 }], t)).toBeNull()
-    expect(rutaLimites('C:\\Users\\x', 'C:\\Users\\x\\.claude-cuenta1\\')).toBe('C:\\Users\\x\\.claude-cuenta1\\qcc-limites.json')
-    expect(rutaLimites('C:\\Users\\x')).toBe('C:\\Users\\x\\.claude\\qcc-limites.json')
-    expect(rutaLimites('/home/x/', '')).toBe('/home/x/.claude/qcc-limites.json')
-    expect(rutaLimites('', '/cfg/b')).toBe('/cfg/b/qcc-limites.json')
-    expect(rutaLimites('  ')).toBeNull()
-  })
-
-  test('límite vencido con otro vigente: la cifra vencida es «—» en subtle, el borde sigue al vigente y el título va en success', async ($, on) => {
-    motorLimites(on)
-    await $.session.measure({
-      ...MEDIDA,
-      rateLimits: [
-        { kind: 'five_hour', percentUsed: 100, resetsAt: '2026-10-09T14:00:00Z' },
-        { kind: 'seven_day', percentUsed: 20, resetsAt: '2026-10-11T12:00:00Z' },
-      ],
-    })
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    const arbol = await ui.findAll({})
-    const cinco = arbol.findIndex(n => n.type === 'Box' && n.key === 'limite-five_hour')
-    const semana = arbol.findIndex(n => n.type === 'Box' && n.key === 'limite-seven_day')
-    const filaCinco = arbol.slice(cinco + 1, semana).filter(n => n.type === 'Text')
-    const filaSemana = arbol.slice(semana + 1).filter(n => n.type === 'Text')
-
-    expect(filaCinco[0]?.text).toBe('5h    ')
-    expect(filaCinco[1]?.text).toBe(barra(0, 12))
-    expect(filaCinco[1]?.props.backgroundColor).toBe(FONDO_VACIO)
-    expect(filaCinco.find(n => n.text === '   —')?.props.color).toBe('subtle')
-    expect(filaCinco.find(n => n.text === ' ya reinició')?.props.dimColor).toBe(true)
-    expect(filaCinco.some(n => (n.text ?? '').includes('100%'))).toBe(false)
-
-    expect(filaSemana[0]?.text).toBe('sem   ')
-    expect(filaSemana.find(n => n.text === ' 20%')?.props.color).toBe('success')
-    expect(filaSemana.some(n => n.text === ' 1 d 21 h')).toBe(true)
-    expect(arbol.find(n => n.type === 'Text' && n.text === 'LÍMITES')?.props.color).toBe('success')
-    expect(arbol.find(n => n.type === 'Box' && n.key === 'tarjeta-limites')?.props.borderColor).toBe('success')
-    await ui.unmount()
-  })
-
-  test('todos los límites vencidos: el título y el borde de LÍMITES van en subtle', async ($, on) => {
-    motorLimites(on)
-    await $.session.measure({
-      ...MEDIDA,
-      rateLimits: [
-        { kind: 'five_hour', percentUsed: 100, resetsAt: '2026-10-09T14:00:00Z' },
-        { kind: 'seven_day', percentUsed: 20, resetsAt: '2026-10-09T14:30:00Z' },
-      ],
-    })
-
-    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
-    const arbol = await ui.findAll({})
-
-    expect(arbol.find(n => n.type === 'Text' && n.text === 'LÍMITES')?.props.color).toBe('subtle')
-    expect(arbol.find(n => n.type === 'Box' && n.key === 'tarjeta-limites')?.props.borderColor).toBe('subtle')
-    expect(arbol.filter(n => n.type === 'Text' && n.text === '   —').every(n => n.props.color === 'subtle')).toBe(true)
-    await ui.unmount()
-  })
-
-  test('en línea: un límite vencido muestra «—» y «(ya reinició)», y el semanal conserva su cuenta', async ($, on) => {
-    motorLimites(on)
-    await $.session.measure({
-      ...MEDIDA,
-      rateLimits: [
-        { kind: 'five_hour', percentUsed: 100, resetsAt: '2026-10-09T14:00:00Z' },
-        { kind: 'seven_day', percentUsed: 20, resetsAt: '2026-10-11T12:00:00Z' },
-      ],
-    })
-
-    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
-    const fila = await ui.find({ type: 'Text', text: /ctx 54%/ })
-
-    expect(fila?.text).toContain('5h — (ya reinició)')
-    expect(fila?.text).not.toContain('100%')
-    expect(fila?.text).toContain('sem 20% (en 1 d 21 h)')
-
-    const arbol = await ui.findAll({})
-    const guion = arbol.find(n => n.type === 'Text' && n.text === '—')
-
-    expect(guion?.props.color).toBe('subtle')
     await ui.unmount()
   })
 })
@@ -4842,125 +4643,5 @@ describe('opencode en el panel', () => {
     expect(JSON.stringify([...guardados])).not.toMatch(deOtro)
     expect(escritos.length).toBeGreaterThan(0)
     expect(JSON.stringify(escritos)).not.toMatch(deOtro)
-  })
-})
-
-describe('/panel con pestaña', () => {
-  const agenteOpencode = {
-    id: 'ses_1',
-    titulo: 'Arreglo',
-    modelo: 'DeepSeek 4.1',
-    esfuerzo: 'medium',
-    desde: AHORA,
-    estado: 'corriendo' as const,
-    salida: 0,
-    total: 0,
-  }
-
-  function preparar(on: On, inicial: Record<string, unknown> = {}, abrir: () => { isPlaced: boolean } = () => ({ isPlaced: true })) {
-    mock.clock(on, { now: AHORA })
-    motorMide(on)
-    motorUsa(on)
-    on('session.id', () => ({ value: 's1' }))
-    const guardados = motorStore(on, inicial)
-    const abiertos: unknown[] = []
-    on('ui.open', (_$, e) => {
-      abiertos.push(e.id)
-
-      return { value: abrir() }
-    })
-
-    return { guardados, abiertos }
-  }
-
-  test('/panel « Consumo » abre el panel en Consumo y lo guarda', async ($, on) => {
-    const { guardados, abiertos } = preparar(on)
-
-    const r = await $.command.run({ command: 'panel', args: ' Consumo ' })
-    expect(r.text).toBe('Panel de uso abierto.')
-    expect(abiertos).toEqual(['qcc-panel'])
-    expect(guardados.get('prefs:pestana')).toBe('consumo')
-    await esperar()
-
-    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-    const boton = await ui.find({ type: 'Button', key: 'pestana-consumo' })
-    expect(boton?.props.variant).toBe('primary')
-    const inicio = await ui.find({ type: 'Button', key: 'pestana-inicio' })
-    expect(inicio?.props.variant).toBeUndefined()
-    await ui.unmount()
-  })
-
-  test('/panel flujos y /panel inicio eligen su pestaña y la guardan', async ($, on) => {
-    const { guardados } = preparar(on)
-
-    const flujos = await $.command.run({ command: 'panel', args: 'flujos' })
-    expect(flujos.text).toBe('Panel de uso abierto.')
-    expect(guardados.get('prefs:pestana')).toBe('flujos')
-    await esperar()
-
-    const inicio = await $.command.run({ command: 'panel', args: 'inicio' })
-    expect(inicio.text).toBe('Panel de uso abierto.')
-    expect(guardados.get('prefs:pestana')).toBe('inicio')
-  })
-
-  test('/panel sin argumento conserva la pestaña guardada', async ($, on) => {
-    const { guardados } = preparar(on, { 'prefs:pestana': 'consumo' })
-
-    const r = await $.command.run({ command: 'panel', args: '' })
-    expect(r.text).toBe('Panel de uso abierto.')
-    expect(guardados.get('prefs:pestana')).toBe('consumo')
-  })
-
-  test('/panel consumo con la terminal angosta elige la pestaña y pide ensanchar', async ($, on) => {
-    const { guardados } = preparar(on, {}, () => ({ isPlaced: false }))
-
-    const r = await $.command.run({ command: 'panel', args: 'consumo' })
-    expect(r.text).toBe('Panel de uso: ensancha la terminal para verlo.')
-    expect(guardados.get('prefs:pestana')).toBe('consumo')
-    await esperar()
-  })
-
-  test('/panel consumo no cambia la pestaña si abrir falla', async ($, on) => {
-    const { guardados } = preparar(on, { 'prefs:pestana': 'flujos' }, () => {
-      throw new Error('sin panel')
-    })
-
-    const r = await $.command.run({ command: 'panel', args: 'consumo' })
-    expect(r.text).toBe('No se pudo abrir el panel de uso. Vuelve a escribir /panel.')
-    expect(guardados.get('prefs:pestana')).toBe('flujos')
-  })
-
-  test('/panel agentes sin agentes avisa y no abre ni cambia la pestaña', async ($, on) => {
-    const { guardados, abiertos } = preparar(on, { 'prefs:pestana': 'consumo' })
-
-    const r = await $.command.run({ command: 'panel', args: 'agentes' })
-    expect(r.text).toBe('Todavía no hay agentes en esta sesión: la pestaña Agentes sale con el primero.')
-    expect(abiertos).toEqual([])
-    expect(guardados.get('prefs:pestana')).toBe('consumo')
-  })
-
-  test('/panel agentes con un agente de Claude abre y guarda Agentes', async ($, on) => {
-    const { guardados, abiertos } = preparar(on)
-    on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'ag-1' }))
-    await $.agent.spawn({ tool_use_id: 'tu-1', prompt: 'prueba', description: 'Algo', subagentType: 'impl-o:qcc-trabajador' })
-
-    const r = await $.command.run({ command: 'panel', args: 'agentes' })
-    expect(r.text).toBe('Panel de uso abierto.')
-    expect(abiertos).toEqual(['qcc-panel'])
-    expect(guardados.get('prefs:pestana')).toBe('agentes')
-  })
-
-  test('/panel agentes con solo un agente de opencode abre y guarda Agentes', async ($, on) => {
-    const { guardados, abiertos } = preparar(on)
-    on('state.get', (_$, e, next) =>
-      e.plugin === 'panel-opencode' && e.key === 'datos'
-        ? { value: { value: { registro: {}, sesion: {}, agentes: [agenteOpencode] }, version: 1 } }
-        : next(e),
-    )
-
-    const r = await $.command.run({ command: 'panel', args: 'agentes' })
-    expect(r.text).toBe('Panel de uso abierto.')
-    expect(abiertos).toEqual(['qcc-panel'])
-    expect(guardados.get('prefs:pestana')).toBe('agentes')
   })
 })
