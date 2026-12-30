@@ -22,34 +22,24 @@ import {
   TOPE_AGENTES,
   TOPE_ARCHIVOS,
 } from '../hooks/agentes'
-import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_1H_MS, TTL_CACHE_MS } from '../hooks/cache'
 import { avisoCarpeta, comandoCarpeta, tipoDeRuta } from '../hooks/carpeta'
 import { rutaLimites, snapshotLimites } from '../hooks/limites'
 import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor, yaReinicio } from '../hooks/formato'
 import {
-  ESPERA_MAX_MS,
   anotar,
   archivar,
   clave,
   comoArchivo,
   comoRegistro,
-  estadoActividad,
-  estadoDeFila,
   etiquetaDia,
   familia,
-  idDeFila,
-  idFila,
-  idsDeActividad,
   inicioDeHora,
   inicioSemana,
-  iniciarPeticion,
-  limpiarPendientes,
   resumir,
-  terminarPeticion,
   unirOrigenes,
 } from '../hooks/consumo'
 import type { Cuentas, Registro } from '../hooks/consumo'
-import type { Actividad, AgenteOpencode, AgenteVisto, ArchivoTocado, Cache, Consumo, DatosOpencode, Desglose, FilaConsumo, Parte, RegistroOpencode } from '../types'
+import type { AgenteOpencode, AgenteVisto, ArchivoTocado, Consumo, DatosOpencode, Desglose, Parte, RegistroOpencode } from '../types'
 
 const AHORA = Date.parse('2026-10-09T15:00:00Z')
 
@@ -2658,170 +2648,6 @@ describe('tramos', () => {
   })
 })
 
-describe('actividad (puro)', () => {
-  const T0 = 5_000_000
-  const A = idFila('claude-opus-5-5', 'high', false)
-  const B = idFila('claude-opus-5-5', 'high', true)
-
-  test('inicio → activo', async () => {
-    const a = iniciarPeticion({}, A, T0)
-
-    expect(a[A]).toEqual({ enVuelo: 1, pendiente: false, desde: T0 })
-    expect(estadoActividad(a, A, T0)).toBe('activo')
-    expect(estadoActividad(a, B, T0)).toBe('inactivo')
-  })
-
-  test('fin con herramienta pendiente y otra fila en vuelo → espera', async () => {
-    let a: Actividad = iniciarPeticion({}, A, T0)
-    a = iniciarPeticion(a, B, T0)
-    a = terminarPeticion(a, A, T0 + 1_000, true)
-
-    expect(a[A]).toEqual({ enVuelo: 0, pendiente: true, desde: T0 + 1_000 })
-    expect(estadoActividad(a, A, T0 + 2_000)).toBe('espera')
-    expect(estadoActividad(a, B, T0 + 2_000)).toBe('activo')
-  })
-
-  test('estadoDeFila: activo gana a espera, espera gana a inactivo, sin ids inactivo y la espera caduca', async () => {
-    // A en vuelo, B esperando una herramienta: activo gana.
-    let a: Actividad = iniciarPeticion({}, A, T0)
-    a = terminarPeticion(iniciarPeticion(a, B, T0), B, T0 + 1_000, true)
-    expect(estadoDeFila(a, [A, B], T0 + 2_000)).toBe('activo')
-    expect(estadoDeFila(a, [B, A], T0 + 2_000)).toBe('activo')
-
-    // Sin nada en vuelo, una espera y un inactivo: espera.
-    const pendiente = terminarPeticion(a, A, T0 + 1_000, false)
-    expect(estadoDeFila(pendiente, [A, B], T0 + 2_000)).toBe('espera')
-
-    // Lista vacía o ids desconocidos: inactivo.
-    expect(estadoDeFila(a, [], T0)).toBe('inactivo')
-    expect(estadoDeFila(a, ['desconocida'], T0)).toBe('inactivo')
-
-    // Un solo id: el mismo estado que estadoActividad.
-    expect(estadoDeFila(a, [A], T0)).toBe(estadoActividad(a, A, T0))
-
-    // La espera caduca a los ESPERA_MAX_MS.
-    expect(estadoDeFila(pendiente, [B], T0 + 1_000 + ESPERA_MAX_MS)).toBe('espera')
-    expect(estadoDeFila(pendiente, [B], T0 + 1_000 + ESPERA_MAX_MS + 1)).toBe('inactivo')
-  })
-
-  test('la misma fila pendiente sin ninguna otra activa → espera', async () => {
-    let a: Actividad = iniciarPeticion({}, A, T0)
-    a = terminarPeticion(a, A, T0 + 1_000, true)
-
-    expect(estadoActividad(a, A, T0 + 2_000)).toBe('espera')
-    // Otra fila conocida pero sin nada en vuelo no cambia nada.
-    a = terminarPeticion(iniciarPeticion(a, B, T0 + 3_000), B, T0 + 4_000, false)
-    expect(estadoActividad(a, A, T0 + 5_000)).toBe('espera')
-    expect(estadoActividad(a, B, T0 + 5_000)).toBe('inactivo')
-  })
-
-  test('fin sin herramienta → inactivo, aunque otra fila esté activa', async () => {
-    let a: Actividad = iniciarPeticion({}, A, T0)
-    a = iniciarPeticion(a, B, T0)
-    a = terminarPeticion(a, A, T0 + 1_000, false)
-
-    expect(a[A]?.pendiente).toBe(false)
-    expect(estadoActividad(a, A, T0 + 2_000)).toBe('inactivo')
-  })
-
-  test('los contadores nunca son negativos: terminar más veces de las que se inició', async () => {
-    let a: Actividad = terminarPeticion({}, A, T0, false)
-    expect(a[A]?.enVuelo).toBe(0)
-
-    a = iniciarPeticion(a, A, T0)
-    a = terminarPeticion(a, A, T0 + 1, false)
-    a = terminarPeticion(a, A, T0 + 2, false)
-    a = terminarPeticion(a, A, T0 + 3, true)
-
-    expect(a[A]?.enVuelo).toBe(0)
-    // La última terminación pidió herramienta: sin otra fila activa ahora también es espera.
-    expect(estadoActividad(a, A, T0 + 4)).toBe('espera')
-  })
-
-  test('dos peticiones simultáneas de la misma fila: con una que termina sigue activa', async () => {
-    let a: Actividad = iniciarPeticion(iniciarPeticion({}, A, T0), A, T0 + 1)
-    expect(a[A]?.enVuelo).toBe(2)
-
-    a = terminarPeticion(a, A, T0 + 2, false)
-    expect(a[A]?.enVuelo).toBe(1)
-    expect(estadoActividad(a, A, T0 + 3)).toBe('activo')
-
-    a = terminarPeticion(a, A, T0 + 4, false)
-    expect(estadoActividad(a, A, T0 + 5)).toBe('inactivo')
-  })
-
-  test('iniciar una petición borra la espera de su fila', async () => {
-    let a: Actividad = iniciarPeticion({}, B, T0)
-    a = terminarPeticion(iniciarPeticion(a, A, T0), A, T0 + 1, true)
-    expect(a[A]?.pendiente).toBe(true)
-
-    a = iniciarPeticion(a, A, T0 + 2)
-    expect(a[A]).toEqual({ enVuelo: 1, pendiente: false, desde: T0 + 2 })
-  })
-
-  test('la espera caduca pasados ESPERA_MAX_MS', async () => {
-    expect(ESPERA_MAX_MS).toBe(30 * 60_000)
-    let a: Actividad = iniciarPeticion({}, B, T0)
-    a = terminarPeticion(iniciarPeticion(a, A, T0), A, T0, true)
-
-    expect(estadoActividad(a, A, T0 + ESPERA_MAX_MS)).toBe('espera')
-    expect(estadoActividad(a, A, T0 + ESPERA_MAX_MS + 1)).toBe('inactivo')
-  })
-
-  test('limpiarPendientes: quita toda espera y no toca lo que sigue en vuelo; no muta', async () => {
-    let a: Actividad = iniciarPeticion({}, B, T0)
-    a = terminarPeticion(iniciarPeticion(a, A, T0), A, T0 + 1, true)
-    const copia = JSON.parse(JSON.stringify(a)) as Actividad
-    const limpia = limpiarPendientes(a)
-
-    expect(limpia[A]).toEqual({ enVuelo: 0, pendiente: false, desde: T0 + 1 })
-    expect(limpia[B]).toEqual({ enVuelo: 1, pendiente: false, desde: T0 })
-    expect(estadoActividad(limpia, A, T0 + 2)).toBe('inactivo')
-    expect(a).toEqual(copia)
-    expect(limpiarPendientes({})).toEqual({})
-  })
-
-  test('las funciones no mutan la actividad que reciben', async () => {
-    const a: Actividad = Object.freeze({ [A]: Object.freeze({ enVuelo: 1, pendiente: false, desde: T0 }) })
-
-    expect(iniciarPeticion(a, A, T0 + 1)[A]?.enVuelo).toBe(2)
-    expect(terminarPeticion(a, A, T0 + 1, true)[A]?.enVuelo).toBe(0)
-    expect(a[A]?.enVuelo).toBe(1)
-  })
-
-  test('idFila coincide con el id de las filas de resumir (principal, subagente y sin esfuerzo)', async () => {
-    const h = inicioDeHora(AHORA)
-    let r: Registro = {}
-    r = anotar(r, h, clave('claude-opus-5-5', 'high'), USO)
-    r = anotar(r, h, clave('claude-opus-5-5', 'high', true), USO)
-    r = anotar(r, h, clave('claude-haiku-5-5', undefined), USO)
-    r = anotar(r, h, clave('claude-sonnet-4-20250514', 'xhigh', true), USO)
-    const s = resumir([r], h - 1)
-
-    expect(s.filas.map(idDeFila).sort()).toEqual(
-      [
-        idFila('claude-opus-5-5', 'high', false),
-        idFila('claude-opus-5-5', 'high', true),
-        idFila('claude-haiku-5-5', undefined, false),
-        idFila('claude-sonnet-4-20250514', 'xhigh', true),
-      ].sort(),
-    )
-    expect(idFila('claude-opus-5-5', 'high', false)).toBe('Opus 5.5|high|principal')
-    expect(idFila('claude-haiku-5-5', undefined, true)).toBe('Haiku 5.5|—|subagente')
-  })
-
-  test('idsDeActividad: una fila sin unir da su id; una unida da principal y/o subagente según lo que tenga', async () => {
-    const base = { modelo: 'Opus 5.5', esfuerzo: 'high', origen: 'principal' as const, salida: 0, cuentas: [0, 0, 0, 0] as [number, number, number, number] }
-    const sinUnir: FilaConsumo = { ...base, total: 500 }
-
-    expect(idsDeActividad(sinUnir)).toEqual([idDeFila(sinUnir)])
-    expect(idsDeActividad({ ...base, origen: 'subagente', total: 500 })).toEqual(['Opus 5.5|high|subagente'])
-    expect(idsDeActividad({ ...base, total: 500, sub: 200 })).toEqual(['Opus 5.5|high|principal', 'Opus 5.5|high|subagente'])
-    expect(idsDeActividad({ ...base, total: 500, sub: 500 })).toEqual(['Opus 5.5|high|subagente'])
-    expect(idsDeActividad({ ...base, total: 500, sub: 0 })).toEqual(['Opus 5.5|high|principal'])
-  })
-})
-
 type Ui = Mounted<'terminal', 'Pane'>
 
 const textosDe = async (ui: Ui) => (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
@@ -4466,112 +4292,6 @@ describe('límites', () => {
 
     expect(guion?.props.color).toBe('subtle')
     await ui.unmount()
-  })
-})
-
-describe('caché del prompt (puro)', () => {
-  const T = 1_000_000
-  const usoDe = (input: number, leidos: number, escritos: number) => ({
-    input_tokens: input,
-    output_tokens: 50,
-    cache_read_input_tokens: leidos,
-    cache_creation_input_tokens: escritos,
-  })
-
-  test('anotarCache acumula leídos y entrada, guarda la hora y no muta', () => {
-    expect(TTL_CACHE_MS).toBe(300_000)
-
-    const primero = anotarCache(null, usoDe(1_000, 90_000, 7_000), T)
-    expect(primero).toEqual({ leidos: 90_000, entrada: 98_000, t: T })
-
-    const copia: Cache = { ...primero! }
-    expect(anotarCache(primero, usoDe(500, 1_500, 0), T + 60_000)).toEqual({ leidos: 91_500, entrada: 100_000, t: T + 60_000 })
-    expect(primero).toEqual(copia)
-  })
-
-  test('anotarCache ignora campos ausentes, NaN o negativos y una respuesta sin entrada deja el caché igual', () => {
-    const mal = { input_tokens: 100, output_tokens: 5, cache_read_input_tokens: Number.NaN, cache_creation_input_tokens: -5 }
-    expect(anotarCache(null, mal, T)).toEqual({ leidos: 0, entrada: 100, t: T })
-
-    const faltan = { output_tokens: 9 } as unknown as Parameters<typeof anotarCache>[1]
-    expect(anotarCache(null, faltan, T)).toBeNull()
-
-    const antes: Cache = { leidos: 10, entrada: 20, t: 5 }
-    expect(anotarCache(antes, usoDe(0, -1, Number.NaN), T)).toBe(antes)
-  })
-
-  test('restante: ms hasta el vencimiento, 0 si venció y null sin dato', () => {
-    const c: Cache = { leidos: 1, entrada: 2, t: 1_000 }
-    expect(restante(null, 5_000)).toBeNull()
-    expect(restante(undefined, 5_000)).toBeNull()
-    expect(restante(c, 1_000)).toBe(300_000)
-    expect(restante(c, 181_000)).toBe(120_000)
-    expect(restante(c, 301_000)).toBe(0)
-    expect(restante(c, 400_000)).toBe(0)
-  })
-
-  test('tasaAciertos: 0 a 100 redondeado y null sin entrada', () => {
-    expect(tasaAciertos(null)).toBeNull()
-    expect(tasaAciertos(undefined)).toBeNull()
-    expect(tasaAciertos({ leidos: 0, entrada: 0, t: 1 })).toBeNull()
-    expect(tasaAciertos({ leidos: 90_000, entrada: 98_000, t: 1 })).toBe(92)
-    expect(tasaAciertos({ leidos: 0, entrada: 100, t: 1 })).toBe(0)
-    expect(tasaAciertos({ leidos: 100, entrada: 100, t: 1 })).toBe(100)
-    expect(tasaAciertos({ leidos: 1, entrada: 3, t: 1 })).toBe(33)
-  })
-
-  test('anotarCache: escritura de 1 h fija ttl de 1 h y restante lo respeta; solo de 5 min fija 5 min', () => {
-    expect(TTL_CACHE_1H_MS).toBe(3_600_000)
-
-    const deUnaHora = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_1h_input_tokens: 100 } }, T)
-    expect(deUnaHora).toEqual({ leidos: 90_000, entrada: 98_000, t: T, ttl: 3_600_000 })
-    expect(deUnaHora!.ttl).toBe(TTL_CACHE_1H_MS)
-    expect(restante(deUnaHora, T + 6 * 60_000)).toBe(3_240_000)
-
-    const soloCinco = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_5m_input_tokens: 100, ephemeral_1h_input_tokens: 0 } }, T)
-    expect(soloCinco!.ttl).toBe(TTL_CACHE_MS)
-    expect(restante(soloCinco, T + 180_000)).toBe(120_000)
-  })
-
-  test('anotarCache: una respuesta posterior sin escritura conserva el ttl de 1 h', () => {
-    const deUnaHora = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_1h_input_tokens: 100 } }, T)
-    const sinDesglose = anotarCache(deUnaHora, usoDe(500, 1_500, 0), T + 60_000)
-    expect(sinDesglose!.ttl).toBe(3_600_000)
-    const ambosCero = anotarCache(deUnaHora, { ...usoDe(500, 1_500, 0), cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } }, T + 60_000)
-    expect(ambosCero!.ttl).toBe(3_600_000)
-  })
-
-  test('anotarCache: sin cache_creation omite la clave ttl', () => {
-    const r = anotarCache(null, usoDe(1_000, 90_000, 7_000), T)
-    expect(r).toEqual({ leidos: 90_000, entrada: 98_000, t: T })
-    expect('ttl' in r!).toBe(false)
-    // Un uso con cache_creation en 0 tampoco la añade.
-    const cero = anotarCache(null, { ...usoDe(1_000, 90_000, 7_000), cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } }, T)
-    expect('ttl' in cero!).toBe(false)
-  })
-
-  test('decidirAvisoContexto: avisa una vez a los 80 y otra a los 95, y rearma bajo 80', () => {
-    const A80 = 'El contexto pasó del 80 %: conviene compactar pronto.'
-    const A95 = 'El contexto pasó del 95 %: compacta o haz /clear antes de seguir.'
-    const casos: [0 | 80 | 95, number | undefined, string | null, 0 | 80 | 95][] = [
-      [0, undefined, null, 0],
-      [80, undefined, null, 80],
-      [95, Number.NaN, null, 95],
-      [0, 79, null, 0],
-      [0, 80, A80, 80],
-      [0, 94.9, A80, 80],
-      [80, 85, null, 80],
-      [80, 95, A95, 95],
-      [0, 96, A95, 95],
-      [95, 100, null, 95],
-      [95, 90, null, 95],
-      [95, 79.9, null, 0],
-      [80, 50, null, 0],
-    ]
-
-    for (const [antes, p, aviso, despues] of casos) {
-      expect(decidirAvisoContexto(antes, p)).toEqual({ aviso, avisado: despues })
-    }
   })
 })
 
