@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Color, EngineInterface, Register, SessionRateLimit, TurnStepResult } from 'claude-code'
+import type { EngineInterface, Register, SessionRateLimit, TurnStepResult } from 'claude-code'
 
 import type { Actividad, CorridaFlujo, DatosOpencode, Esfuerzo, FilaConsumo, Periodo, Pestana } from '../types'
 import {
@@ -28,19 +28,12 @@ import { rutaLimites, snapshotLimites } from './limites'
 import {
   aDesglose,
   aMedida,
-  falta,
-  lineaLimite,
-  nombreCorto,
   objeto,
   periodoValido,
   pestanaDeOrden,
   pestanaValida,
-  repartir,
   resumenContexto,
   tokens,
-  tono,
-  tonoCompactacion,
-  yaReinicio,
 } from './formato'
 import {
   PREFIJO,
@@ -83,6 +76,7 @@ import {
   respuestasDesde,
 } from './historial'
 import type { Meta } from './historial'
+import { dibujarEnLinea, dibujarMarco } from './marco'
 import { dibujarConsumo } from './pestana-consumo'
 import { dibujarInicio } from './pestana-inicio'
 import { dibujarAgentes, dibujarFlujos } from './pestanas'
@@ -134,9 +128,6 @@ const COLOR_ACTIVIDAD = { activo: 'success', espera: 'warning', inactivo: 'subtl
 
 /** Glifo de actividad de cada fila según su estado: activo (●), espera (◐) o inactivo (○). */
 const GLIFO_ACTIVIDAD = { activo: '●', espera: '◐', inactivo: '○' } as const
-
-/** El estado de toda la sesión en la cabecera del panel: el de la petición más activa de la sesión, tenga o no fila. */
-const TEXTO_ACTIVIDAD = { activo: '● trabajando', espera: '◐ esperando', inactivo: '○ en reposo' } as const
 
 /** La pestaña abierta. Fuera del prefijo `uso:`: el archivado y la suma del consumo no la tocan. */
 const PREF_PESTANA = 'prefs:pestana'
@@ -1497,152 +1488,36 @@ export const register: Register = on => {
     const nivel = esf === null ? '—' : esf.nivel
 
     if (e.props.placement === 'inline') {
-      const r = d === null ? null : resumenContexto(d)
-      const compacta = r !== null && r.compacta
-      const pctCtx = compacta ? r.porcentaje : m?.porcentaje
-
-      return (
-        <Text wrap="truncate-end">
-          {'ctx '}
-          <Text key="linea-ctx" color={pctCtx === undefined ? 'subtle' : compacta ? tonoCompactacion(pctCtx) : tono(pctCtx)}>
-            {pctCtx === undefined ? '—' : `${pctCtx}%`}
-          </Text>
-          {limites.flatMap(l => {
-            const hasta = l.resetsAt === undefined ? NaN : Date.parse(l.resetsAt)
-            const vencido = yaReinicio(hasta, t)
-            const reinicio = Number.isNaN(hasta) ? '' : ` (${falta(t, hasta)})`
-
-            return [
-              ` · ${nombreCorto(l.kind)} `,
-              <Text key={`linea-${l.kind}`} color={vencido ? 'subtle' : tono(l.percentUsed)}>
-                {vencido ? '—' : `${l.percentUsed}%`}
-              </Text>,
-              reinicio,
-            ]
-          })}
-          {` · esfuerzo ${nivel}`}
-        </Text>
-      )
+      return dibujarEnLinea({ Text }, { d, m, limites, nivel, t })
     }
 
-    /**
-     * Los botones de las pestañas, arriba de todo en todas las vistas, repartidos en filas según el ancho (cada uno mide `[ label ]`;
-     * las etiquetas son cortas para que las pestañas fijas quepan en una fila de 32 columnas).
-     */
-    const botones = [
-      { clave: 'pestana-inicio', pestana: 'inicio', hotkey: 'i', label: 'Inicio', alPulsar: () => elegirPestana($, 'inicio') },
-      { clave: 'pestana-consumo', pestana: 'consumo', hotkey: 'c', label: 'Consumo', alPulsar: () => elegirPestana($, 'consumo') },
-      { clave: 'pestana-flujos', pestana: 'flujos', hotkey: 'f', label: 'Flujos', alPulsar: () => elegirPestana($, 'flujos') },
-      ...(hayAgentes ? [{ clave: 'pestana-agentes', pestana: 'agentes', hotkey: 'a', label: 'Agentes', alPulsar: () => elegirPestana($, 'agentes') }] : []),
-    ]
-    const filasPestanas = repartir(
-      botones.map(b => `[ ${b.label} ]`.length),
-      e.props.bodyColumns,
-    )
-    const filaPestanas = (
-      <Box key="pestanas" flexDirection="column">
-        {filasPestanas.map(fila => (
-          <Box key={`pestanas-${fila[0]}`}>
-            {fila.flatMap(i => {
-              const b = botones[i]
-
-              // La pestaña abierta va en el color de acento; las demás, tenues.
-              return b === undefined
-                ? []
-                : [
-                    b.pestana === pest ? (
-                      <Button key={b.clave} hotkey={b.hotkey} label={b.label} variant="primary" onPress={b.alPulsar} />
-                    ) : (
-                      <Button key={b.clave} hotkey={b.hotkey} label={b.label} dimColor onPress={b.alPulsar} />
-                    ),
-                  ]
-            })}
-          </Box>
-        ))}
-      </Box>
-    )
-
-    const periodos: { clave: string; periodo: Periodo; hotkey: string; label: string }[] = [
-      { clave: 'periodo-hoy', periodo: 'hoy', hotkey: 'h', label: 'Hoy' },
-      { clave: 'periodo-semana', periodo: 'semana', hotkey: 's', label: 'Semana' },
-      { clave: 'periodo-mes', periodo: 'mes', hotkey: 'm', label: 'Mes' },
-      { clave: 'periodo-anio', periodo: 'anio', hotkey: 'y', label: 'Año' },
-      { clave: 'periodo-todo', periodo: 'todo', hotkey: 't', label: 'Todo' },
-    ]
-    /** Los botones de periodo, los mismos en «Consumo» y «Flujos»; el abierto va en el color de acento. */
-    const filaPeriodos = (anchoInterior: number) => (
-      <Box key="periodos" flexDirection="column">
-        {repartir(periodos.map(p => `[ ${p.label} ]`.length), Math.min(anchoInterior, COLUMNAS)).map(fila => (
-          <Box key={`periodos-${fila[0]}`}>
-            {fila.flatMap(i => {
-              const p = periodos[i]
-
-              return p === undefined
-                ? []
-                : [
-                    p.periodo === per ? (
-                      <Button key={p.clave} hotkey={p.hotkey} label={p.label} variant="primary" onPress={() => elegirPeriodo($, p.periodo)} />
-                    ) : (
-                      <Button key={p.clave} hotkey={p.hotkey} label={p.label} dimColor onPress={() => elegirPeriodo($, p.periodo)} />
-                    ),
-                  ]
-            })}
-          </Box>
-        ))}
-      </Box>
-    )
-
-    const estadoSesion = corriendoOpencode > 0 ? 'activo' : estadoDeFila(act ?? {}, Object.keys(act ?? {}), t)
-
-    /** La cabecera del panel, en todas las vistas: el nombre y el estado de la sesión (el de su petición más activa, tenga o no fila). */
-    const cabeceraPanel = (
-      <Box key="cabecera-panel">
-        <Box flexGrow={1}>
-          <Text bold color="claude">
-            {'◆ QCC'}
-          </Text>
-          <Text dimColor>{' · panel'}</Text>
-        </Box>
-        <Text color={COLOR_ACTIVIDAD[estadoSesion]}>{TEXTO_ACTIVIDAD[estadoSesion]}</Text>
-      </Box>
-    )
-
-    /**
-     * Los límites, bajo la fila de pestañas y en todas las vistas: una línea por límite
-     * (etiqueta, mini barra, % y cuánto falta; barra y % con el tono del %). Sin límites, un aviso dim.
-     * El borde lleva el tono del límite vigente más gastado, o `subtle` si no hay ninguno; un límite
-     * cuyo reinicio ya llegó va en `subtle`.
-     */
-    const vigentes = limites.filter(l => !yaReinicio(l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt), t))
-    const colorLimites: Color = vigentes.length === 0 ? 'subtle' : tono(Math.max(...vigentes.map(l => l.percentUsed)))
-    const bloqueLimites = tarjeta(
-      'tarjeta-limites',
-      colorLimites,
-      <Box key="limites" flexDirection="column">
-        {tituloTarjeta('LÍMITES', colorLimites)}
-        {limites.length === 0 ? (
-          <Text dimColor wrap="wrap">
-            {m?.tokens !== undefined
-              ? 'sin datos de límites: solo llegan con un plan de suscripción'
-              : 'límites tras la 1.ª respuesta'}
-          </Text>
-        ) : (
-          limites.map(l => {
-            const reinicio = l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt)
-            const linea = lineaLimite(l.kind, l.percentUsed, reinicio, t, interior)
-            const color = yaReinicio(reinicio, t) ? 'subtle' : tono(l.percentUsed)
-
-            return (
-              <Box key={`limite-${l.kind}`}>
-                <Text>{`${linea.etiqueta} `}</Text>
-                {pintarBarra('barra', linea.barra, color)}
-                <Text bold color={color}>{linea.cifra}</Text>
-                {linea.cola !== '' && <Text dimColor>{linea.cola}</Text>}
-              </Box>
-            )
-          })
-        )}
-      </Box>,
+    const {
+      filaPestanas,
+      cantidadFilasPestanas,
+      filaPeriodos,
+      cabeceraPanel,
+      bloqueLimites,
+    } = dibujarMarco(
+      { Box, Button, Text },
+      {
+        m,
+        act,
+        limites,
+        t,
+        interior,
+        bodyColumns: e.props.bodyColumns,
+        hayAgentes,
+        corriendoOpencode,
+        pest,
+        per,
+        tarjeta,
+        tituloTarjeta,
+        pintarBarra,
+        COLUMNAS,
+        COLOR_ACTIVIDAD,
+        alElegirPestana: p => elegirPestana($, p),
+        alElegirPeriodo: p => elegirPeriodo($, p),
+      },
     )
 
     // Cada pestaña dibuja la fila de pestañas y solo su contenido; `pestana-inicio` vuelve a «Inicio».
@@ -1700,7 +1575,7 @@ export const register: Register = on => {
           interior,
           aviso,
           fallaConsumoLeida,
-          cantidadFilasPestanas: filasPestanas.length,
+          cantidadFilasPestanas,
           bodyRows: e.props.scroll?.bodyRows,
           cabeceraPanel,
           filaPestanas,
