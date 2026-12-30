@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Color, EngineInterface, Register, SessionRateLimit, TurnStepResult } from 'claude-code'
 
-import type { Actividad, Consumo, CorridaFlujo, DatosOpencode, Esfuerzo, FilaConsumo, Periodo, Pestana } from '../types'
+import type { Actividad, CorridaFlujo, DatosOpencode, Esfuerzo, FilaConsumo, Periodo, Pestana } from '../types'
 import {
   agentesEnCurso,
   anotarAgente,
@@ -21,7 +21,7 @@ import {
   rolDeAgente,
   totalEnCursoOpencode,
 } from './agentes'
-import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from './cache'
+import { anotarCache, decidirAvisoContexto } from './cache'
 import { avisoCarpeta, comandoCarpeta, tipoDeRuta, unirRuta } from './carpeta'
 import type { SistemaCarpeta } from './carpeta'
 import { rutaLimites, snapshotLimites } from './limites'
@@ -30,31 +30,18 @@ import {
   aMedida,
   barraPartida,
   conPulso,
-  cuotaUsado,
-  desgloseTramos,
-  etiquetasAlineadas,
   falta,
-  lineaContexto,
   lineaLimite,
-  lineaSubtotales,
-  marcador,
   nombreCorto,
   objeto,
-  ordenLeyenda,
-  pct,
-  pctParte,
   periodoValido,
   pestanaDeOrden,
   pestanaValida,
-  relleno,
   repartir,
   resumenContexto,
-  textoCache,
   tokens,
   tono,
   tonoCompactacion,
-  totalConSalida,
-  tramos,
   unirPorColor,
   yaReinicio,
 } from './formato'
@@ -66,16 +53,13 @@ import {
   anotar,
   archivar,
   clave,
-  clavesDeOpencode,
   comoArchivo,
   comoRegistro,
   compararAnterior,
   conArchivo,
-  conOpencode,
   estadoActividad,
   estadoDeFila,
   esConsumoVigente,
-  familia,
   horasAnteriores,
   idFila,
   idsDeActividad,
@@ -89,7 +73,6 @@ import {
   limpiarPendientes,
   rangoPeriodo,
   resumir,
-  unirOrigenes,
   terminarPeticion,
 } from './consumo'
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
@@ -105,6 +88,7 @@ import {
 } from './historial'
 import type { Meta } from './historial'
 import { dibujarConsumo } from './pestana-consumo'
+import { dibujarInicio } from './pestana-inicio'
 import { dibujarAgentes, dibujarFlujos } from './pestanas'
 import { comando as comandoRecuperar, leerRecuperado } from './recuperar'
 
@@ -170,9 +154,6 @@ const COLOR_SUB = 'purple_FOR_SUBAGENTS_ONLY'
 
 /** Fondo de lo vacío de las barras: un relleno liso, porque cada terminal dibuja `░` a su manera. */
 const FONDO_VACIO = 'userMessageBackground'
-
-/** Columnas de las cifras de cada fila: total (7) + salida (7). */
-const COLUMNAS_CIFRAS = 14
 
 // Las escrituras al store van en fila: el hilo principal y los subagentes responden a la vez.
 let cola: Promise<unknown> = Promise.resolve()
@@ -1549,113 +1530,6 @@ export const register: Register = on => {
         ? (enCurso(clavesOpencode, f) > 0 ? 'activo' : 'inactivo')
         : estadoDeFila(act, idsDeActividad(f), t)
 
-    /**
-     * Tokens por modelo y esfuerzo de la sesión.
-     * Alinea en columnas las etiquetas de sus propias filas (familia · versión · esfuerzo).
-     * Bajo cada fila va su barra con el % de la sección (barra + % = ancho).
-     * Con `conActividad`, cada fila lleva un solo glifo de actividad (● ◐ ○) y « xN» (`agentesEnCurso`, x0 sin ninguno). El glifo
-     * lleva el color de la fila (`estadoDeFila`): verde si alguna petición está en vuelo, amarillo si espera, gris si está inactiva.
-     * Con `conDesglose`, bajo la barra de cada fila con subagentes va su desglose (`desgloseTramos`).
-     * El encabezado lleva el total y la salida.
-     */
-    const tabla = (
-      titulo: string,
-      prefijo: string,
-      s: Consumo | null,
-      desde: string | null,
-      conActividad = false,
-      conDesglose = false,
-      cabecera: JSX.Element | null = null,
-      subtotales: { claude: number; opencode: number } | null = null,
-      clavesOpencode: ReadonlySet<string> = new Set(),
-    ) => {
-      const conSalida = s === null ? '' : totalConSalida(s.total, s.salida)
-      // Las etiquetas van en columnas y dejan sitio a las cifras y, con `conActividad`, al sufijo « ● xN».
-      const anchoSufijo =
-        conActividad && s !== null ? Math.max(0, ...s.filas.map(f => ' ● x'.length + String(enCurso(clavesOpencode, f)).length)) : 0
-      const etiquetas =
-        s !== null ? etiquetasAlineadas(s.filas, Math.max(1, interior - COLUMNAS_CIFRAS - anchoSufijo)) : []
-
-      return (
-        <Box key={`tabla-${prefijo}`} flexDirection="column" marginTop={prefijo === 'n' ? 0 : 1}>
-          <Box>
-            <Box flexGrow={1}>
-              {cabecera ?? <Text bold color="claude">{titulo}</Text>}
-              {/* Esta sesión vacía cabe en una línea: el título y, detrás, lo que falta. */}
-              {cabecera === null && prefijo === 'n' && (s === null || s.filas.length === 0) && (
-                <Text dimColor>{' · sin respuestas anotadas'}</Text>
-              )}
-            </Box>
-            {cabecera === null && s !== null && s.total > 0 && <Text>{conSalida}</Text>}
-          </Box>
-          {s === null || s.filas.length === 0 ? (
-            prefijo === 'n' ? null : <Text dimColor>sin respuestas anotadas todavía</Text>
-          ) : (
-            <Box flexDirection="column">
-              <Box>
-                <Box flexGrow={1}>
-                  <Text dimColor>modelo · esfuerzo</Text>
-                </Box>
-                <Text dimColor>{'total'.padStart(7)}</Text>
-                <Text dimColor>{'salida'.padStart(7)}</Text>
-              </Box>
-              {s.filas.map((f, indice) => {
-                const parte = s.total > 0 ? (f.total / s.total) * 100 : 0
-
-                return (
-                  <Box
-                    key={`${prefijo}-${f.modelo}-${f.esfuerzo}-${f.origen}`}
-                    flexDirection="column"
-                    marginTop={prefijo === 'n' && indice > 0 ? 1 : 0}
-                  >
-                    <Box>
-                      <Box flexGrow={1}>
-                        <Text wrap="truncate-end">{etiquetas[indice] ?? ''}</Text>
-                        {conActividad && (
-                          <Text color={COLOR_ACTIVIDAD[estadoFila(clavesOpencode, f)]}>{` ${GLIFO_ACTIVIDAD[estadoFila(clavesOpencode, f)]}`}</Text>
-                        )}
-                        {conActividad && <Text dimColor>{` x${enCurso(clavesOpencode, f)}`}</Text>}
-                      </Box>
-                      <Text>{tokens(f.total).padStart(7)}</Text>
-                      <Text dimColor>{tokens(f.salida).padStart(7)}</Text>
-                    </Box>
-                    <Box>
-                      {barraConTramos(
-                        parte,
-                        ((f.sub ?? 0) / s.total) * 100,
-                        Math.max(1, ancho - 7),
-                        conActividad && estadoFila(clavesOpencode, f) === 'activo',
-                      )}
-                      <Text dimColor>{pct(parte).padStart(7)}</Text>
-                    </Box>
-                    {conDesglose && desgloseTramos(f, ancho) !== '' && (
-                      <Text dimColor wrap="truncate-end">
-                        {desgloseTramos(f, ancho)}
-                      </Text>
-                    )}
-                  </Box>
-                )
-              })}
-            </Box>
-          )}
-          {subtotales !== null && subtotales.opencode > 0 && (
-            <Text key={`subtotales-${prefijo}`} dimColor wrap="truncate-end">
-              {lineaSubtotales(subtotales.claude, subtotales.opencode, Math.min(interior, COLUMNAS))}
-            </Text>
-          )}
-          {s !== null && (desde !== null || s.total > 0) && (
-            <Box key={`nota-${prefijo}`} marginTop={prefijo === 'n' ? 1 : 0}>
-              <Text dimColor wrap="truncate-end">
-                {[cabecera !== null && s.total > 0 ? conSalida : null, desde, s.total > 0 ? 'total incluye caché' : null]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            </Box>
-          )}
-        </Box>
-      )
-    }
-
     const limites = m?.limites ?? []
     const nivel = esf === null ? '—' : esf.nivel
 
@@ -1973,194 +1847,35 @@ export const register: Register = on => {
       )
     }
 
-    // La sesión unida por modelo·esfuerzo: la tabla de Inicio.
-    const sesionUnida = ses === null ? null : unirOrigenes(ses)
-    const sesionCon = conOpencode(sesionUnida, datos?.sesion, 'sub', 0, t)
-    const sesionVista = sesionCon.semana
-    const clavesSesion = clavesDeOpencode(datos?.sesion)
-
-    /**
-     * La cabecera de «Esta sesión»: «SESIÓN  Opus 5.5 · high», el modelo con el esfuerzo. El total de la sesión va en
-     * la nota de abajo, no en esta fila.
-     */
-    const cabeceraSesion = (
-      <Box key="sesion-cabecera">
-        <Box flexShrink={0}>
-          <Text bold color="claude">
-            {'SESIÓN  '}
-          </Text>
-        </Box>
-        <Box>
-          <Text dimColor wrap="truncate-end">
-            {esf === null ? '—' : `${familia(esf.modelo)} · ${nivel}`}
-          </Text>
-        </Box>
-      </Box>
-    )
-    // Una sola fila como las de los límites: etiqueta, barra, cifra y cola. Con desglose y medición, solo etiqueta y
-    // barra a todo el ancho: la cifra y los tokens ya van en la cabecera, pegada bajo la barra, y no se repiten.
-    const lineaCtx = lineaContexto(m, interior)
-    const resumen = d === null ? null : resumenContexto(d)
-    // El caché del prompt: cuenta regresiva a su vencimiento (el TTL de la última respuesta, 5 min o 1 h) y tasa de aciertos.
-    const quedaCache = restante(cac, t)
-    const aciertos = tasaAciertos(cac)
-    const lineaDeCache =
-      cac === null || quedaCache === null
-        ? 'caché: tras la 1.ª respuesta'
-        : textoCache(quedaCache === 0 ? null : falta(t, cac.t + (cac.ttl ?? TTL_CACHE_MS)), aciertos, interior)
-    const colorCache = quedaCache === null ? undefined : quedaCache === 0 ? 'error' : quedaCache <= 60_000 ? 'warning' : 'success'
-    const barraAncha = d !== null && lineaCtx.medido
-    const anchoBarra = barraAncha ? Math.max(3, interior - lineaCtx.etiqueta.length - 1) : lineaCtx.barra.length
-    const enElPunto = resumen !== null && resumen.compacta && resumen.usados >= resumen.punto
-    const faltanTexto =
-      resumen !== null && resumen.compacta
-        ? enElPunto
-          ? 'a punto de compactar'
-          : `faltan ${tokens(resumen.punto - resumen.usados)}`
-        : ''
-    // «a los N» evita leer «en N» como «dentro de N»; si no cabe junto a la otra cifra, «a N».
-    const compactaLargo = resumen !== null && resumen.compacta ? `╰ compacta a los ${tokens(resumen.punto)}` : ''
-    const compactaTexto = compactaLargo.length + faltanTexto.length + 1 > interior ? compactaLargo.replace('a los ', 'a ') : compactaLargo
-    const compactacionEnColumna = compactaTexto.length + faltanTexto.length + 1 > interior
-    // El borde del contexto lleva el tono de la compactación (o el de la medición sin desglose).
-    const colorContexto: Color =
-      resumen !== null ? tonoCompactacion(resumen.porcentaje) : lineaCtx.medido && m?.porcentaje !== undefined ? tono(m.porcentaje) : 'subtle'
-
-    return (
-      <Box flexDirection="column">
-        {cabeceraPanel}
-        {filaPestanas}
-        {bloqueLimites}
-        {tarjeta(
-          'tarjeta-contexto',
-          colorContexto,
-          <Box key="contexto" flexDirection="column">
-            {tituloTarjeta('CONTEXTO', colorContexto)}
-            <Box key="contexto-fila">
-              <Text>{`${lineaCtx.etiqueta} `}</Text>
-              {d !== null ? (
-                <Box>
-                  {tramos(d.partes, anchoBarra).map((tr, i) => (
-                    <Text key={`t${i}`} color={tr.color}>
-                      {relleno(tr.tipo).repeat(tr.celdas)}
-                    </Text>
-                  ))}
-                </Box>
-              ) : (
-                pintarBarra('barra', lineaCtx.barra, m?.porcentaje === undefined ? undefined : tono(m.porcentaje))
-              )}
-              {!barraAncha && (lineaCtx.medido && m?.porcentaje !== undefined ? (
-                <Text color={tono(m.porcentaje)}>{lineaCtx.cifra}</Text>
-              ) : (
-                <Text dimColor>{lineaCtx.cifra}</Text>
-              ))}
-              {!barraAncha && lineaCtx.cola !== '' && <Text dimColor>{lineaCtx.cola}</Text>}
-            </Box>
-
-            {resumen !== null && (
-              <Box key="resumen-ctx" justifyContent="space-between">
-                <Box>
-                  <Text bold color={tonoCompactacion(resumen.porcentaje)}>{`${resumen.porcentaje}%`}</Text>
-                  {resumen.compacta && resumen.punto > 0 && <Text dimColor>{` de ${tokens(resumen.punto)}`}</Text>}
-                </Box>
-                <Text wrap="truncate-end">
-                  <Text>{tokens(resumen.usados)}</Text>
-                  <Text dimColor>{` / ${tokens(resumen.ventana)}`}</Text>
-                </Text>
-              </Box>
-            )}
-            {resumen !== null && resumen.compacta && (
-              <Box
-                key="compactacion-ctx"
-                flexDirection={compactacionEnColumna ? 'column' : 'row'}
-                justifyContent={compactacionEnColumna ? 'flex-start' : 'space-between'}
-              >
-                <Text dimColor>{compactaTexto}</Text>
-                {enElPunto ? <Text color="error">{faltanTexto}</Text> : <Text dimColor>{faltanTexto}</Text>}
-              </Box>
-            )}
-            <Box key="cache-ctx">
-              {colorCache === undefined ? (
-                <Text dimColor wrap="truncate-end">{lineaDeCache}</Text>
-              ) : (
-                <Text color={colorCache} wrap="truncate-end">{lineaDeCache}</Text>
-              )}
-            </Box>
-
-            {d !== null && (
-              <Box key="desglose" flexDirection="column" marginTop={1}>
-                {ordenLeyenda(d.partes).map((p, i) => (
-                  <Box key={`p-${p.nombre}`}>
-                    <Text color={p.color}>{marcador(p.tipo)} </Text>
-                    <Box flexGrow={1}>
-                      <Text wrap="truncate-end">{p.nombre}</Text>
-                      {i === 0 && p.tipo === 'usado' && resumen !== null && (
-                        <Box marginLeft={1} flexShrink={0}>
-                          <Text dimColor>{cuotaUsado(p.tokens, resumen.usados)}</Text>
-                        </Box>
-                      )}
-                    </Box>
-                    <Text>{tokens(p.tokens).padStart(6)}</Text>
-                    <Text dimColor>{pctParte(p).padStart(7)}</Text>
-                  </Box>
-                ))}
-                {m !== null && d.ventana !== m.ventana && (
-                  <Text dimColor>% sobre la ventana de compactación ({tokens(d.ventana)})</Text>
-                )}
-              </Box>
-            )}
-
-            {d !== null && d.pesados.length > 0 && (
-              <Box key="pesados" flexDirection="column" marginTop={1}>
-                <Text dimColor>Lo más pesado</Text>
-                {d.pesados.map((p, i) => (
-                  <Box key={`h-${i}-${p.nombre}`}>
-                    <Box flexGrow={1}>
-                      <Text wrap="truncate-end">  {p.nombre}</Text>
-                    </Box>
-                    <Text>{tokens(p.tokens).padStart(6)}</Text>
-                  </Box>
-                ))}
-              </Box>
-            )}
-
-            {d !== null && (
-              <Box key="precisar-fila" marginTop={1}>
-                <Button
-                  key="precisar"
-                  hotkey="p"
-                  label={ocupado ? 'Precisando…' : 'Precisar'}
-                  onPress={() => precisar($)}
-                />
-                <Text dimColor> {ocupado ? 'contando' : d.exacto ? 'exacto' : 'estimado'}</Text>
-              </Box>
-            )}
-          </Box>,
-        )}
-
-        {tarjeta(
-          'sesion-bloque',
-          'claude',
-          <Box key="sesion" flexDirection="column">
-            {/* La hora anotada se redondea a la hora entera: «desde» mentiría en la sesión. */}
-            <Box key="sesion-tabla" flexDirection="column">
-              {tabla(
-                'Esta sesión',
-                'n',
-                sesionVista,
-                null,
-                true,
-                true,
-                cabeceraSesion,
-                { claude: sesionCon.claude, opencode: sesionCon.opencode },
-                clavesSesion,
-              )}
-            </Box>
-
-            {sesionVista !== null && sesionVista.filas.length > 0 && leyenda(true)}
-          </Box>,
-        )}
-      </Box>
+    return dibujarInicio(
+      { Box, Button, Text },
+      {
+        m,
+        d,
+        esf,
+        nivel,
+        ocupado,
+        cac,
+        ses,
+        datosOpencode: datos,
+        t,
+        ancho,
+        interior,
+        cabeceraPanel,
+        filaPestanas,
+        bloqueLimites,
+        tarjeta,
+        tituloTarjeta,
+        leyenda,
+        pintarBarra,
+        barraConTramos,
+        estadoFila,
+        enCurso,
+        COLUMNAS,
+        COLOR_ACTIVIDAD,
+        GLIFO_ACTIVIDAD,
+        alPrecisar: () => precisar($),
+      },
     )
   })
 }
