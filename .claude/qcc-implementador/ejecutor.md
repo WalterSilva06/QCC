@@ -1,12 +1,12 @@
 ## Al implementar y verificar
 
-- `claude plugin test qcc-panel` corre todo en unos 15 s y solo acepta la carpeta (no filtra por nombre ni por archivo). Si sale ROJO y su salida no alcanza para entender el fallo, córrelo con Bash (no PowerShell) y con este patrón exacto:
+- `claude plugin test qcc-panel` corre todo en unos 25 s y solo acepta la carpeta (no filtra por nombre ni por archivo). Si sale ROJO y su salida no alcanza para entender el fallo, córrelo con Bash (no PowerShell) y con este patrón exacto:
 
   ```
   claude plugin test qcc-panel 2>&1 | grep -vE '^\(pass\)' | tail -n 150
   ```
 
-  Quedan la cabecera `tests\panel.test.tsx:`, cada `(fail)` con su error entero y el resumen (` N pass`, ` N fail`, `Ran N tests…`). El éxito se lee en ` N fail`, no en el código de salida (es el de `tail`). Si un error queda cortado, repite con `tail -n 400`. Nunca sin filtro ni a un archivo.
+  Quedan la cabecera de cada archivo (p. ej. `tests\panel.test.tsx:`), cada `(fail)` con su error entero y el resumen (` N pass`, ` N fail`, `Ran N tests…`). El éxito se lee en ` N fail`, no en el código de salida (es el de `tail`). Si un error queda cortado, repite con `tail -n 400`. Nunca sin filtro ni a un archivo.
 - Medición de tiempos:
   - Dentro de un mismo agente, nunca dos corridas de tests a la vez: compiten por la máquina y falsean los tiempos.
   - `node --test` ya corre cada archivo en su propio proceso: no hace falta correr cada archivo suelto para probar que no dependen entre sí.
