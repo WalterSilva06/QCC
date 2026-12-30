@@ -19,7 +19,6 @@ import {
   filasEnEspera,
   resumenAgentes,
   rolDeAgente,
-  TOPE_ARCHIVOS,
   totalEnCursoOpencode,
 } from './agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from './cache'
@@ -98,7 +97,7 @@ import {
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
 import { evolucion } from './evolucion'
 import { cabeceraConsumo, composicion, origenes, partesDeOrigen, resumenPeriodo } from './graficos'
-import { cabeceraFlujos, comando as comandoFlujos, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from './flujos'
+import { cabeceraFlujos, comando as comandoFlujos, leerCorridas, resumenFlujos, rutaRegistros } from './flujos'
 import {
   PREFIJO_META,
   anotarLimites,
@@ -109,6 +108,7 @@ import {
   respuestasDesde,
 } from './historial'
 import type { Meta } from './historial'
+import { dibujarAgentes, dibujarFlujos } from './pestanas'
 import { comando as comandoRecuperar, leerRecuperado } from './recuperar'
 
 const PANEL = 'qcc-panel'
@@ -1928,76 +1928,15 @@ export const register: Register = on => {
         // Sin raíz, las rutas salen enteras.
       }
 
-      /**
-       * La pestaña «Agentes»: el resumen, por subagente una línea con el glifo de su estado, el rol, el tiempo y las herramientas y debajo su
-       * descripción (primero los que están en curso o esperando y después los terminados, y dentro de cada grupo el más reciente primero), y los
-       * archivos tocados, de lo más reciente a lo más viejo.
-       */
       const lineasAgentes = resumenAgentes(ags, arcs, t, Math.min(interior, COLUMNAS), datos?.agentes ?? [], raiz)
       const totalArchivos = arcs?.length ?? 0
-      const tituloArchivos = totalArchivos > TOPE_ARCHIVOS ? `Archivos tocados · ${TOPE_ARCHIVOS} de ${totalArchivos}` : 'Archivos tocados'
-      const bloqueAgentes = (
-        <Box key="agentes-bloque" flexDirection="column">
-          {tarjeta(
-            'tarjeta-agentes',
-            'permission',
-            <Box key="agentes" flexDirection="column">
-              {/* El resumen hace de título de la tarjeta. */}
-              <Text key="agentes-resumen" bold color="permission" wrap="wrap">
-                {lineasAgentes.resumen}
-              </Text>
-              {lineasAgentes.agentes.map((a, i) => (
-                <Box key={`agente-${i}`} flexDirection="column">
-                  <Box>
-                    <Text color={a.color}>{`${a.glifo} `}</Text>
-                    <Box flexGrow={1}>
-                      <Text bold wrap="truncate-end">{a.rol}</Text>
-                    </Box>
-                    <Box flexShrink={0}>
-                      <Text dimColor>{a.cola}</Text>
-                    </Box>
-                  </Box>
-                  {a.descripcion !== '' && (
-                    <Text dimColor wrap="truncate-end">
-                      {`  ${a.descripcion}`}
-                    </Text>
-                  )}
-                  {a.detalle !== '' && (
-                    <Text dimColor wrap="truncate-end">
-                      {a.detalle}
-                    </Text>
-                  )}
-                </Box>
-              ))}
-            </Box>,
-          )}
-          {lineasAgentes.archivos.length > 0 &&
-            tarjeta(
-              'tarjeta-archivos',
-              'success',
-              <Box key="agentes-archivos" flexDirection="column">
-                <Text bold color="success" wrap="truncate-end">
-                  {tituloArchivos}
-                </Text>
-                {lineasAgentes.archivos.map((a, i) => (
-                  <Box key={`archivo-${i}`}>
-                    <Text wrap="truncate-end">{a.ruta}</Text>
-                    <Box flexShrink={0}>
-                      <Text dimColor>{a.cola}</Text>
-                    </Box>
-                  </Box>
-                ))}
-              </Box>,
-            )}
-        </Box>
-      )
 
       return (
         <Box flexDirection="column">
           {cabeceraPanel}
           {filaPestanas}
           {bloqueLimites}
-          {bloqueAgentes}
+          {dibujarAgentes({ Box, Text }, tarjeta, { ...lineasAgentes, totalArchivos })}
         </Box>
       )
     }
@@ -2006,6 +1945,7 @@ export const register: Register = on => {
       const desde = per === 'todo' ? 0 : rangoPeriodo(per, limites, t, null).desde
       const lista = Array.isArray(corridasFlujos) ? resumenFlujos(corridasFlujos, desde) : []
       const cabeceraF = Array.isArray(corridasFlujos) ? cabeceraFlujos(corridasFlujos, per, desde, ancho) : []
+      const periodos = filaPeriodos(interior)
 
       return (
         <Box flexDirection="column">
@@ -2015,83 +1955,7 @@ export const register: Register = on => {
           {tarjeta(
             'tarjeta-flujos',
             'claude',
-            <Box key="flujos" flexDirection="column">
-              {filaPeriodos(interior)}
-              {cabeceraF.length > 0 && (
-                <Box key="flujos-cabecera" flexDirection="column" marginTop={1}>
-                  <Text key="flujos-cabecera-0" bold color="claude" wrap="truncate-end">
-                    {cabeceraF[0] ?? ''}
-                  </Text>
-                  <Text key="flujos-cabecera-1" dimColor wrap="truncate-end">
-                    {cabeceraF[1] ?? ''}
-                  </Text>
-                </Box>
-              )}
-              {corridasFlujos === null ? (
-                <Box key="flujos-vacio" marginTop={1}>
-                  <Text dimColor>leyendo registros…</Text>
-                </Box>
-              ) : corridasFlujos === 'error' ? (
-                <Box key="flujos-vacio" flexDirection="column" marginTop={1}>
-                  <Text dimColor>no se pudieron leer los registros</Text>
-                  {fallaLeida !== null && (
-                    <Text key="flujos-motivo" dimColor wrap="wrap">
-                      {fallaLeida}
-                    </Text>
-                  )}
-                </Box>
-              ) : lista.length === 0 ? (
-                <Box key="flujos-vacio" flexDirection="column" marginTop={1}>
-                  {fallaLeida !== null && (
-                    <Text key="flujos-sin-actualizar" color="warning" wrap="wrap">
-                      {`sin actualizar: ${fallaLeida}`}
-                    </Text>
-                  )}
-                  <Text dimColor>sin corridas en este periodo</Text>
-                </Box>
-              ) : (
-                <Box key="flujos-lista" flexDirection="column" marginTop={1}>
-                  {fallaLeida !== null && (
-                    <Text key="flujos-sin-actualizar" color="warning" wrap="wrap">
-                      {`sin actualizar: ${fallaLeida}`}
-                    </Text>
-                  )}
-                  {lista.map((f, i) => {
-                    const [primera, segunda] = lineasFlujo(f, ancho)
-                    const [resto, fallo] = partirFallo(segunda, f.errores)
-                    const cuando = haceCuanto(f.ultima, t)
-                    const cabe = primera.length + 1 + cuando.length <= ancho
-
-                    return (
-                      <Box key={`flujo-${f.flujo}`} flexDirection="column" marginTop={i === 0 && fallaLeida === null ? 0 : 1}>
-                        <Box key={`flujo-${f.flujo}-primera`}>
-                          <Box flexGrow={1}>
-                            <Text key={`flujo-${f.flujo}-1`} bold wrap="truncate-end">
-                              {primera}
-                            </Text>
-                          </Box>
-                          {cabe && (
-                            <Text key={`flujo-${f.flujo}-cuando`} dimColor>{` ${cuando}`}</Text>
-                          )}
-                        </Box>
-                        {fallo === '' ? (
-                          <Text key={`flujo-${f.flujo}-2`} dimColor wrap="truncate-end">
-                            {segunda}
-                          </Text>
-                        ) : (
-                          <Box key={`flujo-${f.flujo}-2`}>
-                            <Text dimColor>{resto}</Text>
-                            <Text key={`flujo-${f.flujo}-fallo`} color={f.flujo === 'commit' ? 'error' : 'warning'}>
-                              {fallo}
-                            </Text>
-                          </Box>
-                        )}
-                      </Box>
-                    )
-                  })}
-                </Box>
-              )}
-            </Box>,
+            dibujarFlujos({ Box, Text }, { periodos, corridasFlujos, fallaLeida, lista, cabeceraF, ancho, t }),
           )}
         </Box>
       )
