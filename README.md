@@ -24,7 +24,7 @@ Son herramientas personales, en siete plugins del marketplace `qcc`, repartidos 
 
 | Plugin | Comando | Carpeta | Qué hace | Documentación |
 |---|---|---|---|---|
-| 📊 `panel` | `/panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, los tokens por modelo y esfuerzo, y los subagentes. | [MODS.md](MODS.md) |
+| 📊 `panel` | `/panel` | `qcc-panel/` | Panel lateral con los límites de uso, el contexto, los tokens por modelo y esfuerzo, las corridas de los flujos y los subagentes. | [MODS.md](MODS.md) |
 | 🧩 `panel-opencode` | — | `qcc-panel-opencode/` | Extensión opcional de `panel`: suma al panel lo que corre en opencode. | [MODS.md](MODS.md) |
 | ⚡ `impl-n` | `/impl-n:n` | `qcc-flujos/` | Implementa un cambio con Claude. Es el flujo principal y el recomendado. | [FLUJOS.md](FLUJOS.md#impl) |
 | ⚡ `impl-o` | `/impl-o:o` | `qcc-flujos/` | Experimental. Como `/impl-n:n`, pero explora e implementa DeepSeek en opencode. | [FLUJOS.md](FLUJOS.md#impl) |
@@ -50,10 +50,11 @@ Los flujos son skills de Claude Code: solo corren cuando el usuario escribe el c
 
 ### Comandos
 
-Desde la raíz del repo, instalando solo los plugins que quieras:
+Clona el repo, suma el marketplace e instala solo los plugins que quieras:
 
 ```
-claude plugin marketplace add <ruta del repo>
+git clone https://github.com/WalterSilva06/QCC.git
+claude plugin marketplace add ./QCC
 claude plugin install panel@qcc
 claude plugin install panel-opencode@qcc
 claude plugin install impl-n@qcc
@@ -65,7 +66,7 @@ claude plugin install commit@qcc
 
 Para empezar sin opencode alcanza con `panel`, `impl-n`, `auditar-n` y `commit`. `panel-opencode` es opcional: se quita con `claude plugin uninstall panel-opencode@qcc`.
 
-Los plugins se leen desde el repo: después de editar uno, `/reload-plugins` o una sesión nueva lo vuelve a leer; con `panel` instalado, también un `/clear`. Detalles del panel en [MODS.md](MODS.md#instalación) y de los flujos en [FLUJOS.md](FLUJOS.md#instalación).
+Los plugins se leen desde la carpeta clonada: para actualizarlos, `git pull` en ella. Después de un `git pull` o de editar uno, `/reload-plugins` o una sesión nueva lo vuelve a leer; con `panel` instalado, también un `/clear`. Detalles del panel en [MODS.md](MODS.md#instalación) y de los flujos en [FLUJOS.md](FLUJOS.md#instalación).
 
 ## Panel
 
@@ -316,16 +317,16 @@ Los nueve comandos tienen que terminar sin errores antes de dar algo por hecho (
 ## Estructura
 
 ```
-.claude-plugin/    el marketplace qcc
-qcc-panel/         el panel: hooks, dibujo, tipos y tests
-qcc-panel-opencode/ la extensión opcional del panel para opencode: tipos, motor y tests
-qcc-flujos/        los cuatro plugins de flujos
-  impl/            modos n y o, y sus roles
-  auditar/         modos n y o, y sus roles
-  herramientas/    corrida.mjs, trabajar.mjs y sus tests
-qcc-commit/        /commit: skill, agente, guardia y commitear.mjs
-docs/img/          los diagramas de este README
-.claude/           verificación y reglas de /impl para este repo
+.claude-plugin/       el marketplace qcc
+qcc-panel/            el panel: hooks, dibujo, tipos y tests
+qcc-panel-opencode/   la extensión opcional del panel para opencode: motor, tipos y tests
+qcc-flujos/           los cuatro plugins de flujos
+  impl/               modos n y o, y sus roles
+  auditar/            modos n y o, y sus roles
+  herramientas/       corrida.mjs, trabajar.mjs y sus tests
+qcc-commit/           /commit: skill, agente, guardia y commitear.mjs
+docs/img/             los diagramas de este README
+.claude/              verificación y reglas de /impl para este repo
 ```
 
 El árbol completo, archivo por archivo, está en [AGENTS.md](AGENTS.md#estructura).
