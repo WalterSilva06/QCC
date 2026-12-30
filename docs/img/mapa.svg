@@ -30,8 +30,8 @@
   <text x="112" y="153" text-anchor="middle" class="b">panel</text>
   <text x="112" y="170" text-anchor="middle" class="dim chico">/panel</text>
   <text x="40" y="206" class="dim chico">límites, contexto,</text>
-  <text x="40" y="222" class="dim chico">sesión, consumo y</text>
-  <text x="40" y="238" class="dim chico">agentes</text>
+  <text x="40" y="222" class="dim chico">sesión, consumo,</text>
+  <text x="40" y="238" class="dim chico">flujos y agentes</text>
 
   <!-- qcc-panel-opencode -->
   <rect x="216" y="98" width="176" height="160" rx="10" fill="none" stroke="#34332f"/>

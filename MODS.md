@@ -1,6 +1,6 @@
 # Mods
 
-Mod (plugin) de Claude Code que vive en `qcc-panel/`. Es `panel`, un panel lateral que muestra el contexto de la sesión, los límites de uso, el esfuerzo y el consumo de tokens; la extensión opcional `panel-opencode` (carpeta `qcc-panel-opencode/`) le suma lo que corre en opencode. Las reglas generales del repo están en [AGENTS.md](AGENTS.md).
+Mod (plugin) de Claude Code que vive en `qcc-panel/`. Es `panel`, un panel lateral que muestra el contexto de la sesión, los límites de uso, el esfuerzo, el consumo de tokens, las corridas de los flujos y los subagentes; la extensión opcional `panel-opencode` (carpeta `qcc-panel-opencode/`) le suma lo que corre en opencode. Las reglas generales del repo están en [AGENTS.md](AGENTS.md).
 
 ## Cómo está armado
 

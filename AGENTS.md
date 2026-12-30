@@ -46,11 +46,18 @@ qcc-commit/                       plugin commit
   hooks/hooks.json                solo-git.mjs en PreToolUse (Bash, PowerShell)
   skills/commit/SKILL.md          /commit, en un fork del agente (context: fork)
   agents/qcc-generador-commit.md  agente Haiku high de /commit: agrupa los cambios y pasa su respuesta a commitear.mjs
-  herramientas/                   solo-git.mjs (git de lectura y la llamada del agente a commitear.mjs; reposAnidados, que commitear.mjs importa, define qué es un repo anidado: una carpeta con su propio .git, ignorada o dentro de una ignorada; esPrincipal y esNombreSecreto, que también importa), commitear.mjs (hace los commits y el push de /commit con la respuesta del agente y anota la corrida en registros/commit.jsonl; --anidados lista o recorre los repos anidados con cambios y --repo commitea en uno) y sus tests; los de commitear.mjs van en commitear.test.mjs y commitear-{stage,rutas,ramas,cortes}.test.mjs, para que corran en paralelo, con sus funciones comunes en commitear.comun.mjs
+  herramientas/                   solo-git.mjs (git de lectura y la llamada del agente a commitear.mjs; reposAnidados, que commitear.mjs importa, define qué es un repo anidado: una carpeta con su propio .git, ignorada o dentro de una ignorada; esPrincipal y esNombreSecreto, que también importa), commitear.mjs (hace los commits y el push de /commit con la respuesta del agente y anota la corrida en registros/commit.jsonl; --anidados lista o recorre los repos anidados con cambios y --repo commitea en uno) y sus tests, repartidos en varios archivos para que corran en paralelo: los de commitear.mjs, en commitear.test.mjs y commitear-*.test.mjs, con sus funciones comunes en commitear.comun.mjs, y los de la guardia, en solo-git.test.mjs y solo-git-hook*.test.mjs, con las suyas en solo-git.comun.mjs
 qcc-panel/                        plugin panel
   .claude-plugin/plugin.json      manifiesto (nombre, versión, types)
   hooks/hooks.json                { "modules": ["./register.tsx"] }
-  hooks/register.tsx              hooks, estado (atoms) y dibujo del panel
+  hooks/register.tsx              hooks, estado (atoms), clics y armado de las pestañas
+  hooks/store.ts                  anota el consumo y los metadatos en $.store y archiva lo viejo; con $ y sin atoms
+  hooks/recuperacion.ts           corre /panel recuperar; con $ y sin atoms
+  hooks/marco.tsx                 dibujo: la vista en línea, la cabecera, los botones de pestañas y periodos y los límites
+  hooks/pestana-inicio.tsx        dibujo de la pestaña Inicio
+  hooks/pestana-consumo.tsx       dibujo de la pestaña Consumo
+  hooks/pestanas.tsx              dibujo de las pestañas Agentes y Flujos
+  hooks/piezas.tsx                dibujo: las barras, tarjetas y leyenda que comparten las pestañas
   hooks/consumo.ts                puro: registro de tokens por hora, tramos por periodo, archivo mensual y resumen por modelo·esfuerzo
   hooks/formato.ts                puro: barras, columnas, cifras, tiempos, desglose del contexto
   hooks/evolucion.ts              puro: la evolución en el tiempo (columnas `▁…█` y eje de cada tramo, el máximo y el tramo actual)
@@ -63,14 +70,22 @@ qcc-panel/                        plugin panel
   hooks/recuperar.ts              puro: el script que lee los transcripts para /panel recuperar
   hooks/flujos.ts                 puro: el script y el resumen de los registros de los flujos
   types/index.d.ts                tipos y contrato de $.state (PluginState['panel'])
-  tests/panel.test.tsx            tests del panel (motor simulado)
-  tests/consumo.test.tsx          tests de la lógica pura de consumo
-  tests/formato.test.tsx          tests de las barras, columnas y cifras
+  tests/comun.tsx                 ayudas comunes de los tests: el motor simulado y sus datos
+  tests/comun-opencode.tsx        ayudas de los tests de opencode en el panel
+  tests/panel.test.tsx            tests del panel entero (motor simulado)
+  tests/panel-*.test.tsx          tests del panel por tema: actividad, caché, cierre de sesión, comando, consumo, contexto, agentes de opencode, Precisar y tramos
+  tests/limites.test.tsx          tests de los límites y de su snapshot
+  tests/carpeta.test.tsx          tests de /panel carpeta
+  tests/registro.test.tsx         tests del registro de tokens y sus tramos
+  tests/actividad.test.tsx        tests de la actividad de cada fila
+  tests/agentes.test.tsx          tests de los subagentes y los archivos tocados
+  tests/cache.test.tsx            tests del caché del prompt y los avisos de contexto
+  tests/consumo.test.tsx          tests de los tramos y el resumen del consumo
+  tests/formato*.test.tsx         tests de las barras, columnas y cifras
   tests/evolucion.test.tsx        tests de la evolución en el tiempo
   tests/graficos.test.tsx         tests de la cabecera del periodo, la composición y `origenes`
-  tests/panel-consumo.test.tsx    tests de la pestaña Consumo del panel
   tests/opencode-consumo.test.tsx tests del consumo con los datos de panel-opencode
-  tests/opencode-agentes.test.tsx tests de los agentes de opencode en el panel
+  tests/opencode-agentes.test.tsx tests de la lógica pura de los agentes de opencode
   tests/historial.test.tsx        tests de los metadatos por sesión
   tests/recuperar.test.tsx        tests de la recuperación de los transcripts
   tests/flujos.test.tsx           tests del resumen de los flujos
