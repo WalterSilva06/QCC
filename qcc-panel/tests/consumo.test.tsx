@@ -18,8 +18,9 @@ import {
   rangoPeriodo,
   resumir,
   unirOrigenes,
+  vistaConsumo,
 } from '../hooks/consumo'
-import type { Consumo, FilaConsumo, RegistroOpencode } from '../types'
+import type { Consumo, DatosOpencode, FilaConsumo, RegistroOpencode } from '../types'
 
 const HORA = 3_600_000
 
@@ -665,5 +666,45 @@ describe('archivado mensual', () => {
     expect(r[String(dia16)]).toEqual({ 'opus|high': [3, 0, 0, 0] })
 
     expect(conArchivo({}, archivo)).toEqual(archivo)
+  })
+})
+
+describe('vistaConsumo', () => {
+  const ahora = new Date(2026, 5, 17, 12, 0, 0, 0).getTime()
+
+  test('sin semana no hay vista', () => {
+    const r = vistaConsumo(null, null, 'semana', [], ahora)
+
+    expect(r.vista).toBeNull()
+  })
+
+  test('sin datos de opencode conserva el total y el anterior de Claude', () => {
+    const sem: Consumo = {
+      ...consumo(500, [fila('Opus 5.5', 500, [400, 100, 0, 0])], [400, 100, 0, 0]),
+      anterior: 77,
+    }
+    const r = vistaConsumo(sem, null, 'semana', [], ahora)
+
+    expect(r.vista?.total).toBe(500)
+    expect(r.vista?.anterior).toBe(77)
+  })
+
+  test('en todo suma el porDia de opencode y origenDesde lleva las dos fechas', () => {
+    const registroClaude = new Date(2026, 4, 1).getTime()
+    const diaOpencode = new Date(2026, 5, 10).getTime()
+    const sem: Consumo = {
+      ...consumo(200, [fila('Opus 5.5', 200, [200, 0, 0, 0])], [200, 0, 0, 0]),
+      registroDesde: registroClaude,
+    }
+    const datos: DatosOpencode = {
+      registro: {},
+      porDia: { [String(diaOpencode)]: { 'DeepSeek 4.1|medium': [10, 5, 0, 0] } },
+      sesion: {},
+      agentes: [],
+    }
+    const r = vistaConsumo(sem, datos, 'todo', [], ahora)
+
+    expect(r.vista?.total).toBe(200 + 15)
+    expect(r.vista?.origenDesde).toEqual({ claude: registroClaude, opencode: diaOpencode })
   })
 })

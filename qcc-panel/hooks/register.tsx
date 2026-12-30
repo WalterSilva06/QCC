@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
-import type { Color, EngineInterface, Register, SessionContextUsage, SessionRateLimit, TurnStepResult } from 'claude-code'
+import type { Color, EngineInterface, Register, SessionRateLimit, TurnStepResult } from 'claude-code'
 
-import type { Actividad, Consumo, CorridaFlujo, DatosOpencode, Esfuerzo, FilaConsumo, Medida, Periodo, Pestana, RegistroOpencode } from '../types'
+import type { Actividad, Consumo, CorridaFlujo, DatosOpencode, Esfuerzo, FilaConsumo, Periodo, Pestana } from '../types'
 import {
   agentesEnCurso,
   anotarAgente,
@@ -23,11 +23,12 @@ import {
   totalEnCursoOpencode,
 } from './agentes'
 import { anotarCache, decidirAvisoContexto, restante, tasaAciertos, TTL_CACHE_MS } from './cache'
-import { avisoCarpeta, comandoCarpeta, tipoDeRuta } from './carpeta'
+import { avisoCarpeta, comandoCarpeta, tipoDeRuta, unirRuta } from './carpeta'
 import type { SistemaCarpeta } from './carpeta'
 import { rutaLimites, snapshotLimites } from './limites'
 import {
   aDesglose,
+  aMedida,
   barraPartida,
   conPulso,
   cuotaUsado,
@@ -39,11 +40,12 @@ import {
   lineaSubtotales,
   marcador,
   nombreCorto,
-  ordenar,
+  objeto,
   ordenLeyenda,
   pct,
   pctParte,
   periodoValido,
+  pestanaDeOrden,
   pestanaValida,
   relleno,
   repartir,
@@ -65,6 +67,7 @@ import {
   anotar,
   archivar,
   clave,
+  clavesDeOpencode,
   comoArchivo,
   comoRegistro,
   compararAnterior,
@@ -72,6 +75,7 @@ import {
   conOpencode,
   estadoActividad,
   estadoDeFila,
+  esConsumoVigente,
   familia,
   horasAnteriores,
   idFila,
@@ -89,6 +93,7 @@ import {
   resumir,
   unirOrigenes,
   terminarPeticion,
+  vistaConsumo,
 } from './consumo'
 import type { NivelEsfuerzo, Registro, Uso } from './consumo'
 import { evolucion } from './evolucion'
@@ -208,30 +213,6 @@ let otraRelectura = false
 
 /** Si la última respuesta no se pudo anotar: una racha de fallos avisa una sola vez. */
 let fallaAnotar = false
-
-/** Las claves «modelo|esfuerzo» de las filas que vienen de un registro de opencode; ignora el tramo `sub`. */
-function clavesDeOpencode(registro: RegistroOpencode | null | undefined): Set<string> {
-  const claves = new Set<string>()
-  for (const porClave of Object.values(registro ?? {})) {
-    for (const k of Object.keys(porClave)) {
-      const partes = k.split('|')
-      if (partes.length >= 3 && partes[partes.length - 1] === 'sub') partes.pop()
-      const esfuerzo = partes.length > 1 ? (partes.pop() ?? '') : ''
-      claves.add(`${partes.join('|')}|${nombreEsfuerzo(esfuerzo)}`)
-    }
-  }
-
-  return claves
-}
-
-/** `true` si el consumo tiene la forma vigente (cuentas y tramos propios y en cada fila); una de versión anterior se trata como `null`. */
-function esConsumoVigente(c: Consumo | null | undefined): c is Consumo {
-  if (typeof c !== 'object' || c === null) return false
-  const forma = c as unknown as { cuentas?: unknown; tramos?: unknown; filas?: unknown }
-  if (!Array.isArray(forma.cuentas) || !Array.isArray(forma.tramos) || !Array.isArray(forma.filas)) return false
-
-  return forma.filas.every(fila => typeof fila === 'object' && fila !== null && Array.isArray((fila as { cuentas?: unknown }).cuentas))
-}
 
 /** La cuenta de este proceso (`CLAUDE_CONFIG_DIR`); `.claude` si falla. */
 async function cuentaActual($: EngineInterface): Promise<string> {
@@ -926,14 +907,6 @@ async function abrirCarpeta($: EngineInterface): Promise<string> {
   }
 }
 
-/** Une segmentos con el separador de `base` (barra invertida si ya la usa). */
-function unirRuta(base: string, ...partes: string[]): string {
-  const limpio = base.replace(/[\\/]+$/, '')
-  const sep = limpio.includes('\\') ? '\\' : '/'
-
-  return [limpio, ...partes].join(sep)
-}
-
 const PREFIJO_RECUPERANDO = 'recuperando:'
 
 /** Sesiones ya anotadas en el store; una con marca `recuperando:<id>` no cuenta salvo la sesión actual. */
@@ -1101,19 +1074,6 @@ async function recuperarConsumo($: EngineInterface): Promise<string> {
   }
 }
 
-function aMedida(context: SessionContextUsage, limites: readonly SessionRateLimit[]): Medida {
-  return {
-    tokens: context.tokens,
-    ventana: context.window,
-    porcentaje: context.percent,
-    limites: ordenar(limites).map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt })),
-  }
-}
-
-function objeto(x: unknown): Record<string, unknown> | undefined {
-  return typeof x === 'object' && x !== null ? (x as Record<string, unknown>) : undefined
-}
-
 /** Antes del primer turno no hay petición que leer: se deduce de settings.json. */
 async function esfuerzoDeAjustes($: EngineInterface): Promise<Esfuerzo | null> {
   const modelo = await $.session.model()
@@ -1148,13 +1108,6 @@ async function recargarPlugins($: EngineInterface) {
 /** Abre el panel sin fondo propio: se ve el de la terminal, sea cual sea. */
 function abrir($: EngineInterface) {
   return $.ui.open({ id: PANEL, title: 'Uso', columns: COLUMNAS_APERTURA, rows: 3, backgroundColor: 'transparent' })
-}
-
-/** La pestaña que nombra un argumento de `/panel`, o `null` si no es ninguna de las cuatro. */
-function pestanaDeOrden(orden: string): Pestana | null {
-  if (orden === 'inicio' || orden === 'consumo' || orden === 'flujos' || orden === 'agentes') return orden
-
-  return null
 }
 
 export const register: Register = on => {
@@ -2145,49 +2098,7 @@ export const register: Register = on => {
     }
 
     if (pest === 'consumo') {
-      const semUnida = sem === null ? null : unirOrigenes(sem)
-      const clavesPorDia = datos?.porDia !== undefined ? Object.keys(datos.porDia).map(Number) : []
-      let primero = sem?.registroDesde ?? null
-      if (per === 'todo' && clavesPorDia.length > 0) {
-        const masViejo = Math.min(...clavesPorDia)
-        primero = primero === null ? masViejo : Math.min(primero, masViejo)
-      }
-      const rango = rangoPeriodo(per, limites, t, primero)
-      const registroOp = per === 'hoy' || per === 'semana' ? datos?.registro : datos?.porDia
-      const conOp = conOpencode(semUnida, registroOp, 'directo', rango.desde, t, {
-        unidad: rango.unidad,
-        desde: rango.tramoDesde,
-        hasta: rango.tramoHasta,
-      })
-      const baseVista = conOp.semana
-      let vista: Consumo | null = null
-      if (semUnida !== null && baseVista !== null) {
-        const anteriorClaude = semUnida?.anterior
-        let anterior: number | undefined
-        if (typeof anteriorClaude === 'number') {
-          if (registroOp === undefined) {
-            anterior = anteriorClaude
-          } else {
-            const primeroOp =
-              per === 'hoy' || per === 'semana' ? t - (datos?.horas ?? 192) * 3_600_000 : Number.NEGATIVE_INFINITY
-            const anteriorOp = compararAnterior([comoRegistro(registroOp)], rango, primeroOp)
-            if (anteriorOp !== null) anterior = anteriorClaude + anteriorOp
-          }
-        }
-        const origenDesde =
-          (per === 'anio' || per === 'todo') && semUnida.registroDesde !== null && clavesPorDia.length > 0
-            ? { claude: semUnida.registroDesde, opencode: Math.min(...clavesPorDia) }
-            : undefined
-        vista = {
-          ...baseVista,
-          periodo: per,
-          ...(anterior !== undefined ? { anterior } : {}),
-          ...(semUnida.sesiones !== undefined ? { sesiones: semUnida.sesiones } : {}),
-          ...(semUnida.respuestas !== undefined ? { respuestas: semUnida.respuestas } : {}),
-          ...(semUnida.otraCuenta !== undefined ? { otraCuenta: semUnida.otraCuenta } : {}),
-          ...(origenDesde !== undefined ? { origenDesde } : {}),
-        }
-      }
+      const { vista, semUnida, registroOp, rango } = vistaConsumo(sem, datos, per, limites, t)
       const claudeSolo = semUnida
       const sinHistorialOpencode =
         (per === 'mes' || per === 'anio' || per === 'todo') && datos !== null && datos.porDia === undefined

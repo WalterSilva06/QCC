@@ -50,3 +50,11 @@ export function avisoCarpeta(ruta: string, comando: string, codigo: number | nul
 
   return `No se pudo abrir la carpeta. Ábrela a mano: ${ruta}`
 }
+
+/** Une segmentos con el separador de `base` (barra invertida si ya la usa). */
+export function unirRuta(base: string, ...partes: string[]): string {
+  const limpio = base.replace(/[\\/]+$/, '')
+  const sep = limpio.includes('\\') ? '\\' : '/'
+
+  return [limpio, ...partes].join(sep)
+}

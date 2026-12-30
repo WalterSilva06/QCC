@@ -723,6 +723,85 @@ export function conOpencode(
   }
 }
 
+/** Las claves «modelo|esfuerzo» de las filas que vienen de un registro de opencode; ignora el tramo `sub`. */
+export function clavesDeOpencode(registro: RegistroOpencode | null | undefined): Set<string> {
+  const claves = new Set<string>()
+  for (const porClave of Object.values(registro ?? {})) {
+    for (const k of Object.keys(porClave)) {
+      const partes = k.split('|')
+      if (partes.length >= 3 && partes[partes.length - 1] === 'sub') partes.pop()
+      const esfuerzo = partes.length > 1 ? (partes.pop() ?? '') : ''
+      claves.add(`${partes.join('|')}|${nombreEsfuerzo(esfuerzo)}`)
+    }
+  }
+
+  return claves
+}
+
+/** `true` si el consumo tiene la forma vigente (cuentas y tramos propios y en cada fila); una de versión anterior se trata como `null`. */
+export function esConsumoVigente(c: Consumo | null | undefined): c is Consumo {
+  if (typeof c !== 'object' || c === null) return false
+  const forma = c as unknown as { cuentas?: unknown; tramos?: unknown; filas?: unknown }
+  if (!Array.isArray(forma.cuentas) || !Array.isArray(forma.tramos) || !Array.isArray(forma.filas)) return false
+
+  return forma.filas.every(fila => typeof fila === 'object' && fila !== null && Array.isArray((fila as { cuentas?: unknown }).cuentas))
+}
+
+/** Cálculo de la vista de Consumo: la semana unida, su rango y la comparación con el periodo anterior */
+export function vistaConsumo(
+  sem: Consumo | null,
+  datos: DatosOpencode | null,
+  per: Periodo,
+  limites: readonly { kind: string; resetsAt?: string }[],
+  t: number,
+): { vista: Consumo | null; semUnida: Consumo | null; registroOp: RegistroOpencode | undefined; rango: Rango } {
+  const semUnida = sem === null ? null : unirOrigenes(sem)
+  const clavesPorDia = datos?.porDia !== undefined ? Object.keys(datos.porDia).map(Number) : []
+  let primero = sem?.registroDesde ?? null
+  if (per === 'todo' && clavesPorDia.length > 0) {
+    const masViejo = Math.min(...clavesPorDia)
+    primero = primero === null ? masViejo : Math.min(primero, masViejo)
+  }
+  const rango = rangoPeriodo(per, limites, t, primero)
+  const registroOp = per === 'hoy' || per === 'semana' ? datos?.registro : datos?.porDia
+  const conOp = conOpencode(semUnida, registroOp, 'directo', rango.desde, t, {
+    unidad: rango.unidad,
+    desde: rango.tramoDesde,
+    hasta: rango.tramoHasta,
+  })
+  const baseVista = conOp.semana
+  let vista: Consumo | null = null
+  if (semUnida !== null && baseVista !== null) {
+    const anteriorClaude = semUnida?.anterior
+    let anterior: number | undefined
+    if (typeof anteriorClaude === 'number') {
+      if (registroOp === undefined) {
+        anterior = anteriorClaude
+      } else {
+        const primeroOp =
+          per === 'hoy' || per === 'semana' ? t - (datos?.horas ?? 192) * 3_600_000 : Number.NEGATIVE_INFINITY
+        const anteriorOp = compararAnterior([comoRegistro(registroOp)], rango, primeroOp)
+        if (anteriorOp !== null) anterior = anteriorClaude + anteriorOp
+      }
+    }
+    const origenDesde =
+      (per === 'anio' || per === 'todo') && semUnida.registroDesde !== null && clavesPorDia.length > 0
+        ? { claude: semUnida.registroDesde, opencode: Math.min(...clavesPorDia) }
+        : undefined
+    vista = {
+      ...baseVista,
+      periodo: per,
+      ...(anterior !== undefined ? { anterior } : {}),
+      ...(semUnida.sesiones !== undefined ? { sesiones: semUnida.sesiones } : {}),
+      ...(semUnida.respuestas !== undefined ? { respuestas: semUnida.respuestas } : {}),
+      ...(semUnida.otraCuenta !== undefined ? { otraCuenta: semUnida.otraCuenta } : {}),
+      ...(origenDesde !== undefined ? { origenDesde } : {}),
+    }
+  }
+
+  return { vista, semUnida, registroOp, rango }
+}
+
 /** Cuánto vale una espera (respuesta que pidió una herramienta) antes de darla por perdida: 30 min. */
 export const ESPERA_MAX_MS = 30 * 60_000
 

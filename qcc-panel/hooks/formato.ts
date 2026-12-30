@@ -1,8 +1,8 @@
 // Formato puro del panel: barras, cifras y tiempos. Sin `$`, para poder probarlo solo.
 
-import type { SessionContextBreakdown } from 'claude-code'
+import type { SessionContextBreakdown, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { Desglose, FilaConsumo, Parte, Periodo, Pesado, Pestana } from '../types'
+import type { Desglose, FilaConsumo, Medida, Parte, Periodo, Pesado, Pestana } from '../types'
 
 const MINUTO = 60_000
 const HORA = 60 * MINUTO
@@ -581,4 +581,26 @@ export function relleno(tipo: Parte['tipo']): string {
 
 export function marcador(tipo: Parte['tipo']): string {
   return tipo === 'usado' ? '■' : tipo === 'reserva' ? '░' : '─'
+}
+
+/** Pasa el uso del contexto y sus límites a la `Medida` que guarda el panel. */
+export function aMedida(context: SessionContextUsage, limites: readonly SessionRateLimit[]): Medida {
+  return {
+    tokens: context.tokens,
+    ventana: context.window,
+    porcentaje: context.percent,
+    limites: ordenar(limites).map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt })),
+  }
+}
+
+/** El valor como objeto de propiedades si lo es; `undefined` si no. */
+export function objeto(x: unknown): Record<string, unknown> | undefined {
+  return typeof x === 'object' && x !== null ? (x as Record<string, unknown>) : undefined
+}
+
+/** La pestaña que nombra un argumento de `/panel`, o `null` si no es ninguna de las cuatro. */
+export function pestanaDeOrden(orden: string): Pestana | null {
+  if (orden === 'inicio' || orden === 'consumo' || orden === 'flujos' || orden === 'agentes') return orden
+
+  return null
 }
