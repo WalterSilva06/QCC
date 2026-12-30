@@ -4,7 +4,7 @@ Mod (plugin) de Claude Code que vive en `qcc-panel/`. Es `panel`, un panel later
 
 ## Cómo está armado
 
-`consumo.ts`, `evolucion.ts`, `graficos.ts`, `formato.ts`, `carpeta.ts`, `limites.ts`, `cache.ts`, `agentes.ts`, `historial.ts`, `recuperar.ts` y `flujos.ts` no usan `$`: todo lo que se pueda probar solo va ahí. `pestanas.tsx`, `pestana-consumo.tsx` y `pestana-inicio.tsx` tampoco usan `$`, ni atoms, ni estado de módulo: dibujan el contenido de las pestañas Inicio, Agentes, Flujos y Consumo con datos ya leídos. `register.tsx` conecta el motor con esa lógica (hooks, estado, lectura y escritura del store) y arma el resto del panel, pero no hace cálculos de negocio. El árbol de archivos está en [AGENTS.md](AGENTS.md#estructura).
+`consumo.ts`, `evolucion.ts`, `graficos.ts`, `formato.ts`, `carpeta.ts`, `limites.ts`, `cache.ts`, `agentes.ts`, `historial.ts`, `recuperar.ts` y `flujos.ts` no usan `$`: todo lo que se pueda probar solo va ahí. `pestanas.tsx`, `pestana-consumo.tsx`, `pestana-inicio.tsx` y `piezas.tsx` tampoco usan `$`, ni atoms, ni estado de módulo: los tres primeros dibujan el contenido de las pestañas Inicio, Agentes, Flujos y Consumo con datos ya leídos, y `piezas.tsx` arma las piezas que comparten las pestañas (barras, tarjetas y leyenda). `register.tsx` conecta el motor con esa lógica (hooks, estado, lectura y escritura del store) y arma el resto del panel, pero no hace cálculos de negocio. El árbol de archivos está en [AGENTS.md](AGENTS.md#estructura).
 
 ## Verificar
 
