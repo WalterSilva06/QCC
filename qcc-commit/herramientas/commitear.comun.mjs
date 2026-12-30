@@ -30,11 +30,10 @@ export function escribir(dir, ruta, texto) {
 }
 
 // Plantillas de repo y remoto bare por variante, armadas una vez por proceso y copiadas en cada test.
-const plantillas = {}
+const plantillas = new Map()
 
-function plantilla(conBase) {
-  const clave = conBase ? 'conBase' : 'sinCommits'
-  if (plantillas[clave]) return plantillas[clave]
+function plantilla(variante) {
+  if (plantillas.has(variante)) return plantillas.get(variante)
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commit-plantilla-'))
   raices.push(raiz)
   const dir = path.join(raiz, 'repo')
@@ -43,17 +42,22 @@ function plantilla(conBase) {
   git(raiz, 'init', '-q', '--template=', '-b', 'main', dir)
   for (const carpeta of [path.join(dir, '.git', 'hooks'), path.join(dir, '.git', 'info'), path.join(remoto, 'hooks'), path.join(remoto, 'info')]) fs.mkdirSync(carpeta, { recursive: true })
   for (const [clave, valor] of [['user.email', 't@t'], ['user.name', 't'], ['core.autocrlf', 'false'], ['commit.gpgsign', 'false']]) git(dir, 'config', clave, valor)
-  if (conBase) {
+  if (variante !== 'sinCommits') {
     escribir(dir, 'base.txt', 'base\n')
     git(dir, 'add', '-A')
     git(dir, 'commit', '-q', '-m', 'Base')
   }
-  plantillas[clave] = { dir, remoto }
-  return plantillas[clave]
+  if (variante === 'conIgnorados') {
+    escribir(dir, '.gitignore', 'anidado/\nquieto/\nvacia/\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'Ignora')
+  }
+  plantillas.set(variante, { dir, remoto })
+  return plantillas.get(variante)
 }
 
-function copiarPlantilla(conBase) {
-  const molde = plantilla(conBase)
+function copiarPlantilla(variante) {
+  const molde = plantilla(variante)
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commitear-'))
   raices.push(raiz)
   const dir = path.join(raiz, 'repo')
@@ -67,12 +71,12 @@ function copiarPlantilla(conBase) {
 
 /** Repo temporal en `main` con un remoto bare como origin y ningún commit. */
 export function repoSinCommits() {
-  return copiarPlantilla(false)
+  return copiarPlantilla('sinCommits')
 }
 
 /** Repo temporal en `main` con un commit inicial y un remoto bare como origin. */
 export function repo() {
-  return copiarPlantilla(true)
+  return copiarPlantilla('conBase')
 }
 
 /**
@@ -80,10 +84,7 @@ export function repo() {
  * cambios), `vacia/` (ignorada, sin `.git`) y `suelto/` (repo propio con un cambio, sin ignorar).
  */
 export function conAnidados() {
-  const padre = repo()
-  escribir(padre.dir, '.gitignore', 'anidado/\nquieto/\nvacia/\n')
-  git(padre.dir, 'add', '-A')
-  git(padre.dir, 'commit', '-q', '-m', 'Ignora')
+  const padre = copiarPlantilla('conIgnorados')
   const anidados = {}
   for (const nombre of ['anidado', 'quieto', 'suelto']) {
     const hijo = repo()
