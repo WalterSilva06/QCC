@@ -29,27 +29,50 @@ export function escribir(dir, ruta, texto) {
   fs.writeFileSync(path.join(dir, ruta), texto)
 }
 
-/** Repo temporal en `main` con un remoto bare como origin y ningún commit. */
-export function repoSinCommits() {
+// Plantillas de repo y remoto bare por variante, armadas una vez por proceso y copiadas en cada test.
+const plantillas = {}
+
+function plantilla(conBase) {
+  const clave = conBase ? 'conBase' : 'sinCommits'
+  if (plantillas[clave]) return plantillas[clave]
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commit-plantilla-'))
+  raices.push(raiz)
+  const dir = path.join(raiz, 'repo')
+  const remoto = path.join(raiz, 'remoto.git')
+  git(raiz, 'init', '-q', '--bare', '--template=', remoto)
+  git(raiz, 'init', '-q', '--template=', '-b', 'main', dir)
+  for (const carpeta of [path.join(dir, '.git', 'hooks'), path.join(dir, '.git', 'info'), path.join(remoto, 'hooks'), path.join(remoto, 'info')]) fs.mkdirSync(carpeta, { recursive: true })
+  for (const [clave, valor] of [['user.email', 't@t'], ['user.name', 't'], ['core.autocrlf', 'false'], ['commit.gpgsign', 'false']]) git(dir, 'config', clave, valor)
+  if (conBase) {
+    escribir(dir, 'base.txt', 'base\n')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'Base')
+  }
+  plantillas[clave] = { dir, remoto }
+  return plantillas[clave]
+}
+
+function copiarPlantilla(conBase) {
+  const molde = plantilla(conBase)
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-commitear-'))
   raices.push(raiz)
   const dir = path.join(raiz, 'repo')
   const remoto = path.join(raiz, 'remoto.git')
-  fs.mkdirSync(dir)
-  git(raiz, 'init', '-q', '--bare', remoto)
-  git(dir, 'init', '-q', '-b', 'main')
-  for (const [clave, valor] of [['user.email', 't@t'], ['user.name', 't'], ['core.autocrlf', 'false'], ['commit.gpgsign', 'false']]) git(dir, 'config', clave, valor)
-  git(dir, 'remote', 'add', 'origin', remoto)
+  fs.cpSync(molde.dir, dir, { recursive: true, preserveTimestamps: true })
+  fs.cpSync(molde.remoto, remoto, { recursive: true, preserveTimestamps: true })
+  const url = remoto.replace(/\\/g, '/')
+  fs.appendFileSync(path.join(dir, '.git', 'config'), `[remote "origin"]\n\turl = "${url}"\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`)
   return { dir, remoto }
+}
+
+/** Repo temporal en `main` con un remoto bare como origin y ningún commit. */
+export function repoSinCommits() {
+  return copiarPlantilla(false)
 }
 
 /** Repo temporal en `main` con un commit inicial y un remoto bare como origin. */
 export function repo() {
-  const r = repoSinCommits()
-  escribir(r.dir, 'base.txt', 'base\n')
-  git(r.dir, 'add', '-A')
-  git(r.dir, 'commit', '-q', '-m', 'Base')
-  return r
+  return copiarPlantilla(true)
 }
 
 /**
