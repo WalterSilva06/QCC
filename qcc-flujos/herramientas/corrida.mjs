@@ -21,8 +21,8 @@
 //                                                                   (con la cuenta, la parte, las fallas del flujo que
 //                                                                   llegan por stdin, la espera de AskUserQuestion y los
 //                                                                   comandos colgados) y, tras anotar la fila, borra la
-//                                                                   lectura inicial, las sospechas, los descartes y el estado
-//                                                                   de opencode
+//                                                                   lectura inicial, las sospechas (salvo con un resultado
+//                                                                   `DETENIDO`), los descartes y el estado de opencode
 //   node <plugin>/herramientas/corrida.mjs --archivos [carpetas]    imprime `<líneas> <ruta>` de cada archivo de texto de la
 //                                                                   `BASE`, solo los de esas carpetas si las hay, con los
 //                                                                   nombres del MAPA (`docs/`, `'src/*'`: solo los sueltos)
@@ -863,7 +863,7 @@ function fin(argv) {
   const resultado = i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 's/d'
   const ini = leerInicio()
   const { datos: opencode, archivos: archivosOpencode } = opencodeDe()
-  const estado = [rutaInicio(), rutaSospechas(), rutaDescartes(), ...archivosOpencode]
+  const estado = [rutaInicio(), ...(resultado.startsWith('DETENIDO') ? [] : [rutaSospechas()]), rutaDescartes(), ...archivosOpencode]
   const lectura = leer()
   const cuenta = ini?.cuenta ?? configDe()
   const limites = resumen(ini?.lectura, lectura)

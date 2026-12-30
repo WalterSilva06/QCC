@@ -1497,6 +1497,17 @@ test('--sospechas junta los bloques de los inspectores de la corrida y --fin bor
   assert.equal(JSON.parse(fs.readFileSync(path.join(carpeta, 'registros', 'auditar.jsonl'), 'utf8')).roles.inspector.agentes, 3)
 })
 
+test('--fin con resultado DETENIDO conserva el archivo de sospechas', () => {
+  const { tmp, iniciar, correr, agente } = auditoria('sospechas-detenido')
+  const archivo = path.join(tmp, 'sesion-a.sospechas.md')
+  iniciar()
+  agente('i1', 'inspector', 'SOSPECHAS\n- a.js:1 · bug — x — y')
+  assert.equal(correr(['--sospechas']), `SOSPECHAS EN: ${archivo}\nBLOQUES: 1 de 1 inspectores`)
+  correr(['--fin', '--resultado', 'DETENIDO (verificador sin respuesta)'])
+  assert.deepEqual(fs.readdirSync(tmp), ['sesion-a.sospechas.md'])
+  assert.equal(fs.readFileSync(archivo, 'utf8').trim(), 'SOSPECHAS\n- a.js:1 · bug — x — y')
+})
+
 test('en /auditar-o:o --sospechas junta los inspectores de opencode, --informe escribe y --fin anota modo y tokens', () => {
   const { dir, carpeta, tmp, iniciar, correr, agente } = auditoria('auditar-o', '-p --a-la-vez 24 los permisos', 'auditar-o')
   iniciar()

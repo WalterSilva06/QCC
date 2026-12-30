@@ -58,7 +58,7 @@ MEMORIA: <la ruta de MEMORIA | ninguna>
 SOSPECHAS EN: <la ruta que imprimió --sospechas>
 ```
 
-- Un verificador sin `CONTEOS` se relanza una vez; si vuelve a fallar, cierras `DETENIDO (verificador sin respuesta)` sin informe.
+- Un verificador sin `CONTEOS` se relanza una vez; si vuelve a fallar, cierras `DETENIDO (verificador sin respuesta)` sin escribir informe. `--fin` con un resultado `DETENIDO` conserva las sospechas juntadas, y el bloque del cierre lleva `Informe: ninguno (sospechas sin verificar en <la ruta de SOSPECHAS EN>)`; si `--sospechas` no dio ruta (`s/d`), `Informe: ninguno`.
 
 ## 3. Informe
 
@@ -86,7 +86,7 @@ Pedido: <literal | todo el repo>
 
 ```
 Resultado: COMPLETO | DETENIDO (<motivo>)
-Informe: <ruta | ninguno>
+Informe: <ruta | ninguno | ninguno (sospechas sin verificar en <ruta>)>
 Hallazgos: <n> confirmados · <n> sin confirmar · <n> descartados
 No mirado: <áreas | nada>
 Decisiones sin preguntar: <una por línea; solo con -p>
