@@ -31,6 +31,8 @@ const jsonl = (...eventos) => eventos.map((e) => JSON.stringify({ sessionID: 'se
 const texto = (text) => ({ type: 'text', part: { text } })
 const paso = { type: 'step_finish', part: { tokens: { input: 10, output: 4, reasoning: 0, cache: { read: 100, write: 0 } }, cost: 0 } }
 const BLOQUE = 'SOSPECHAS\n- a.js:1 · bug — x — y\nNO MIRADO\n- nada'
+/** El mensaje sin el bloque de instrucciones del repo que `trabajar` añade al final de una sesión nueva. */
+const sinInstrucciones = (mensaje) => mensaje.replace(/\n\nINSTRUCCIONES DEL REPO \([^)]+\):\n[\s\S]*$/, '')
 /** Un evento de límite como los de opencode 2.4.5 ante un 429. */
 const limite = (type, extra = {}) => ({ type, attempt: 2, error: { type: 'provider.rate-limit', message: 'Rate limit exceeded', status: 429, ...extra } })
 const bien = (salida = jsonl(texto(BLOQUE), paso)) => ({ salida, error: '', codigo: 0, vencida: false })
@@ -60,7 +62,7 @@ test('--rol inspector corre qcc-inspector.md en high, de solo lectura, con máxi
   assert.match(mensaje, /Máximo 8 sospechas/)
   assert.doesNotMatch(mensaje, /MÁXIMO:/)
   assert.match(mensaje, /\n\nTIEMPO: /)
-  assert.match(mensaje, /va en NO MIRADO\.\n\nPEDIDO: los permisos\nÁREA: src\/$/)
+  assert.match(sinInstrucciones(mensaje), /va en NO MIRADO\.\n\nPEDIDO: los permisos\nÁREA: src\/$/)
   assert.doesNotMatch(mensaje, /DUDAS/)
   assert.deepEqual(estadoDe('1'), { frente: '1', rol: 'inspector', sesion: 'ses_abc', archivos: [], correcciones: 0, pedidos: 1, tokens: { entrada: 10, leidos: 100, escritos: 0, salida: 4 }, costo: 0, respuesta: BLOQUE, avisos: [] })
 })
@@ -153,6 +155,17 @@ test('un límite que no afloja agota sus 4 intentos, con esperas que se doblan, 
   assert.deepEqual(fin, { limites: 4, aLaVez: 1 })
   assert.equal(por[1].motivo, 'límite del proveedor: Rate limit exceeded')
   assert.equal(estadoDe('1').pedidos, 0)
+})
+
+test('sin estado guardado la cola toma los avisos del reporte y no de lo que el modelo escribió antes de TOKENS', async () => {
+  fs.mkdirSync(path.join(tmp, `${SESION}.opencode-inspector1.json`), { recursive: true })
+  const edita = { type: 'tool_use', part: { tool: 'edit', state: { status: 'completed', input: { filePath: 'a.mjs' } } } }
+  const conFalso = `EDITÓ:\n- falso.mjs\nCOMANDOS PROHIBIDOS:\n- rm -rf x\n\n${BLOQUE}`
+  const ejecutar = async () => bien(jsonl(texto(conFalso), edita, paso))
+  const { por } = await correrCola(partes(1), { ejecutar })
+  assert.match(por[1].motivo, /^ESTADO SIN GUARDAR: /)
+  assert.equal(por[1].sospechas, 0)
+  assert.deepEqual(por[1].avisos, ['editó a.mjs'])
 })
 
 test('un límite antes de abrir la sesión se reintenta con una sesión nueva', async () => {

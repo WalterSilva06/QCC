@@ -92,6 +92,8 @@ process.stdout.write(JSON.stringify({ type: 'text', sessionID: 'ses_fake', part:
 }
 /** La línea que lleva todo mensaje de un frente, también el de una corrección. */
 const TIEMPO = 'TIEMPO: esta corrida se corta a los 7 min y tienes unos 60 pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Haz primero el código y su test; la documentación, al final. Instala dependencias siempre sin confirmación: `pnpm install --config.confirm-modules-purge=false` (y `CI=true` en el entorno si el shell lo admite). Un install que pide confirmación cuelga el comando hasta su timeout.\nSi recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque ESTADO…NOTAS del reporte y lo que tengas.'
+/** El mensaje de una sesión nueva sin el bloque de instrucciones del repo que `trabajar` añade al final. */
+const sinInstrucciones = (mensaje) => mensaje.replace(/\n\nINSTRUCCIONES DEL REPO \([^)]+\):\n[\s\S]*$/, '')
 /** La que lleva todo mensaje del explorador. */
 const TIEMPO_EXPLORADOR = `TIEMPO: esta corrida se corta a los 6 min y tienes unos 30 pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Solo tienes read, glob y grep: no hay shell.\nSi recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va en DUDAS, como «no explorado».`
 
@@ -372,7 +374,7 @@ test('trabajar corre el frente, guarda su estado y --corregir sigue su sesión c
   assert.match(uno, /^ESTADO: HECHO\n/)
   assert.deepEqual(llamadas[0].args, ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#high`, '--file', path.join(tmp, 'sesion-t.opencode-1.md'), 'Sigue las instrucciones del archivo adjunto.'])
   assert.match(llamadas[0].mensaje, /^Eres un \*\*trabajador\*\*/)
-  assert.ok(llamadas[0].mensaje.endsWith(`\n\n${TIEMPO}\n\n${encargo}`))
+  assert.ok(sinInstrucciones(llamadas[0].mensaje).endsWith(`\n\n${TIEMPO}\n\n${encargo}`))
   const anterior = 'ANTERIOR: falta el caso vacío\nARCHIVOS: src/b.mjs'
   const dos = await trabajar(['--frente', '1', '--corregir'], anterior, ejecutar(jsonl(herramienta('edit', { filePath: 'src/b.mjs' }), texto(BLOQUE), paso(1, 1, 0, 0, 0, 0))))
   assert.match(dos, /\nFUERA DE FRENTE: nada\n/)
@@ -628,29 +630,29 @@ async function conPedido(env, pedido) {
   const archivo = path.join(env.QCC_IMPL_TMP, 'sesion-q.opencode-pedido.txt')
   await trabajar(['--frente', '1'], 'ARCHIVOS: src/a.mjs\nTAREA: y', ejecutar)
   assert.match(mensajes[0], /^Eres un \*\*trabajador\*\*/)
-  assert.ok(mensajes[0].endsWith(`\n\n${TIEMPO}\n\nPEDIDO: ${pedido}\nARCHIVOS: src/a.mjs\nTAREA: y`), mensajes[0].slice(-240))
+  assert.ok(sinInstrucciones(mensajes[0]).endsWith(`\n\n${TIEMPO}\n\nPEDIDO: ${pedido}\nARCHIVOS: src/a.mjs\nTAREA: y`), mensajes[0].slice(-240))
   assert.equal(fs.readFileSync(archivo, 'utf8'), pedido)
   assert.deepEqual(pedidoLiteral(), { archivo, texto: pedido })
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(env.QCC_IMPL_TMP, 'sesion-q.opencode-1.json'), 'utf8')).archivos, ['src/a.mjs'])
   await trabajar(['--frente', '2'], 'PEDIDO: otro\nARCHIVOS: b.mjs', ejecutar)
-  assert.ok(mensajes[1].endsWith('\n\nPEDIDO: otro\nARCHIVOS: b.mjs'), mensajes[1].slice(-120))
+  assert.ok(sinInstrucciones(mensajes[1]).endsWith('\n\nPEDIDO: otro\nARCHIVOS: b.mjs'), mensajes[1].slice(-120))
   await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: falta x', ejecutar)
   assert.equal(mensajes[2], `${TIEMPO}\n\nANTERIOR: falta x`)
   await lote(['--rol', 'explorador', '--lote'], '>>> 1\nÁREA: a\n>>> 2\nÁREA: b', ejecutar)
-  assert.deepEqual(mensajes.slice(3).map((m) => m.slice(m.lastIndexOf('\n\n') + 2)).sort(), [`PEDIDO: ${pedido}\nÁREA: a`, `PEDIDO: ${pedido}\nÁREA: b`])
+  assert.deepEqual(mensajes.slice(3).map((m) => sinInstrucciones(m)).map((m) => m.slice(m.lastIndexOf('\n\n') + 2)).sort(), [`PEDIDO: ${pedido}\nÁREA: a`, `PEDIDO: ${pedido}\nÁREA: b`])
   await lote(['--lote', '--corregir'], '>>> 1\nANTERIOR: sigue rojo', ejecutar)
   assert.equal(mensajes[5], `${TIEMPO}\n\nANTERIOR: sigue rojo`)
   const enMedio = 'FRENTE: 3\nARCHIVOS: c.mjs\nTAREA: copia el texto\nPEDIDO: en medio'
   await lote(['--lote'], `>>> 3\n${enMedio}`, ejecutar)
-  assert.ok(mensajes[6].endsWith(`\n\nPEDIDO: ${pedido}\n${enMedio}`), mensajes[6].slice(-160))
+  assert.ok(sinInstrucciones(mensajes[6]).endsWith(`\n\nPEDIDO: ${pedido}\n${enMedio}`), mensajes[6].slice(-160))
   await trabajar(['--frente', '4'], '\n PEDIDO: propio\nARCHIVOS: d.mjs', ejecutar)
-  assert.ok(mensajes[7].endsWith('\n\n\n PEDIDO: propio\nARCHIVOS: d.mjs'), mensajes[7].slice(-120))
+  assert.ok(sinInstrucciones(mensajes[7]).endsWith('\n\n\n PEDIDO: propio\nARCHIVOS: d.mjs'), mensajes[7].slice(-120))
   mensajes.length = 6
   Object.assign(process.env, corrida('sesion-v'))
   assert.deepEqual(pedidoLiteral(), { archivo: path.join(process.env.QCC_IMPL_TMP, 'sesion-v.opencode-pedido.txt'), texto: '' })
   assert.equal(fs.existsSync(path.join(process.env.QCC_IMPL_TMP, 'sesion-v.opencode-pedido.txt')), false)
   await trabajar(['--frente', '1'], 'ARCHIVOS: src/a.mjs\nTAREA: y', ejecutar)
-  assert.ok(mensajes[6].endsWith('\n\nARCHIVOS: src/a.mjs\nTAREA: y'), mensajes[6].slice(-120))
+  assert.ok(sinInstrucciones(mensajes[6]).endsWith('\n\nARCHIVOS: src/a.mjs\nTAREA: y'), mensajes[6].slice(-120))
 }
 
 test('la línea de comandos imprime ÁRBOL antes de un --corregir, PEDIDO EN antes de lo demás y falla sin pedido si una parte no abre con PEDIDO', () => {
@@ -815,7 +817,7 @@ test('lote junta correcciones y frentes nuevos: la corrección sigue su sesión 
     const nueva = llamadas.slice(1).find((l) => !l.args.includes('--session'))
     assert.equal(correccion.mensaje, `${TIEMPO}\n\nARCHIVOS: b.mjs\nANTERIOR: sigue rojo`)
     assert.deepEqual(correccion.args.slice(-5, -3), ['--session', 'ses_abc'])
-    assert.ok(nueva.mensaje.endsWith('\n\nPEDIDO: arregla m.mjs\nFRENTE: 2 · b\nARCHIVOS: c.mjs\nTAREA: z\nANTERIOR: citado en la TAREA'), nueva.mensaje.slice(-160))
+    assert.ok(sinInstrucciones(nueva.mensaje).endsWith('\n\nPEDIDO: arregla m.mjs\nFRENTE: 2 · b\nARCHIVOS: c.mjs\nTAREA: z\nANTERIOR: citado en la TAREA'), nueva.mensaje.slice(-160))
     const estado = (id) => JSON.parse(fs.readFileSync(path.join(env.QCC_IMPL_TMP, `sesion-m.opencode-${id}.json`), 'utf8'))
     assert.deepEqual([estado(1).archivos, estado(1).correcciones], [['a.mjs', 'b.mjs'], 1])
     assert.deepEqual([estado(2).archivos, estado(2).correcciones], [['c.mjs'], 0])
@@ -1065,7 +1067,7 @@ test('trabajar --rol corre el agente de solo lectura en MODELO con esfuerzo low,
   assert.equal(uno, `${informe}\nTOKENS: entrada 10 · leídos 100 · escritos 0 · salida 4 · costo 0.001`)
   assert.equal(llamadas[0].args[llamadas[0].args.indexOf('--model') + 1], `${MODELO}#low`)
   assert.match(llamadas[0].mensaje, /^Eres el \*\*explorador\*\*/)
-  assert.ok(llamadas[0].mensaje.endsWith(`\n\n${TIEMPO_EXPLORADOR}\n\nPEDIDO: x\nÁREA: src/`), llamadas[0].mensaje.slice(-600))
+  assert.ok(sinInstrucciones(llamadas[0].mensaje).endsWith(`\n\n${TIEMPO_EXPLORADOR}\n\nPEDIDO: x\nÁREA: src/`), llamadas[0].mensaje.slice(-600))
   assert.match(llamadas[0].config, /opencode\.lectura\.json$/)
   assert.equal(llamadas[0].tope, 6 * 60_000)
   assert.ok(fs.existsSync(path.join(tmp, 'sesion-r.opencode-explorador2.json')))
@@ -1134,8 +1136,42 @@ test('trabajar con la sesión en una subcarpeta cuenta lo editado en el resto de
   }
 })
 
-test('entornoDe pasa la config en OPENCODE_CONFIG y quita CLAUDE_CODE_SESSION_ID', () => {
-  assert.deepEqual(entornoDe('/x/opencode.lectura.json'), { OPENCODE_CONFIG: '/x/opencode.lectura.json', CLAUDE_CODE_SESSION_ID: undefined })
+test('la sesión nueva suma al final las instrucciones del repo y una corrección no', async () => {
+  const previo = process.cwd()
+  const conAmbos = temporal('instrucciones-ambos')
+  const soloClaude = temporal('instrucciones-claude')
+  const sinNinguno = temporal('instrucciones-nada')
+  process.env.QCC_IMPL_TMP = temporal('instrucciones-estado')
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-ins'
+  const mensajes = []
+  const ejecutar = async (args) => {
+    mensajes.push(fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8'))
+    return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+  }
+  fs.writeFileSync(path.join(conAmbos, 'AGENTS.md'), 'Reglas de AGENTS.\n')
+  fs.writeFileSync(path.join(conAmbos, 'CLAUDE.md'), 'Reglas de CLAUDE.\n')
+  fs.writeFileSync(path.join(soloClaude, 'CLAUDE.md'), 'Reglas de CLAUDE.\n')
+  try {
+    process.chdir(conAmbos)
+    await trabajar(['--frente', '1'], 'FRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+    assert.ok(mensajes[0].endsWith('\n\nINSTRUCCIONES DEL REPO (AGENTS.md):\nReglas de AGENTS.'), mensajes[0].slice(-200))
+    await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar)
+    assert.ok(mensajes[1].endsWith('\n\nINSTRUCCIONES DEL REPO (AGENTS.md):\nReglas de AGENTS.'), mensajes[1].slice(-200))
+    await trabajar(['--frente', '1', '--corregir'], 'ANTERIOR: falta x', ejecutar)
+    assert.equal(mensajes[2], `${TIEMPO}\n\nANTERIOR: falta x`)
+    process.chdir(soloClaude)
+    await trabajar(['--frente', '2'], 'FRENTE: 2 · b\nARCHIVOS: b.mjs\nTAREA: y', ejecutar)
+    assert.ok(mensajes[3].endsWith('\n\nINSTRUCCIONES DEL REPO (CLAUDE.md):\nReglas de CLAUDE.'), mensajes[3].slice(-200))
+    process.chdir(sinNinguno)
+    await trabajar(['--frente', '3'], 'FRENTE: 3 · c\nARCHIVOS: c.mjs\nTAREA: y', ejecutar)
+    assert.doesNotMatch(mensajes[4], /INSTRUCCIONES DEL REPO/)
+  } finally {
+    process.chdir(previo)
+  }
+})
+
+test('entornoDe pasa la config en OPENCODE_CONFIG, apaga la del proyecto y quita CLAUDE_CODE_SESSION_ID', () => {
+  assert.deepEqual(entornoDe('/x/opencode.lectura.json'), { OPENCODE_CONFIG: '/x/opencode.lectura.json', OPENCODE_CONFIG_PROJECT_DISABLE: 'true', CLAUDE_CODE_SESSION_ID: undefined })
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: 'sesion-e', ...entornoDe('/x/opencode.json') }
   const r = spawnSync(process.execPath, ['-e', 'console.log(process.env.CLAUDE_CODE_SESSION_ID ?? "sin", process.env.OPENCODE_CONFIG)'], { env, encoding: 'utf8' })
   assert.equal(r.stdout.trim(), 'sin /x/opencode.json')

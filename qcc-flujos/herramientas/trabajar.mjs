@@ -72,12 +72,12 @@ const ABANDONO_MS = 30 * 60 * 1000
 const USO = 'uso: trabajar.mjs --frente <n> [--corregir] | --rol <explorador | inspector> [--frente <n>] [--corregir] | --lote … < encargo | --cola --rol inspector [--a-la-vez <1-24>] < partes | --cola --esperar | --preflight (la entrada va por stdin o con --entrada <ruta>)'
 /**
  * Permisos de opencode. Los frentes (`opencode.json`) niegan toda herramienta salvo read, glob, grep, edit y la shell,
- * sin git que escriba y sin leer `.env*` ni claves (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
+ * sin git que escriba y sin leer `.env*` (salvo `.env.example`) ni claves (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`,
  * `*credentials.json`, `*.git-credentials`, `*.npmrc`, `*.netrc`, `*_netrc`, `*.pypirc`, `*.pgpass`, `*.htpasswd`,
  * `*terraform.tfvars`, `*secrets.json`, `*.p8`, `*.ppk`, `*.jks`, `*.keystore`, `*.kdbx`, `*.tfstate`, `*.tfstate.backup`,
  * `*service-account*.json`, `*service_account*.json`, `*serviceaccount*.json`, `*secrets.yml`, `*secrets.yaml`) con read ni
- * editar `.env*`, con un tope de pasos (`steps`); los roles
- * (`opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` ni claves con read, también con `steps`; el
+ * editar `.env*` (salvo `.env.example`), con un tope de pasos (`steps`); los roles
+ * (`opencode.lectura.json`), toda salvo read, glob y grep, sin leer `.env*` (salvo `.env.example`) ni claves con read, también con `steps`; el
  * cierre de un frente o un rol cortado, ninguna. El `grep` no se puede negar por ruta (su permiso mira el texto buscado):
  * el `.env*` que muestra lo marca `analizar`. Las tres declaran los esfuerzos de razonamiento de `MODELO`: sin eso, su variante
  * `#<esfuerzo>` no existe. Solo se aplican con `--standalone`.
@@ -398,6 +398,24 @@ export function reporteRol(r, motivo = '', corte = '') {
   ].join('\n')
 }
 
+/**
+ * Los avisos de un reporte de rol cuando no se guardó su estado: los `EDITÓ` como `editó <ruta>` y los `COMANDOS
+ * PROHIBIDOS` tal cual, tomados solo de lo que va después de su última línea `TOKENS:` (lo anterior es texto del modelo).
+ */
+const avisosDelReporte = (reporte) => {
+  const lineas = reporte.replace(/\r\n/g, '\n').split('\n')
+  const desde = lineas.findLastIndex((l) => l.startsWith('TOKENS:'))
+  const avisos = []
+  let seccion = ''
+  for (const linea of desde < 0 ? [] : lineas.slice(desde + 1)) {
+    if (linea === 'EDITÓ:') seccion = 'editó'
+    else if (linea === 'COMANDOS PROHIBIDOS:') seccion = 'prohibido'
+    else if (seccion && linea.startsWith('- ')) avisos.push(seccion === 'editó' ? `editó ${linea.slice(2)}` : linea.slice(2))
+    else seccion = ''
+  }
+  return avisos
+}
+
 const cita = (a) => (/^[\w./:=@#-]+$/.test(a) ? a : `"${a}"`)
 
 const ultima = (texto) => texto.trim().split(/\r?\n/).at(-1) ?? ''
@@ -474,11 +492,13 @@ function correr(cmd, ms, env = {}, alTrozo) {
 }
 
 /**
- * Lo que se suma al entorno de opencode: la config (`OPENCODE_CONFIG`) y `CLAUDE_CODE_SESSION_ID` en `undefined`, que
- * `spawn` omite: así un `corrida.mjs --inicio` o
+ * Lo que se suma al entorno de opencode: la config (`OPENCODE_CONFIG`), `OPENCODE_CONFIG_PROJECT_DISABLE` en `'true'`
+ * para que el `opencode.json` o `.opencode/` del repo en que corre no anule sus permisos (también deja de cargar sus
+ * `AGENTS.md` o `CLAUDE.md`, que una sesión nueva lleva en el mensaje con `instruccionesDelRepo`), y
+ * `CLAUDE_CODE_SESSION_ID` en `undefined`, que `spawn` omite: así un `corrida.mjs --inicio` o
  * `--fin` que corra el modelo no toca los archivos de estado de la corrida de la sesión.
  */
-export const entornoDe = (config) => ({ OPENCODE_CONFIG: config, CLAUDE_CODE_SESSION_ID: undefined })
+export const entornoDe = (config) => ({ OPENCODE_CONFIG: config, OPENCODE_CONFIG_PROJECT_DISABLE: 'true', CLAUDE_CODE_SESSION_ID: undefined })
 
 /** La carpeta de los registros de los flujos: `FLUJOS_REGISTROS` o `~/.claude/flujos/registros`; se lee en cada llamada. */
 const rutaRegistros = () => process.env.FLUJOS_REGISTROS || path.join(os.homedir(), '.claude', 'flujos', 'registros')
@@ -633,12 +653,36 @@ async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = [], a
   return { ...c, limite: limiteDe(cierre.salida) }
 }
 
+/** Lo que `instruccionesDelRepo` ya resolvió por carpeta de trabajo en este proceso. */
+const instruccionesMemo = new Map()
+
+/**
+ * Las instrucciones del repo para el mensaje de una sesión nueva: `AGENTS.md` de la raíz o, si no existe, `CLAUDE.md`;
+ * vacío si no hay ninguno o no se puede leer. Se resuelve una vez por carpeta de trabajo y proceso.
+ */
+const instruccionesDelRepo = () => {
+  const cwd = process.cwd()
+  if (instruccionesMemo.has(cwd)) return instruccionesMemo.get(cwd)
+  // shortcut: solo la raíz; sumar las carpetas intermedias si un repo las usa
+  const raiz = raizDe(cwd)
+  let texto = ''
+  for (const nombre of ['AGENTS.md', 'CLAUDE.md']) {
+    try {
+      texto = `INSTRUCCIONES DEL REPO (${nombre}):\n${fs.readFileSync(path.join(raiz, nombre), 'utf8').trim()}`
+      break
+    } catch {}
+  }
+  instruccionesMemo.set(cwd, texto)
+  return texto
+}
+
 /**
  * Corre en `MODELO` el frente de `--frente <n>` con el encargo de `entrada` y devuelve el reporte.
  * Con `--rol`, corre ese rol de solo lectura con su prompt en `entrada`, con id `<rol><n>`. A una `entrada` que no abre
  * con `PEDIDO:` le antepone el `pedido` de la corrida (`pedidoLiteral`, si no llega). Una que `corrige` lleva lo nuevo
  * (`ANTERIOR` y `ARCHIVOS` nuevos, que se suman) y continúa su sesión de opencode. Las de un frente llevan además
- * `TIEMPO`, y las de un rol, `tiempoRol`. El estado de cada id (`rol`, `frente` o el del rol; sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
+ * `TIEMPO`, y las de un rol, `tiempoRol`; una sesión nueva suma al final las instrucciones del repo (`AGENTS.md` o
+ * `CLAUDE.md` de su raíz). El estado de cada id (`rol`, `frente` o el del rol; sesión, archivos, correcciones, pedidos, tokens, costo y, en un frente con `TESTS`,
  * su comando) queda en `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en
  * `--fin`. Un frente o una corrección suya que se corta por tiempo sigue su sesión con `CIERRE` (corte blando), cuyo
  * texto, si llega, reemplaza al parcial, y a la vez corre ese comando con `probar` (por `shell`), con su resultado en la
@@ -669,7 +713,8 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   fs.mkdirSync(path.dirname(ruta), { recursive: true })
   // `ARCHIVOS` sale de `entrada` sola: una línea del pedido que empiece igual no cuenta.
   const literal = corregir || traePedido(entrada) ? '' : pedido ?? pedidoLiteral().texto
-  fs.writeFileSync(`${ruta}.md`, `${corregir ? '' : `${cuerpo}\n\n`}${rol ? tiempoRol(datosRol) : TIEMPO}\n\n${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}`)
+  const instrucciones = corregir ? '' : instruccionesDelRepo()
+  fs.writeFileSync(`${ruta}.md`, `${corregir ? '' : `${cuerpo}\n\n`}${rol ? tiempoRol(datosRol) : TIEMPO}\n\n${literal ? `PEDIDO: ${literal}\n` : ''}${entrada}${instrucciones ? `\n\n${instrucciones}` : ''}`)
   const tope = rol ? TOPE_ROL_MS : TOPE_MS
   // La variante de `--model` es el esfuerzo de razonamiento: el de cada rol en `ROLES`; los frentes y sus correcciones, en high.
   const args = ['run', '--standalone', '--auto', '--archived', '--format', 'json', '--model', `${MODELO}#${datosRol?.esfuerzo ?? 'high'}`]
@@ -824,16 +869,18 @@ export async function cola(partes, { aLaVez = COLA_A_LA_VEZ, pedido, ejecutar = 
   const inspeccionar = async (p) => {
     const suya = tanda
     let estado
+    let avisos = []
     let motivo = ''
     try {
       const reporte = await trabajar(['--rol', 'inspector', '--frente', p.id, ...(p.sigue ? ['--corregir'] : [])], p.sigue ? `${SIGUE}\n\n${p.texto}` : p.texto, ejecutar, pedido)
       const sinGuardar = reporte.match(/^ESTADO SIN GUARDAR: .*$/m)?.[0]
       estado = sinGuardar ? undefined : leerJson(`${prefijoOpencode()}inspector${p.id}.json`)
+      if (sinGuardar) avisos = avisosDelReporte(reporte)
       motivo = sinGuardar ?? reporte.match(/^SIN RESPUESTA: (.*)$/m)?.[1] ?? 'respondió sin el bloque SOSPECHAS'
     } catch (e) {
       motivo = e.message
     }
-    p.avisos.push(...(estado?.avisos ?? []))
+    p.avisos.push(...(estado?.avisos ?? avisos))
     if (estado?.respuesta) return terminar(p, partirInspeccion(estado.respuesta))
     if (estado?.limite) {
       limites++
