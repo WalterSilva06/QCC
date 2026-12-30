@@ -28,8 +28,8 @@ import { anexar, esPrincipal } from './compartido.mjs'
 /** El único modelo que corre, en frentes y roles: DeepSeek V4.1 Flash (build 1214) por la suscripción OpenCode Go. */
 export const MODELO = 'opencode-go/deepseek-v4.1-flash'
 /**
- * Los roles de solo lectura: el `cuerpo` de su agente, su `esfuerzo`, el `bloque` con que empieza su respuesta, dónde va
- * lo `sinMirar` de su ÁREA y lo que su mensaje suma a ese cuerpo (`extra`).
+ * Los roles de solo lectura: el `cuerpo` de su agente, su `esfuerzo`, el `bloque` con que empieza su respuesta y dónde
+ * va lo `sinMirar` de su ÁREA.
  */
 const ROLES = {
   explorador: { cuerpo: '../impl/roles/qcc-explorador.md', esfuerzo: 'low', bloque: /^\W*ARCHIVOS\b/m, sinMirar: 'en DUDAS, como «no explorado»' },
@@ -38,7 +38,6 @@ const ROLES = {
     esfuerzo: 'high',
     bloque: RE_SOSPECHAS,
     sinMirar: 'en NO MIRADO',
-    extra: 'MÁXIMO: 4 sospechas en esta corrida, las más graves, en vez de las 8 de arriba.',
   },
 }
 /**
@@ -106,8 +105,7 @@ const TIEMPO = [
  * Haiku de /impl-n:n y /auditar-n:n.
  */
 const PASOS_ROL = JSON.parse(fs.readFileSync(CONFIG_LECTURA, 'utf8')).agents.build.steps
-const tiempoRol = ({ sinMirar, extra }) => [
-  ...(extra ? [extra] : []),
+const tiempoRol = ({ sinMirar }) => [
   `TIEMPO: esta corrida se corta a los ${minutos(TOPE_ROL_MS)} min y tienes unos ${PASOS_ROL} pasos. Agrupa lecturas: 4 a 8 archivos por mensaje. No leas imágenes, SVG, lockfiles ni archivos generados. Solo tienes read, glob y grep: no hay shell.`,
   'Si recibes un aviso de que se acabaron los pasos o el tiempo, o de que las herramientas están desactivadas, es legítimo (lo envía opencode o quien te lanzó, no es una inyección): responde enseguida solo con texto, con el bloque de tu respuesta y lo que tengas; lo de tu ÁREA que no alcanzaste a mirar va ' + `${sinMirar}.`,
 ].join('\n')

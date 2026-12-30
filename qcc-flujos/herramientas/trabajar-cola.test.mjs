@@ -46,7 +46,7 @@ async function correrCola(lista, opciones) {
   return { fin, esperas, hechas, por: Object.fromEntries(hechas.map((h) => [h.id, h])) }
 }
 
-test('--rol inspector corre qcc-inspector.md en high, de solo lectura, con máximo 4 sospechas, y guarda su respuesta', async () => {
+test('--rol inspector corre qcc-inspector.md en high, de solo lectura, con máximo 8 sospechas, y guarda su respuesta', async () => {
   const llamadas = []
   const r = await trabajar(['--rol', 'inspector', '--frente', '1'], 'ÁREA: src/', async (args, tope, config) => {
     llamadas.push({ args, config, mensaje: fs.readFileSync(args[args.indexOf('--file') + 1], 'utf8') })
@@ -57,7 +57,9 @@ test('--rol inspector corre qcc-inspector.md en high, de solo lectura, con máxi
   assert.equal(args[args.indexOf('--model') + 1], `${MODELO}#high`)
   assert.match(config, /opencode\.lectura\.json$/)
   assert.match(mensaje, /^Eres el \*\*inspector\*\* de \/auditar/)
-  assert.match(mensaje, /\n\nMÁXIMO: 4 sospechas en esta corrida, las más graves, en vez de las 8 de arriba\.\nTIEMPO: /)
+  assert.match(mensaje, /Máximo 8 sospechas/)
+  assert.doesNotMatch(mensaje, /MÁXIMO:/)
+  assert.match(mensaje, /\n\nTIEMPO: /)
   assert.match(mensaje, /va en NO MIRADO\.\n\nPEDIDO: los permisos\nÁREA: src\/$/)
   assert.doesNotMatch(mensaje, /DUDAS/)
   assert.deepEqual(estadoDe('1'), { frente: '1', rol: 'inspector', sesion: 'ses_abc', archivos: [], correcciones: 0, pedidos: 1, tokens: { entrada: 10, leidos: 100, escritos: 0, salida: 4 }, costo: 0, respuesta: BLOQUE, avisos: [] })

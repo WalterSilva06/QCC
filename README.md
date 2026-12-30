@@ -184,7 +184,7 @@ Responde «¿qué está mal o se puede mejorar?» sin editar el proyecto ni corr
 /auditar-o:o --a-la-vez 24
 ```
 
-`/auditar-o:o` hace lo mismo gastando menos de Claude: los inspectores por área son `deepseek-v4.1-flash` en high, en opencode, con áreas de ~1.000 líneas, sin máximo de áreas y con hasta 4 sospechas en cada una. Corren de a 12 (hasta 24 con `--a-la-vez`) y, si el proveedor frena, espera, reintenta y baja la cantidad a la vez. El inspector de flujos y el verificador siguen siendo Opus.
+`/auditar-o:o` hace lo mismo gastando menos de Claude: los inspectores por área son `deepseek-v4.1-flash` en high, en opencode, con áreas de ~1.000 líneas, sin máximo de áreas y con hasta 8 sospechas en cada una. Corren de a 12 (hasta 24 con `--a-la-vez`) y, si el proveedor frena, espera, reintenta y baja la cantidad a la vez. El inspector de flujos y el verificador siguen siendo Opus.
 
 > [!WARNING]
 > `/auditar-o:o` manda el código del repo a OpenCode Go: para repos privados, `/auditar-n:n`.
