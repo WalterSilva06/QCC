@@ -172,6 +172,15 @@ test('sin estado guardado la cola toma los avisos del reporte y no de lo que el 
   assert.deepEqual(por[1].avisos, ['editó a.mjs'])
 })
 
+test('la cola conserva los avisos de un inspector con su estado guardado', async () => {
+  const edita = { type: 'tool_use', part: { tool: 'edit', state: { status: 'completed', input: { filePath: 'a.mjs' } } } }
+  const ejecutar = async () => bien(jsonl(texto(BLOQUE), edita, paso))
+  const { por } = await correrCola(partes(1), { ejecutar })
+  assert.equal(por[1].motivo, undefined)
+  assert.equal(por[1].sospechas, 1)
+  assert.deepEqual(por[1].avisos, ['editó a.mjs'])
+})
+
 test('un límite antes de abrir la sesión se reintenta con una sesión nueva', async () => {
   const llamadas = []
   const { por } = await correrCola(partes(1), {
