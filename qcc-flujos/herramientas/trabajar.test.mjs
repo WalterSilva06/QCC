@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, entornoDe, raizDe, vinculoDe, MODELO, LOTE_MAX } from './trabajar.mjs'
+import { analizar, reporte, reporteRol, prohibido, probar, falla, archivosDe, trabajar, lote, partesDe, pedidoLiteral, corrige, preflight, entornoDe, raizDe, vinculoDe, errorDe, MODELO, LOTE_MAX } from './trabajar.mjs'
 import { arbolActual } from './corrida.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
@@ -436,6 +436,34 @@ test('trabajar cuenta el código de salida de opencode cuando la respuesta no tr
 
   const rolSuelto = await trabajar(['--rol', 'explorador', '--frente', '3'], 'PEDIDO: x\nÁREA: src/', ejecutar(suelto))
   assert.equal(rolSuelto, 'Voy a leer los archivos\nTOKENS: entrada 0 · leídos 0 · escritos 0 · salida 0 · costo 0')
+})
+
+test('errorDe da el mensaje del último error que no es límite y lo anula si opencode sigue', () => {
+  assert.equal(errorDe(jsonl({ type: 'error', error: { type: 'provider.auth', message: 'Clave inválida' } })), 'Clave inválida')
+  assert.equal(errorDe(jsonl({ type: 'error', error: { type: 'provider.auth' } })), 'provider.auth')
+  assert.equal(errorDe(jsonl({ type: 'error' })), '')
+  assert.equal(errorDe(jsonl({ type: 'error', error: { message: { a: 1 } } })), '')
+  assert.equal(errorDe('null\nno es json'), '')
+  assert.equal(errorDe(jsonl({ type: 'error', error: { type: 'provider.rate-limit', message: 'Rate limit exceeded', status: 429 } })), '')
+  assert.equal(errorDe(jsonl({ type: 'error', error: { message: 'Clave inválida' } }, texto('sigo'))), '')
+  assert.equal(errorDe(jsonl({ type: 'error', error: { message: 'Clave   inválida \n otra vez' } })), 'Clave inválida otra vez')
+  assert.equal(errorDe(jsonl({ type: 'error', error: { message: 'x'.repeat(300) } })).length, 200)
+})
+
+test('un error de opencode en un frente con código 1 va a NOTAS aunque stderr esté vacío', async () => {
+  const tmp = temporal('error-provider')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-error'
+  const ejecutar = (salida, extra = {}) => async () => ({ salida, error: '', codigo: 0, vencida: false, ...extra })
+  const encargo = 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y'
+  const error = jsonl({ type: 'error', error: { type: 'provider.auth', message: 'Clave inválida' } })
+
+  const frente = await trabajar(['--frente', '1'], encargo, ejecutar(error, { codigo: 1 }))
+  assert.match(frente, /^ESTADO: PARCIAL\n/)
+  assert.match(frente, /\nNOTAS: opencode salió con código 1: Clave inválida\n/)
+
+  const rol = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar(error))
+  assert.match(rol, /^SIN RESPUESTA: opencode falló: Clave inválida\n/)
 })
 
 test('dos sesiones que corren el mismo frente a la vez guardan cada encargo y estado en su sesión', async () => {

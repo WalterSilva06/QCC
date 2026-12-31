@@ -559,6 +559,21 @@ const eventoDe = (linea) => {
 const esLimite = (e) => (e?.type === 'error' || e?.type === 'retry') && (e.error?.status === 429 || /^provider\.(quota|[\w-]*-limit)$/.test(e.error?.type ?? ''))
 
 /**
+ * El mensaje del último error de opencode que no sea un límite del proveedor, con espacios colapsados y hasta 200
+ * caracteres, o `''` sin él o si la corrida siguió después con texto o herramientas.
+ */
+export function errorDe(salida) {
+  let error = ''
+  for (const e of salida.split(/\r?\n/).map(eventoDe)) {
+    if (e?.type === 'error' && !esLimite(e)) {
+      const mensaje = typeof e.error?.message === 'string' ? e.error.message : typeof e.error?.type === 'string' ? e.error.type : ''
+      error = mensaje.replace(/\s+/g, ' ').trim().slice(0, 200)
+    } else if (/^(text|tool_use|step_finish)$/.test(e?.type)) error = ''
+  }
+  return error
+}
+
+/**
  * El límite del proveedor que frenó una corrida, `{ motivo, ms }` (`ms`, lo que pide esperar, o 0), o `undefined` sin él o
  * si la corrida siguió después: opencode reintenta por su cuenta.
  */
@@ -748,7 +763,8 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
     : `límite del proveedor: ${motivo} (no se relanza ni escala a Opus: cierra DETENIDO)`
   let limite = conBloque && !vencida ? undefined : limiteDe(salida)
   const completa = conBloque && !limite
-  let motivo = limite ? porLimite(limite) : vencida ? `se pasó de ${minutos(tope)} min y se cortó` : codigo && !completa ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
+  const causa = errorDe(salida)
+  let motivo = limite ? porLimite(limite) : vencida ? `se pasó de ${minutos(tope)} min y se cortó` : codigo && !completa ? `opencode salió con código ${codigo}${causa || error ? `: ${causa || error}` : ''}` : codigo === 0 && !completa && causa ? `opencode falló: ${causa}` : ''
   let corte = ''
   // Los tests corren a la vez que el cierre, que no tiene herramientas y no toca archivos.
   const pruebas = vencida && tests ? probar(tests, TOPE_TESTS_MS, shell) : undefined
