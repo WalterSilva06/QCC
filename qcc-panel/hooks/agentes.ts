@@ -450,3 +450,27 @@ export function resumenAgentes(
     }),
   }
 }
+
+/** Separa un resumen de agentes en trozos por color: `N con fallo` en `error`, `N esperando` en `warning` y el resto en `null`, sin perder los separadores. */
+export function partesResumen(resumen: string): { texto: string; color: 'warning' | 'error' | null }[] {
+  const partes: { texto: string; color: 'warning' | 'error' | null }[] = []
+  let pendiente = ''
+
+  const vaciar = () => {
+    if (pendiente !== '') partes.push({ texto: pendiente, color: null })
+    pendiente = ''
+  }
+
+  resumen.split(' · ').forEach((trozo, i) => {
+    if (i > 0) pendiente += ' · '
+    const color: 'warning' | 'error' | null = /^\d+ con fallo$/.test(trozo) ? 'error' : /^\d+ esperando$/.test(trozo) ? 'warning' : null
+    if (color === null) pendiente += trozo
+    else {
+      vaciar()
+      partes.push({ texto: trozo, color })
+    }
+  })
+  vaciar()
+
+  return partes
+}

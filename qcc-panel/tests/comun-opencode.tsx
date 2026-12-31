@@ -120,7 +120,12 @@ export function desdeCaja(nodos: Nodo[], key: string): Nodo[] {
   return nodos.slice(i)
 }
 
-export const textosDesde = (nodos: Nodo[], key: string) => desdeCaja(nodos, key).filter(n => n.type === 'Text').map(n => n.text)
+/** Los pedazos con color del resumen salen como Text anidados sin key; se descartan por su texto y color. */
+const esAnidadoResumen = (n: Nodo) =>
+  (n.props.color === 'error' || n.props.color === 'warning') && /^\d+ (con fallo|esperando)$/.test(n.text)
+
+export const textosDesde = (nodos: Nodo[], key: string) =>
+  desdeCaja(nodos, key).filter(n => n.type === 'Text' && !esAnidadoResumen(n)).map(n => n.text)
 
 /** El texto de las cajas cuya clave empieza con `prefijo`, con los espacios de alineación reducidos a uno. */
 export const cajasCon = (nodos: Nodo[], prefijo: string) =>

@@ -2031,9 +2031,13 @@ describe('agentes en el panel', () => {
     const i = arbol.findIndex(n => n.type === 'Box' && n.key === 'agentes')
     expect(i).toBeGreaterThan(-1)
 
+    // Los pedazos con color del resumen salen como Text anidados sin key; se descartan por su texto y color.
+    const esAnidado = (n: { text?: string; props: Record<string, unknown> }) =>
+      (n.props.color === 'error' || n.props.color === 'warning') && /^\d+ (con fallo|esperando)$/.test(n.text ?? '')
+
     return arbol
       .slice(i)
-      .filter(n => n.type === 'Text')
+      .filter(n => n.type === 'Text' && !esAnidado(n))
       .map(n => n.text ?? '')
   }
 
@@ -2201,6 +2205,8 @@ describe('agentes en el panel', () => {
       ' 3 s · 0 herr.',
       '  Falla',
     ])
+    const fallo = (await ui.findAll({ type: 'Text' })).find(n => n.text === '1 con fallo')
+    expect(fallo?.props.color).toBe('error')
     await ui.unmount()
   })
 
@@ -2261,6 +2267,8 @@ describe('agentes en el panel', () => {
     const resumen = (await ui.findAll({ type: 'Text' })).find(n => n.text === '1 agente · 0 corriendo · 1 esperando · 1 herramienta')
     expect(resumen?.text).toBe('1 agente · 0 corriendo · 1 esperando · 1 herramienta')
     expect(resumen?.props.wrap).toBe('wrap')
+    const espera = (await ui.findAll({ type: 'Text' })).find(n => n.text === '1 esperando')
+    expect(espera?.props.color).toBe('warning')
 
     // Al reanudarse deja de esperar; su respuesta sin herramientas sí es la final.
     const abrir = modelo.detener('ag-1')

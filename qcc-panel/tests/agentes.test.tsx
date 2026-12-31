@@ -11,6 +11,7 @@ import {
   esperaFondo,
   filasEnEspera,
   nombreModelo,
+  partesResumen,
   pasarAEspera,
   quitarFondo,
   reanudarAgente,
@@ -300,6 +301,28 @@ describe('agentes (puro)', () => {
 
     expect(resumenAgentes([agentes[1] as AgenteVisto], [], 12_000, 30).resumen).toBe('1 agente · 1 corriendo · 0 herramientas')
     expect(resumenAgentes(undefined, undefined, 12_000, 30)).toEqual({ resumen: '0 agentes · 0 corriendo · 0 herramientas', agentes: [], archivos: [] })
+  })
+
+  test('partesResumen: sin fallo ni espera da un solo trozo sin color', () => {
+    expect(partesResumen('2 agentes · 1 corriendo · 0 herramientas')).toEqual([
+      { texto: '2 agentes · 1 corriendo · 0 herramientas', color: null },
+    ])
+  })
+
+  test('partesResumen: separa «N esperando» en warning y «N con fallo» en error sin perder el texto', () => {
+    const resumen = '3 agentes · 0 corriendo · 1 esperando · 2 con fallo · 3 herramientas'
+    const partes = partesResumen(resumen)
+
+    expect(partes).toEqual([
+      { texto: '3 agentes · 0 corriendo · ', color: null },
+      { texto: '1 esperando', color: 'warning' },
+      { texto: ' · ', color: null },
+      { texto: '2 con fallo', color: 'error' },
+      { texto: ' · 3 herramientas', color: null },
+    ])
+    expect(partes.find(p => p.texto === '1 esperando')?.color).toBe('warning')
+    expect(partes.find(p => p.texto === '2 con fallo')?.color).toBe('error')
+    expect(partes.map(p => p.texto).join('')).toBe(resumen)
   })
 
   test('resumenAgentes: el que espera su tarea de fondo sale con ◐ en warning y suma «esperando»; listo con espera no cuenta', () => {

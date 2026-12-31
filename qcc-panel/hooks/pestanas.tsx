@@ -3,7 +3,7 @@
 import type { Color, EngineInterface } from 'claude-code'
 
 import type { CorridaFlujo } from '../types'
-import { TOPE_ARCHIVOS, resumenAgentes } from './agentes'
+import { TOPE_ARCHIVOS, partesResumen, resumenAgentes } from './agentes'
 import { barraFlujo, haceCuanto, lineasFlujo, partirFallo } from './flujos'
 import type { ResumenFlujo } from './flujos'
 
@@ -36,6 +36,7 @@ export function dibujarAgentes(ui: Ui, tarjeta: Tarjeta, datos: DatosAgentes) {
   const { Box, Text } = ui
   const { totalArchivos } = datos
   const tituloArchivos = totalArchivos > TOPE_ARCHIVOS ? `Archivos tocados · ${TOPE_ARCHIVOS} de ${totalArchivos}` : 'Archivos tocados'
+  const partes = partesResumen(datos.resumen)
 
   return (
     <Box key="agentes-bloque" flexDirection="column">
@@ -45,7 +46,17 @@ export function dibujarAgentes(ui: Ui, tarjeta: Tarjeta, datos: DatosAgentes) {
         <Box key="agentes" flexDirection="column">
           {/* El resumen hace de título de la tarjeta. */}
           <Text key="agentes-resumen" bold color="permission" wrap="wrap">
-            {datos.resumen}
+            {partes.some(p =>p.color !== null)
+              ? partes.map((p, i) =>
+                  p.color === null ? (
+                    p.texto
+                  ) : (
+                    <Text key={`agentes-resumen-${i}`} color={p.color}>
+                      {p.texto}
+                    </Text>
+                  ),
+                )
+              : datos.resumen}
           </Text>
           {datos.agentes.map((a, i) => (
             <Box key={`agente-${i}`} flexDirection="column">
