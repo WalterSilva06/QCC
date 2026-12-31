@@ -982,7 +982,8 @@ export async function lanzarCola(argv, entrada, pedido) {
 /**
  * El proceso de la cola: corre `cola` y deja en el archivo de estado cada área terminada y, al final, `fin`. Mira cada
  * segundo si sigue haciendo falta: si `corrida.mjs --fin` o `--inicio` borraron su estado, o si nadie corrió `--esperar` en
- * `ABANDONO_MS`, mata a sus opencode y sale sin escribir nada más, para no dejar estados a la corrida siguiente.
+ * `ABANDONO_MS`, mata a sus opencode y sale sin escribir nada más, para no dejar estados a la corrida siguiente. Si algo
+ * falla, deja `error` en el estado (si todavía existe), detiene el latido y los opencode vivos, y relanza el error.
  */
 async function procesoCola() {
   const archivos = archivosCola()
@@ -994,29 +995,43 @@ async function procesoCola() {
     process.exit(0)
   }
   vigilar()
-  setInterval(vigilar, 1000).unref()
-  const { partes, pedido, aLaVez } = JSON.parse(fs.readFileSync(archivos.partes, 'utf8'))
+  const latido = setInterval(vigilar, 1000)
+  latido.unref()
   const hechas = []
-  const guardar = (extra) => {
-    vigilar()
-    fs.writeFileSync(archivos.estado, JSON.stringify({ pid: process.pid, hechas, ...extra }))
+  try {
+    const { partes, pedido, aLaVez } = JSON.parse(fs.readFileSync(archivos.partes, 'utf8'))
+    const guardar = (extra) => {
+      vigilar()
+      fs.writeFileSync(archivos.estado, JSON.stringify({ pid: process.pid, hechas, ...extra }))
+    }
+    const fin = await cola(partes, {
+      aLaVez,
+      pedido,
+      alTerminar: (hecha) => {
+        hechas.push(hecha)
+        guardar()
+      },
+    })
+    guardar({ fin })
+    clearInterval(latido)
+  } catch (e) {
+    clearInterval(latido)
+    for (const matar of vivos) matar()
+    const error = String(e?.message ?? e).replace(/\s+/g, ' ').trim().slice(0, 200)
+    if (fs.existsSync(archivos.estado)) {
+      try {
+        fs.writeFileSync(archivos.estado, JSON.stringify({ pid: process.pid, hechas, error }))
+      } catch {}
+    }
+    throw e
   }
-  const fin = await cola(partes, {
-    aLaVez,
-    pedido,
-    alTerminar: (hecha) => {
-      hechas.push(hecha)
-      guardar()
-    },
-  })
-  guardar({ fin })
 }
 
 /**
  * Espera a la cola de la sesión hasta `ms` y dice cómo va: `COLA: EN CURSO` o, terminada, `COLA: TERMINADA` con las
  * sospechas, los `AVISOS` y lo `NO MIRADO` (lo que dijeron los inspectores y las áreas sin respuesta, con su motivo). Si su
- * proceso murió antes, `COLA: CORTADA`, con las áreas que faltaban en `NO MIRADO`. Las respuestas no se imprimen: las
- * junta `corrida.mjs --sospechas`.
+ * proceso murió antes, `COLA: CORTADA`, con las áreas que faltaban en `NO MIRADO`; si el estado guarda `error`, cada área
+ * pendiente lleva esa causa. Las respuestas no se imprimen: las junta `corrida.mjs --sospechas`.
  */
 export async function esperarCola(ms = TOPE_ESPERAR_MS, cada = 1000) {
   const archivos = archivosCola()
@@ -1038,9 +1053,10 @@ export async function esperarCola(ms = TOPE_ESPERAR_MS, cada = 1000) {
   if (!estado?.fin && viva) return `COLA: EN CURSO · ${hechas.length} de ${partes.length} áreas`
   const faltan = partes.filter((p) => !hechas.some((h) => h.id === p.id))
   const area = (p) => campo(p.texto, 'ÁREA').replace(/\s+/g, ' ').trim() || p.id
+  const causa = typeof estado?.error === 'string' && estado.error ? `: ${estado.error}` : ''
   const noMirado = [
     ...hechas.flatMap((h) => (h.motivo ? [`${h.area} — sin respuesta del inspector: ${h.motivo}`] : h.noMirado)),
-    ...faltan.map((p) => `${area(p)} — la cola se cortó antes`),
+    ...faltan.map((p) => `${area(p)} — la cola se cortó antes${causa}`),
   ]
   const { limites = 0, aLaVez } = estado?.fin ?? {}
   return [
@@ -1081,7 +1097,14 @@ async function main(argv) {
   }
   try {
     const enCola = argv.includes('--cola')
-    if (argv[0] === '--cola-proceso') return await procesoCola()
+    if (argv[0] === '--cola-proceso') {
+      try {
+        return await procesoCola()
+      } catch (e) {
+        console.error(e.message)
+        process.exit(2)
+      }
+    }
     if (enCola && argv.includes('--esperar')) {
       console.log(await esperarCola())
       return

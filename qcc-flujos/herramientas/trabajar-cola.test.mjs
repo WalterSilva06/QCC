@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cola, cortaLimite, limiteDe, trabajar, COLA_MAX, MODELO } from './trabajar.mjs'
 
 const SCRIPT = fileURLToPath(new URL('./trabajar.mjs', import.meta.url))
@@ -294,6 +294,68 @@ test('una cola que nadie espera en 30 min para sola, y --esperar la da por CORTA
   await hasta(() => !pids().some(vive))
   const r = correr(SCRIPT, ['--cola', '--esperar'])
   assert.equal(r.stdout.trim(), 'COLA: CORTADA · 0 de 3 áreas con respuesta · 0 sospechas\nAVISOS: nada\nNO MIRADO:\n- src/a — la cola se cortó antes\n- src/b — la cola se cortó antes\n- src/c — la cola se cortó antes')
+})
+
+test('--esperar muestra la causa guardada en un estado de cola cortado', () => {
+  const { correr } = entorno(0)
+  const base = path.join(tmp, `${SESION}.opencode-cola`)
+  const muerto = spawnSync(process.execPath, ['-e', '']).pid
+  fs.writeFileSync(`${base}.partes`, JSON.stringify({ partes: [{ id: '1', texto: 'ÁREA: src/a' }], pedido: 'x', aLaVez: 1 }))
+  fs.writeFileSync(`${base}.estado`, JSON.stringify({ pid: muerto, hechas: [], error: 'boom' }))
+  const r = correr(SCRIPT, ['--cola', '--esperar'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /^- src\/a — la cola se cortó antes: boom$/m)
+})
+
+function correrProcesoDeCola(preload) {
+  const base = path.join(tmp, `${SESION}.opencode-cola`)
+  fs.writeFileSync(`${base}.estado`, JSON.stringify({ pid: process.pid, hechas: [] }))
+  fs.writeFileSync(`${base}.latido`, '')
+  fs.writeFileSync(`${base}.partes`, JSON.stringify({ partes: [{ id: '1', texto: 'ÁREA: src/a' }], pedido: 'x', aLaVez: 1 }))
+  const r = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, SCRIPT, '--cola-proceso'], { env: process.env, encoding: 'utf8', timeout: 20_000 })
+  return { base, r }
+}
+
+test('un fallo dentro del proceso de la cola deja su error en el estado', () => {
+  const preload = path.join(tmp, 'falla.mjs')
+  fs.writeFileSync(preload, `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+setTimeout(() => {}, 60000)
+const leer = fs.readFileSync
+fs.readFileSync = (ruta, ...resto) => {
+  if (String(ruta).endsWith('.partes')) throw new Error('boom\\n   segunda   línea ' + 'x'.repeat(300))
+  return leer(ruta, ...resto)
+}
+syncBuiltinESMExports()
+`)
+  const { base, r } = correrProcesoDeCola(preload)
+  assert.equal(r.status, 2, r.stderr)
+  const estado = JSON.parse(fs.readFileSync(`${base}.estado`, 'utf8'))
+  assert.equal(typeof estado.pid, 'number')
+  assert.deepEqual(estado.hechas, [])
+  assert.equal(estado.error.length, 200)
+  assert.ok(estado.error.startsWith('boom segunda línea x'), estado.error)
+  assert.equal(estado.error.includes('\n'), false)
+  assert.equal('fin' in estado, false)
+})
+
+test('un fallo con el estado borrado no lo crea de nuevo', () => {
+  const preload = path.join(tmp, 'borra.mjs')
+  fs.writeFileSync(preload, `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const leer = fs.readFileSync
+fs.readFileSync = (ruta, ...resto) => {
+  if (String(ruta).endsWith('.partes')) {
+    fs.rmSync(String(ruta).replace(/\\.partes$/, '.estado'))
+    throw new Error('boom')
+  }
+  return leer(ruta, ...resto)
+}
+syncBuiltinESMExports()
+`)
+  const { base, r } = correrProcesoDeCola(preload)
+  assert.equal(r.status, 2, r.stderr)
+  assert.equal(fs.existsSync(`${base}.estado`), false)
 })
 
 test('--cola rechaza un uso inválido sin lanzar nada', () => {
