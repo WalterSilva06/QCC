@@ -63,7 +63,10 @@ const INTENTOS_LIMITE = 4
 const ESPERA_LIMITE_MS = 30 * 1000
 /** Si el proveedor pide esperar más que esto (la cuota de OpenCode Go agotada), la cola no espera: se corta. */
 const ESPERA_MAX_MS = 5 * 60 * 1000
-/** opencode reintenta por su cuenta un límite, sin tope: en este intento se corta, y la espera la decide la cola. */
+/**
+ * opencode reintenta por su cuenta un límite, sin tope: en este intento se corta. En un inspector la espera la decide la
+ * cola; un frente o un explorador lo reportan y cierran DETENIDO.
+ */
 const REINTENTOS_OPENCODE = 5
 /** Un `--cola --esperar` vuelve antes de los 10 min de Bash; la sesión lo repite mientras diga `EN CURSO`. */
 const TOPE_ESPERAR_MS = 9 * 60 * 1000
@@ -633,9 +636,9 @@ export function pedidoLiteral() {
 /**
  * El corte blando: sigue la sesión de `r`, sin herramientas (`CONFIG_CIERRE`) y hasta `tope`, con `mensaje` (en
  * `<ruta>.cierre.md`) y el modelo de `modelo`. Suma a `r` sus pedidos, tokens y costo y devuelve su
- * `analizar` (`texto` vacío si no respondió) con el `limite` del proveedor que lo frenó (`limiteDe`). `alTrozo` va a
- * `ejecutar`. Si falla la escritura de ese archivo o `ejecutar` rechaza, devuelve
- * `texto` vacío sin tocar `r`.
+ * `analizar` (`texto` vacío si no respondió) con el `limite` del proveedor que lo frenó (`limiteDe`). `alTrozo` (con
+ * `cortaLimite`) va a `ejecutar`. Si falla la escritura de ese archivo o `ejecutar` rechaza, devuelve `texto` vacío
+ * sin tocar `r`.
  */
 async function cerrar(r, ruta, mensaje, ejecutar, tope, modelo, archivos = [], alTrozo) {
   let cierre
@@ -686,7 +689,10 @@ const instruccionesDelRepo = () => {
  * su comando) queda en `<sesión>.opencode-<id>.json`, junto a la lectura inicial de `corrida.mjs`, que lo suma en
  * `--fin`. Un frente o una corrección suya que se corta por tiempo sigue su sesión con `CIERRE` (corte blando), cuyo
  * texto, si llega, reemplaza al parcial, y a la vez corre ese comando con `probar` (por `shell`), con su resultado en la
- * línea `TESTS` del reporte. Un rol cortado sigue la suya con `cierreRol`: si responde con su bloque, es su respuesta, con
+ * línea `TESTS` del reporte. Un límite del proveedor corta la corrida al 5.º reintento seguido (`cortaLimite`) sin
+ * gastar el cierre: el inspector lo reporta y la cola decide la espera; un frente o un explorador lo reportan como
+ * `límite del proveedor: <mensaje> (no se relanza ni escala a Opus: cierra DETENIDO)`. Un rol cortado por tiempo sigue la
+ * suya con `cierreRol` (con `cortaLimite` también en el cierre): si responde con su bloque, es su respuesta, con
  * `CORTE`; si no, `SIN RESPUESTA` con su texto parcial. Un frente o un rol nuevo anota su sesión de opencode con
  * `vinculoDe`; una corrección no. Un frente o un rol nuevo que no llega a abrir sesión queda sin ella. Si el estado
  * no se puede guardar, el reporte sale igual, con una última línea `ESTADO SIN GUARDAR: <error>`. El estado de un
@@ -721,28 +727,31 @@ export async function trabajar(argv, entrada, ejecutar = opencode, pedido, shell
   if (corregir) args.push('--session', estado.sesion)
   args.push('--file', `${ruta}.md`, 'Sigue las instrucciones del archivo adjunto.')
   const vinculo = corregir ? undefined : vinculoDe()
-  const corta = inspector ? cortaLimite() : undefined
-  const alTrozo = corta ? (trozo) => {
+  const corta = cortaLimite()
+  const alTrozo = (trozo) => {
     vinculo?.(trozo)
     return corta(trozo)
-  } : vinculo
+  }
   const { salida, error, codigo, vencida } = await ejecutar(args, tope, rol ? CONFIG_LECTURA : CONFIG, alTrozo)
   const r = analizar(salida, archivos, process.cwd())
-  const completa = (datosRol?.bloque ?? /^ESTADO:/m).test(r.texto ?? '')
-  const porLimite = ({ motivo }) => `límite del proveedor: ${motivo}`
-  let limite = inspector && !completa ? limiteDe(salida) : undefined
+  const conBloque = (datosRol?.bloque ?? /^ESTADO:/m).test(r.texto ?? '')
+  const porLimite = ({ motivo }) => inspector
+    ? `límite del proveedor: ${motivo}`
+    : `límite del proveedor: ${motivo} (no se relanza ni escala a Opus: cierra DETENIDO)`
+  let limite = conBloque && !vencida ? undefined : limiteDe(salida)
+  const completa = conBloque && !limite
   let motivo = limite ? porLimite(limite) : vencida ? `se pasó de ${minutos(tope)} min y se cortó` : codigo && !completa ? `opencode salió con código ${codigo}${error ? `: ${error}` : ''}` : ''
   let corte = ''
   // Los tests corren a la vez que el cierre, que no tiene herramientas y no toca archivos.
   const pruebas = vencida && tests ? probar(tests, TOPE_TESTS_MS, shell) : undefined
   // Un fallo de `probar` durante el cierre lo da el `await` del reporte; sin este `catch` tumbaría el lote entero.
   pruebas?.catch(() => {})
-  if (vencida && r.sesion && !rol) r.texto = (await cerrar(r, ruta, CIERRE, ejecutar, TOPE_CIERRE_MS, ['--model', `${MODELO}#low`], archivos)).texto || r.texto
+  if (vencida && r.sesion && !rol && !limite) r.texto = (await cerrar(r, ruta, CIERRE, ejecutar, TOPE_CIERRE_MS, ['--model', `${MODELO}#low`], archivos)).texto || r.texto
   else if (vencida && r.sesion && !limite) {
-    const { texto, limite: enCierre } = await cerrar(r, ruta, cierreRol(datosRol), ejecutar, TOPE_CIERRE_ROL_MS, ['--model', `${MODELO}#low`], [], inspector ? cortaLimite() : undefined)
+    const { texto, limite: enCierre } = await cerrar(r, ruta, cierreRol(datosRol), ejecutar, TOPE_CIERRE_ROL_MS, ['--model', `${MODELO}#low`], [], cortaLimite())
     // Un cierre con el bloque del rol vale como su respuesta; sin él, queda el texto parcial.
     if (datosRol.bloque.test(texto)) [r.texto, corte, motivo] = [texto, `${motivo}; respondió sin herramientas con lo que tenía`, '']
-    else if (inspector && enCierre) [limite, motivo] = [enCierre, porLimite(enCierre)]
+    else if (enCierre) [limite, motivo] = [enCierre, porLimite(enCierre)]
   }
   const tokensPrevios = estado?.tokens && typeof estado.tokens === 'object' ? estado.tokens : {}
   const previo = {

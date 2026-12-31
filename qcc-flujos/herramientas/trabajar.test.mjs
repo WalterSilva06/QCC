@@ -1412,7 +1412,7 @@ test('una corrección no repite la línea del vínculo', async () => {
     }
     await trabajar(['--frente', '1'], encargo, nuevo)
     const correccion = async (args, ms, config, alTrozo) => {
-      assert.equal(alTrozo, undefined)
+      alTrozo(jsonl({ type: 'step_start', sessionID: 'ses_abc' }))
       assert.ok(args.includes('--session'))
       return { salida: jsonl({ type: 'step_start', sessionID: 'ses_abc' }, texto(BLOQUE)), error: '', codigo: 0, vencida: false }
     }
@@ -1499,7 +1499,7 @@ test('sin CLAUDE_CODE_SESSION_ID no hay vínculo ni se crea la carpeta de regist
     delete process.env.CLAUDE_CODE_SESSION_ID
     assert.equal(vinculoDe(), undefined)
     const ejecutar = async (args, ms, config, alTrozo) => {
-      assert.equal(alTrozo, undefined)
+      alTrozo(jsonl({ type: 'step_start', sessionID: 'ses_abc' }))
       return { salida: jsonl(texto(BLOQUE)), error: '', codigo: 0, vencida: false }
     }
     await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
@@ -1510,6 +1510,118 @@ test('sin CLAUDE_CODE_SESSION_ID no hay vínculo ni se crea la carpeta de regist
     else process.env.CLAUDE_CODE_SESSION_ID = previo
     process.env.FLUJOS_REGISTROS = REGISTROS
   }
+})
+
+const RETRY_LIMITE = { type: 'retry', attempt: 5, error: { type: 'provider.rate-limit', message: 'Rate limit exceeded', status: 429 } }
+
+test('un frente limitado por el proveedor corta en una llamada con PARCIAL y la indicación', async () => {
+  const tmp = temporal('frente-limite')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-fl'
+  let llamadas = 0
+  const ejecutar = async (args, ms, config, alTrozo) => {
+    llamadas++
+    assert.equal(typeof alTrozo, 'function')
+    assert.equal(alTrozo(jsonl(RETRY_LIMITE)), true)
+    return { salida: jsonl(RETRY_LIMITE), error: '', codigo: null, vencida: true }
+  }
+  const r = await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+  assert.equal(llamadas, 1)
+  assert.match(r, /^ESTADO: PARCIAL\n/)
+  assert.match(r, /\nNOTAS: límite del proveedor: Rate limit exceeded \(no se relanza ni escala a Opus: cierra DETENIDO\)\n/)
+  assert.doesNotMatch(r, /se pasó de 7 min/)
+})
+
+test('un explorador limitado por el proveedor corta en una llamada con SIN RESPUESTA y la indicación', async () => {
+  const tmp = temporal('explorador-limite')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-el'
+  let llamadas = 0
+  const ejecutar = async (args, ms, config, alTrozo) => {
+    llamadas++
+    assert.equal(typeof alTrozo, 'function')
+    assert.equal(alTrozo(jsonl(RETRY_LIMITE)), true)
+    return { salida: jsonl(RETRY_LIMITE), error: '', codigo: null, vencida: true }
+  }
+  const r = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar)
+  assert.equal(llamadas, 1)
+  assert.match(r, /^SIN RESPUESTA: límite del proveedor: Rate limit exceeded \(no se relanza ni escala a Opus: cierra DETENIDO\)\n/)
+})
+
+test('un límite durante el cierre de un explorador cortado por tiempo pasa a ser el motivo', async () => {
+  const tmp = temporal('explorador-cierre-limite')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-ecl'
+  let llamadas = 0
+  const ejecutar = async (args, ms, config, alTrozo) => {
+    llamadas++
+    if (llamadas === 1) return { salida: jsonl(texto('NOTAS: a.mjs:1 · bug — x'), paso(10, 4, 0, 100, 0, 0.001)), error: '', codigo: null, vencida: true }
+    assert.equal(typeof alTrozo, 'function')
+    assert.equal(alTrozo(jsonl(RETRY_LIMITE)), true)
+    return { salida: jsonl(RETRY_LIMITE), error: '', codigo: 0, vencida: false }
+  }
+  const r = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar)
+  assert.equal(llamadas, 2)
+  assert.match(r, /^SIN RESPUESTA: límite del proveedor: Rate limit exceeded \(no se relanza ni escala a Opus: cierra DETENIDO\)\n/)
+})
+
+test('un frente cortado por el límite con un ESTADO intermedio no cambia el motivo por el corte', async () => {
+  const tmp = temporal('frente-limite-intermedio')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-fli'
+  let llamadas = 0
+  const ejecutar = async (args, ms, config, alTrozo) => {
+    llamadas++
+    assert.equal(alTrozo(jsonl(RETRY_LIMITE)), true)
+    return {
+      salida: jsonl(texto('Voy por la mitad.\nESTADO: falta el test'), herramienta('write', { path: 'a.mjs' }), RETRY_LIMITE),
+      error: '',
+      codigo: null,
+      vencida: true,
+    }
+  }
+  const r = await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+  assert.equal(llamadas, 1)
+  assert.match(r, /^ESTADO: PARCIAL\n/)
+  assert.match(r, /\nNOTAS: límite del proveedor: Rate limit exceeded \(no se relanza ni escala a Opus: cierra DETENIDO\)\n/)
+  assert.doesNotMatch(r, /se pasó de 7 min/)
+})
+
+test('un explorador cortado por el límite con ARCHIVOS intermedio no cambia el motivo por el corte', async () => {
+  const tmp = temporal('explorador-limite-intermedio')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-eli'
+  let llamadas = 0
+  const ejecutar = async (args, ms, config, alTrozo) => {
+    llamadas++
+    assert.equal(alTrozo(jsonl(RETRY_LIMITE)), true)
+    return {
+      salida: jsonl(texto('ARCHIVOS que voy a leer: a, b'), RETRY_LIMITE),
+      error: '',
+      codigo: null,
+      vencida: true,
+    }
+  }
+  const r = await trabajar(['--rol', 'explorador', '--frente', '1'], 'PEDIDO: x\nÁREA: src/', ejecutar)
+  assert.equal(llamadas, 1)
+  assert.match(r, /^SIN RESPUESTA: límite del proveedor: Rate limit exceeded \(no se relanza ni escala a Opus: cierra DETENIDO\)\n/)
+  assert.doesNotMatch(r, /se pasó de 6 min/)
+})
+
+test('un frente que se recupera de un límite y da su bloque HECHO sigue HECHO', async () => {
+  const tmp = temporal('frente-recuperado')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-fr'
+  let llamadas = 0
+  const ejecutar = async (args, ms, config, alTrozo) => {
+    llamadas++
+    assert.equal(alTrozo(jsonl(RETRY_LIMITE)), true)
+    return { salida: jsonl(RETRY_LIMITE, texto(BLOQUE)), error: '', codigo: 0, vencida: false }
+  }
+  const r = await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: a.mjs\nTAREA: y', ejecutar)
+  assert.equal(llamadas, 1)
+  assert.match(r, /^ESTADO: HECHO\n/)
+  assert.doesNotMatch(r, /límite del proveedor/)
 })
 
 test('si no se puede escribir el vínculo, la corrida no cambia ni falla', async () => {
