@@ -2078,7 +2078,7 @@ describe('agentes en el panel', () => {
     await ui.press({ key: 'pestana-agentes' })
     expect(await deAgentes(ui)).toEqual([
       '1 agente · 1 corriendo · 3 herramientas',
-      '▸ ',
+      '● ',
       'trabajador',
       ' 5 s · 3 herr.',
       '  Editar API',
@@ -2192,7 +2192,7 @@ describe('agentes en el panel', () => {
     expect(await vuelo).toBeInstanceOf(Error)
     expect((await deAgentes(ui)).slice(0, 9)).toEqual([
       '2 agentes · 1 corriendo · 1 con fallo · 0 herramientas',
-      '▸ ',
+      '● ',
       'revisor',
       ' 3 s · 0 herr.',
       '  Sin id',
@@ -2266,7 +2266,7 @@ describe('agentes en el panel', () => {
     const abrir = modelo.detener('ag-1')
     const vuelo = paso($, 'claude-haiku-5-5', 'low', 'ag-1')
     await esperar()
-    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 1 herramienta', '▸ '])
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 1 herramienta', '● '])
     abrir()
     await vuelo
     expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 herramienta', '✓ '])
@@ -2305,7 +2305,7 @@ describe('agentes en el panel', () => {
     const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
     await spawn($, 'Falla', 'Explore', 'tu-1')
     await ui.press({ key: 'pestana-agentes' })
-    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '● '])
 
     // La petición falla: el error sube intacto y el agente deja de salir en curso.
     modelo.fallan.add('ag-1')
@@ -2318,11 +2318,11 @@ describe('agentes en el panel', () => {
     expect((error as Error).message).not.toMatch(/panel/i)
     expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 1 con fallo · 0 herramientas', '✗ '])
 
-    // Otra petición suya que pide herramienta lo devuelve a ▸.
+    // Otra petición suya que pide herramienta lo devuelve a ●.
     modelo.fallan.clear()
     modelo.pidenHerramienta.add('ag-1')
     await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
-    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '● '])
 
     // Su respuesta final sin herramientas lo cierra ✓.
     modelo.pidenHerramienta.delete('ag-1')
@@ -2331,7 +2331,7 @@ describe('agentes en el panel', () => {
     await ui.unmount()
   })
 
-  test('un agente con ✓ que hace otra petición vuelve a ▸ y sigue en curso', async ($, on) => {
+  test('un agente con ✓ que hace otra petición vuelve a ● y sigue en curso', async ($, on) => {
     const m = motor(on)
     const modelo = motorControlado(on, 'claude-haiku-5-5')
     m.agentIds.set('Reabre', 'ag-1')
@@ -2343,15 +2343,15 @@ describe('agentes en el panel', () => {
     await paso($, 'claude-haiku-5-5', 'low', 'ag-1')
     expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 0 corriendo · 0 herramientas', '✓ '])
 
-    // Otra petición que pide herramienta lo reabre en ▸ mientras corre.
+    // Otra petición que pide herramienta lo reabre en ● mientras corre.
     const abrir = modelo.detener('ag-1')
     modelo.pidenHerramienta.add('ag-1')
     const otra = paso($, 'claude-haiku-5-5', 'low', 'ag-1')
     await esperar()
-    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '● '])
     abrir()
     await otra
-    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ '])
+    expect((await deAgentes(ui)).slice(0, 2)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '● '])
 
     // Su respuesta final sin herramientas lo cierra ✓ otra vez.
     modelo.pidenHerramienta.delete('ag-1')
@@ -2399,7 +2399,7 @@ describe('agentes en el panel', () => {
     await ui.press({ key: 'pestana-agentes' })
     expect(await deAgentes(ui)).toEqual([
       '1 agente · 1 corriendo · 1 herramienta',
-      '▸ ',
+      '● ',
       'trabajador',
       ' 0 s · 1 herr.',
       '  Algo',
@@ -2452,7 +2452,7 @@ describe('agentes en el panel', () => {
 
     // Un agente nuevo tras /clear empieza de cero, sin archivos.
     await spawn($, 'Algo', 'impl-o:qcc-trabajador', 'tu-2')
-    expect(await deAgentes(ui)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ ', 'trabajador', ' 0 s · 0 herr.', '  Algo'])
+    expect(await deAgentes(ui)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '● ', 'trabajador', ' 0 s · 0 herr.', '  Algo'])
     await ui.unmount()
   })
 
@@ -2467,12 +2467,12 @@ describe('agentes en el panel', () => {
     await ui.press({ key: 'pestana-agentes' })
 
     // Sin respuestas todavía: no hay tercera línea.
-    expect(await deAgentes(ui)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '▸ ', 'trabajador', ' 0 s · 0 herr.', '  Editar API'])
+    expect(await deAgentes(ui)).toEqual(['1 agente · 1 corriendo · 0 herramientas', '● ', 'trabajador', ' 0 s · 0 herr.', '  Editar API'])
 
     await paso($, 'claude-sonnet-5-5', 'high', 'ag-1')
     expect(await deAgentes(ui)).toEqual([
       '1 agente · 1 corriendo · 0 herramientas',
-      '▸ ',
+      '● ',
       'trabajador',
       ' 0 s · 0 herr.',
       '  Editar API',

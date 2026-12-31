@@ -158,11 +158,11 @@ describe('actividad y agentes de opencode en el panel', () => {
 
     expect(textosDesde(nodos, 'agentes')).toEqual([
       '4 agentes · 2 corriendo · 1 con fallo · 0 herramientas',
-      '▸ ',
+      '● ',
       'agente',
       ' 10 s',
       '  total 96,2k · GLM 5.3 —',
-      '▸ ',
+      '● ',
       'trabajador',
       ' 20 s · 0 herr.',
       '  Revisar API',
@@ -175,7 +175,7 @@ describe('actividad y agentes de opencode en el panel', () => {
       ' 30 s',
       '  total 950 · otro-modelo high',
     ])
-    expect(nodos.filter(n => /^[▸✓✗] $/.test(n.text) && n.type === 'Text').map(n => n.props.color)).toEqual(['warning', 'warning', 'success', 'error'])
+    expect(nodos.filter(n => /^[●✓✗] $/.test(n.text) && n.type === 'Text').map(n => n.props.color)).toEqual(['success', 'success', 'subtle', 'error'])
   })
 
   test('«Agentes» aparece con solo agentes de opencode y no dice herramientas', async ($, on) => {
@@ -200,7 +200,7 @@ describe('actividad y agentes de opencode en el panel', () => {
     const textos = textosDesde(await dibujar($, 'agentes'), 'agentes')
 
     expect(textos[0]).toBe(`${TOPE_AGENTES} agentes · 2 corriendo · 0 herramientas`)
-    expect(textos.filter(t => /^[▸✓✗] $/.test(t))).toHaveLength(TOPE_AGENTES)
+    expect(textos.filter(t => /^[●✓✗] $/.test(t))).toHaveLength(TOPE_AGENTES)
     expect(textos).toContain('trabajador')
     expect(textos).toContain('T0')
     expect(textos).not.toContain('T1')

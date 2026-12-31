@@ -10,10 +10,10 @@ export const TOPE_AGENTES = 40
 /** Cuántos archivos distintos se muestran: los más recientes. */
 export const TOPE_ARCHIVOS = 10
 
-/** Una línea de agente de la pestaña: glifo y color de su estado (`▸` en curso, `◐` espera su tarea de fondo, `✓` listo, `✗` fallo), rol, descripción, la cola con el tiempo y las herramientas, y el detalle con los tokens y el modelo ('' si no hay). */
+/** Una línea de agente de la pestaña: glifo y color de su estado (`●` en curso, `◐` espera su tarea de fondo, `✓` listo, `✗` fallo), rol, descripción, la cola con el tiempo y las herramientas, y el detalle con los tokens y el modelo ('' si no hay). */
 export type LineaAgente = {
-  glifo: '▸' | '◐' | '✓' | '✗'
-  color: 'warning' | 'success' | 'error'
+  glifo: '●' | '◐' | '✓' | '✗'
+  color: 'success' | 'warning' | 'subtle' | 'error'
   rol: string
   descripcion: string
   cola: string
@@ -321,11 +321,11 @@ function detalleOpencode(a: AgenteOpencode, ancho: number): string {
   return `${detalle.slice(0, limite - 1).trimEnd()}…`
 }
 
-/** Los glifos y colores de estado, comunes a los agentes de Claude y de opencode (`▸` en curso, `✓` listo, `✗` fallo); el `◐` en `warning` del que espera su tarea de fondo se pone en `resumenAgentes`. */
+/** Los glifos y colores de estado, comunes a los agentes de Claude y de opencode (`●` en `success` en curso, `✓` en `subtle` listo, `✗` en `error` fallo); el `◐` en `warning` del que espera su tarea de fondo se pone en `resumenAgentes`. */
 function glifoDe(estado: 'corriendo' | 'listo' | 'fallo'): Pick<LineaAgente, 'glifo' | 'color'> {
   return {
-    glifo: estado === 'corriendo' ? '▸' : estado === 'listo' ? '✓' : '✗',
-    color: estado === 'corriendo' ? 'warning' : estado === 'listo' ? 'success' : 'error',
+    glifo: estado === 'corriendo' ? '●' : estado === 'listo' ? '✓' : '✗',
+    color: estado === 'corriendo' ? 'success' : estado === 'listo' ? 'subtle' : 'error',
   }
 }
 

@@ -68,11 +68,11 @@ describe('agentes de opencode (puro)', () => {
     expect(resultado.resumen).toBe('5 agentes · 2 corriendo · 1 con fallo · 4 herramientas')
     expect(resultado.agentes.map(a => a.rol)).toEqual(['agente', 'agente', 'Arreglo', 'Caído', 'trabajador'])
     expect(resultado.agentes).toEqual([
-      { glifo: '▸', color: 'warning', rol: 'agente', descripcion: '', cola: ' 2 s · 1 herr.', detalle: '' },
-      { glifo: '▸', color: 'warning', rol: 'agente', descripcion: '', cola: ' 5 s', detalle: '  GLM 5.3 —' },
-      { glifo: '✓', color: 'success', rol: 'Arreglo', descripcion: '', cola: ' 6 s', detalle: '  total 99,9M · DeepSeek 4.1 medium' },
+      { glifo: '●', color: 'success', rol: 'agente', descripcion: '', cola: ' 2 s · 1 herr.', detalle: '' },
+      { glifo: '●', color: 'success', rol: 'agente', descripcion: '', cola: ' 5 s', detalle: '  GLM 5.3 —' },
+      { glifo: '✓', color: 'subtle', rol: 'Arreglo', descripcion: '', cola: ' 6 s', detalle: '  total 99,9M · DeepSeek 4.1 medium' },
       { glifo: '✗', color: 'error', rol: 'Caído', descripcion: '', cola: ' 0 s', detalle: '  otro-modelo high' },
-      { glifo: '✓', color: 'success', rol: 'trabajador', descripcion: 'Trabajo', cola: ' 4 s · 3 herr.', detalle: '' },
+      { glifo: '✓', color: 'subtle', rol: 'trabajador', descripcion: 'Trabajo', cola: ' 4 s · 3 herr.', detalle: '' },
     ])
     for (const linea of resultado.agentes.filter(a => a.rol === 'Arreglo' || a.rol === 'agente' || a.rol === 'Caído')) {
       expect('herramientas' in linea).toBe(false)
@@ -101,7 +101,7 @@ describe('agentes de opencode (puro)', () => {
     ])
 
     expect(resultado.agentes.map(a => a.rol)).toEqual(['Largo', 'Explore'])
-    expect(resultado.agentes.map(a => a.glifo)).toEqual(['▸', '✓'])
+    expect(resultado.agentes.map(a => a.glifo)).toEqual(['●', '✓'])
   })
 
   test('resumenAgentes: con solo agentes de opencode no dice «0 herramientas»', () => {
@@ -109,7 +109,7 @@ describe('agentes de opencode (puro)', () => {
 
     expect(solo.resumen).toBe('1 agente · 0 corriendo')
     expect(solo.agentes).toEqual([
-      { glifo: '✓', color: 'success', rol: 'agente', descripcion: '', cola: ' 4 s', detalle: '  total 950 · DeepSeek 4.1 medium' },
+      { glifo: '✓', color: 'subtle', rol: 'agente', descripcion: '', cola: ' 4 s', detalle: '  total 950 · DeepSeek 4.1 medium' },
     ])
     expect(resumenAgentes(undefined, undefined, 10_000, 40, [opencode(), opencode({ id: 'o2' })]).resumen).toBe('2 agentes · 2 corriendo')
   })
@@ -135,7 +135,7 @@ describe('agentes de opencode (puro)', () => {
     expect(resultado.agentes.some(a => a.rol === 'corriendo-viejo')).toBe(true)
     expect(resultado.agentes.some(a => a.descripcion === 'd1')).toBe(false)
     expect(resultado.agentes.some(a => a.descripcion === 'd2')).toBe(true)
-    expect(resultado.agentes.some(a => a.rol === 'corriendo-viejo' && a.glifo === '▸' && a.color === 'warning')).toBe(true)
+    expect(resultado.agentes.some(a => a.rol === 'corriendo-viejo' && a.glifo === '●' && a.color === 'success')).toBe(true)
   })
 
   test('resumenAgentes: el detalle de opencode cabe en 40 columnas; el de Claude sale entero a 40', () => {

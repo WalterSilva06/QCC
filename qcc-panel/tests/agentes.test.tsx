@@ -288,9 +288,9 @@ describe('agentes (puro)', () => {
     expect(resumenAgentes(agentes, archivos, 12_000, 30)).toEqual({
       resumen: '3 agentes · 1 corriendo · 1 con fallo · 12 herramientas',
       agentes: [
-        { glifo: '▸', color: 'warning', rol: 'agente', descripcion: '', cola: ' 10 s · 0 herr.', detalle: '' },
+        { glifo: '●', color: 'success', rol: 'agente', descripcion: '', cola: ' 10 s · 0 herr.', detalle: '' },
         { glifo: '✗', color: 'error', rol: 'Explore', descripcion: 'Buscar', cola: ' 0 s · 5 herr.', detalle: '' },
-        { glifo: '✓', color: 'success', rol: 'trabajador', descripcion: 'Editar API', cola: ' 1 min 5 s · 7 herr.', detalle: '' },
+        { glifo: '✓', color: 'subtle', rol: 'trabajador', descripcion: 'Editar API', cola: ' 1 min 5 s · 7 herr.', detalle: '' },
       ],
       archivos: [
         { ruta: '…/al/archivo.ts', cola: ' ×1 · principal' },
@@ -314,9 +314,26 @@ describe('agentes (puro)', () => {
     expect(r.resumen).toBe('3 agentes · 1 corriendo · 1 esperando · 6 herramientas')
     expect(r.agentes.map(a => [a.glifo, a.color])).toEqual([
       ['◐', 'warning'],
-      ['▸', 'warning'],
-      ['✓', 'success'],
+      ['●', 'success'],
+      ['✓', 'subtle'],
     ])
+  })
+
+  test('resumenAgentes: el que corre y el que espera no comparten ni glifo ni color', () => {
+    const base = { tipo: 'impl-o:qcc-trabajador', descripcion: 'trabajo', desde: 1_000, herramientas: 2 }
+    const agentes: AgenteVisto[] = [
+      { ...base, id: 'a1', estado: 'corriendo' },
+      { ...base, id: 'a2', estado: 'corriendo', espera: 'fil-1' },
+    ]
+
+    const r = resumenAgentes(congelar(agentes), [], 5_000, 80)
+    expect(r.agentes.map(a => [a.glifo, a.color])).toEqual([
+      ['◐', 'warning'],
+      ['●', 'success'],
+    ])
+    const [esperando, corriendo] = r.agentes
+    expect(corriendo?.glifo).not.toBe(esperando?.glifo)
+    expect(corriendo?.color).not.toBe(esperando?.color)
   })
 
   test('rutaRelativa: quita la raíz si la ruta está dentro, sin distinguir barras y con mayúsculas solo en Windows', () => {
