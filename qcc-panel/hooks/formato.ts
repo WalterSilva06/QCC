@@ -8,9 +8,18 @@ const MINUTO = 60_000
 const HORA = 60 * MINUTO
 const DIA = 24 * HORA
 
+/** Celdas llenas de una barra: lo mayor que 0 lleva al menos una y solo el 100 % la llena entera, salvo con ancho 1. */
+function celdasLlenas(porcentaje: number, ancho: number): number {
+  if (porcentaje <= 0 || ancho <= 0) return 0
+  if (porcentaje >= 100) return ancho
+  if (ancho === 1) return 1
+
+  return Math.min(Math.max(Math.round((porcentaje / 100) * ancho), 1), ancho - 1)
+}
+
 /** Una barra de `ancho` celdas: `█` en lo lleno y espacios en lo vacío, que el dibujo pinta con fondo. */
 export function barra(porcentaje: number, ancho: number): string {
-  const lleno = Math.round((Math.min(Math.max(porcentaje, 0), 100) / 100) * ancho)
+  const lleno = celdasLlenas(porcentaje, ancho)
 
   return '█'.repeat(lleno) + ' '.repeat(ancho - lleno)
 }
@@ -20,8 +29,14 @@ export function barra(porcentaje: number, ancho: number): string {
  * subagente. `parte` y `sub` son porcentajes de la sección (0-100); `sub` nunca pasa de lo lleno.
  */
 export function barraPartida(parte: number, sub: number, ancho: number): { principal: string, sub: string, vacio: string } {
-  const llenas = Math.min(Math.max(Math.round((Math.min(Math.max(parte, 0), 100) / 100) * ancho), 0), ancho)
-  const celdasSub = Math.min(Math.max(Math.round((sub / 100) * ancho), 0), llenas)
+  const llenas = celdasLlenas(parte, ancho)
+  let celdasSub: number
+  if (sub <= 0 || llenas === 0) celdasSub = 0
+  else if (sub >= parte) celdasSub = llenas
+  else {
+    const redondeadas = Math.round((sub / 100) * ancho)
+    celdasSub = llenas >= 2 ? Math.min(Math.max(redondeadas, 1), llenas - 1) : Math.min(Math.max(redondeadas, 0), llenas)
+  }
 
   return { principal: '█'.repeat(llenas - celdasSub), sub: '█'.repeat(celdasSub), vacio: ' '.repeat(ancho - llenas) }
 }

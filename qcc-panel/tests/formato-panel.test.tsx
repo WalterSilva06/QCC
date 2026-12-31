@@ -55,6 +55,21 @@ describe('formato', () => {
     expect(pct(10.74)).toBe('10,7%')
   })
 
+  test('barra: lo mayor que 0 lleva al menos una celda y solo el 100 % llena la barra entera', async () => {
+    const llenas = (porcentaje: number, ancho: number) => [...barra(porcentaje, ancho)].filter(c => c === '█').length
+
+    expect(llenas(0, 12)).toBe(0)
+    expect(llenas(0.1, 12)).toBe(1)
+    expect(llenas(3, 12)).toBe(1)
+    expect(llenas(50, 12)).toBe(6)
+    expect(llenas(97, 12)).toBe(11)
+    expect(llenas(99.9, 12)).toBe(11)
+    expect(llenas(100, 12)).toBe(12)
+    expect(llenas(130, 12)).toBe(12)
+    expect(llenas(3, 1)).toBe(1)
+    expect(barra(3, 1)).toBe('█')
+  })
+
   test('yaReinicio: verdadero con el reinicio cumplido, falso si falta o no es válido', async () => {
     const ahora = 1_000
 
@@ -98,6 +113,11 @@ describe('formato', () => {
         expect(b.principal + b.sub + b.vacio).toBe(barra(parte, ancho))
       }
     }
+  })
+
+  test('barraPartida: sub muy pequeño deja una celda de sub y sub casi igual a la parte deja una principal', async () => {
+    expect(barraPartida(50, 0.1, 12)).toEqual({ principal: '█████', sub: '█', vacio: '      ' })
+    expect(barraPartida(50, 49.9, 12)).toEqual({ principal: '█', sub: '█████', vacio: '      ' })
   })
 
   test('unirPorColor: quita los trozos vacíos y une los seguidos del mismo color', async () => {

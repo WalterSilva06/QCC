@@ -290,11 +290,13 @@ describe('barraFlujo', () => {
     expect(b.barra.length + b.cifra.length).toBe(25)
   })
 
-  test('1 de 1000 en ancho 25: cifra <1% y barra vacía', () => {
+  test('1 de 1000 en ancho 25: cifra <1% y una celda llena', () => {
     const b = barraFlujo(1, 1000, 25)
 
     expect(b.cifra).toBe('  <1%')
-    expect(b.barra).toBe(barra(0, 20))
+    expect(b.barra).toBe(barra(1, 20))
+    expect([...b.barra].filter(c => c === '█')).toHaveLength(1)
+    expect([...b.barra].filter(c => c === ' ')).toHaveLength(19)
     expect(b.barra.length + b.cifra.length).toBe(25)
   })
 
