@@ -199,7 +199,7 @@ describe('actividad y agentes de opencode en el panel', () => {
     await lanzar($, 'Revisar API')
     const textos = textosDesde(await dibujar($, 'agentes'), 'agentes')
 
-    expect(textos[0]).toBe(`${TOPE_AGENTES} agentes · 2 corriendo · 0 herramientas`)
+    expect(textos[0]).toBe(`${TOPE_AGENTES} de ${TOPE_AGENTES + 1} agentes · 2 corriendo · 0 herramientas`)
     expect(textos.filter(t => /^[●✓✗] $/.test(t))).toHaveLength(TOPE_AGENTES)
     expect(textos).toContain('trabajador')
     expect(textos).toContain('T0')

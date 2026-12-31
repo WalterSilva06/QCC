@@ -346,7 +346,7 @@ type EntradaAgente = {
  * sale solo si hay alguno y no cuenta en «corriendo», y «con fallo» sale solo si hay alguno), una línea por agente —primero los que están en curso o esperando y después los terminados,
  * y dentro de cada grupo el más reciente primero; los de opencode se mezclan con los de Claude por su hora de inicio dentro de cada grupo— y una
  * por archivo de los últimos `TOPE_ARCHIVOS`, el más reciente primero. El tiempo de un agente en curso corre hasta `t`; el de uno terminado queda fijo.
- * Con `opencode`, el tope `TOPE_AGENTES` vale para los dos juntos.
+ * Con `opencode`, el tope `TOPE_AGENTES` vale para los dos juntos. El resumen cuenta todos los agentes recibidos y, si no caben en el tope, empieza por `40 de N agentes`.
  * Cada agente de Claude trae su `detalle` («  sal 2k · total 100k · Sonnet 5.5 high»), con lo que se sepa de sus tokens y su modelo; si no cabe en `ancho` y hay total y modelo, se omite `sal`; '' si no se sabe nada.
  * El de opencode trae solo el total y su modelo con esfuerzo, y nunca cuenta herramientas.
  * Cada archivo va relativo a `raiz` (`rutaRelativa`), con la ruta cortada por delante en un separador si no cabe, y el rol se recorta por el final
@@ -408,24 +408,28 @@ export function resumenAgentes(
   if (entradasOpencode.length > 0) {
     entradas = entradas.sort((a, b) => b.desde - a.desde || a.orden - b.orden)
   }
-  while (entradas.length > TOPE_AGENTES) {
-    const terminados = entradas.filter(e => e.terminado)
-    const candidatos = terminados.length > 0 ? terminados : entradas
-    let fuera = candidatos[0] as EntradaAgente
-    for (const e of candidatos) {
-      if (e.hora < fuera.hora || (e.hora === fuera.hora && e.desde < fuera.desde)) fuera = e
-    }
-    entradas = entradas.filter(e => e !== fuera)
-  }
   entradas = [...entradas.filter(e => !e.terminado), ...entradas.filter(e => e.terminado)]
+  const total = entradas.length
   const corriendo = entradas.filter(e => !e.terminado && !e.esperando).length
   const esperando = entradas.filter(e => e.esperando).length
   const fallidos = entradas.filter(e => e.linea.glifo === '✗').length
   const herramientas = entradas.reduce((suma, e) => suma + e.herramientas, 0)
   const hayClaude = entradas.some(e => e.esClaude)
+  let mostradas = entradas
+  while (mostradas.length > TOPE_AGENTES) {
+    const terminados = mostradas.filter(e => e.terminado)
+    const candidatos = terminados.length > 0 ? terminados : mostradas
+    let fuera = candidatos[0] as EntradaAgente
+    for (const e of candidatos) {
+      if (e.hora < fuera.hora || (e.hora === fuera.hora && e.desde < fuera.desde)) fuera = e
+    }
+    mostradas = mostradas.filter(e => e !== fuera)
+  }
+  mostradas = [...mostradas.filter(e => !e.terminado), ...mostradas.filter(e => e.terminado)]
   const mostrarHerramientas = opencode.length === 0 || hayClaude
+  const recortado = mostradas.length < total
   const resumen = [
-    `${entradas.length} ${entradas.length === 1 ? 'agente' : 'agentes'}`,
+    recortado ? `${mostradas.length} de ${total} agentes` : `${total} ${total === 1 ? 'agente' : 'agentes'}`,
     `${corriendo} corriendo`,
     ...(esperando > 0 ? [`${esperando} esperando`] : []),
     ...(fallidos > 0 ? [`${fallidos} con fallo`] : []),
@@ -434,7 +438,7 @@ export function resumenAgentes(
 
   return {
     resumen,
-    agentes: entradas.map(e => e.linea),
+    agentes: mostradas.map(e => e.linea),
     archivos: [...(archivos ?? [])].slice(-TOPE_ARCHIVOS).reverse().map(a => {
       const ruta = rutaRelativa(a.ruta, raiz)
       const prefijo = ` ×${a.veces} · `

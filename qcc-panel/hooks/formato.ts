@@ -604,3 +604,15 @@ export function pestanaDeOrden(orden: string): Pestana | null {
 
   return null
 }
+
+/** La pestaña y el periodo que nombra un argumento de dos palabras (`consumo mes`, `flujos año`), o `null` si no es válido. */
+export function ordenConPeriodo(orden: string): { pestana: Pestana; periodo: Periodo } | null {
+  const partes = orden.trim().toLowerCase().split(/\s+/)
+  if (partes.length !== 2) return null
+  const pestana = pestanaDeOrden(partes[0] ?? '')
+  if (pestana !== 'consumo' && pestana !== 'flujos') return null
+  const palabra = partes[1] === 'año' ? 'anio' : partes[1]
+  if (palabra === undefined || periodoValido(palabra) !== palabra) return null
+
+  return { pestana, periodo: palabra }
+}

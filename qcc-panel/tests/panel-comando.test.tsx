@@ -1,6 +1,7 @@
 import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
+import { ordenConPeriodo } from '../hooks/formato'
 import { AHORA, PANE, esperar, motorMide, motorStore, motorUsa } from './comun'
 
 describe('/panel con pestaña', () => {
@@ -86,6 +87,93 @@ describe('/panel con pestaña', () => {
     const r = await $.command.run({ command: 'panel', args: 'consumo' })
     expect(r.text).toBe('No se pudo abrir el panel de uso. Vuelve a escribir /panel.')
     expect(guardados.get('prefs:pestana')).toBe('flujos')
+  })
+
+  test('ordenConPeriodo: acepta consumo o flujos con un periodo válido y nada más', () => {
+    expect(ordenConPeriodo('consumo mes')).toEqual({ pestana: 'consumo', periodo: 'mes' })
+    expect(ordenConPeriodo('  FLUJOS   AÑO ')).toEqual({ pestana: 'flujos', periodo: 'anio' })
+    expect(ordenConPeriodo('flujos anio')).toEqual({ pestana: 'flujos', periodo: 'anio' })
+    expect(ordenConPeriodo('consumo hoy')).toEqual({ pestana: 'consumo', periodo: 'hoy' })
+    expect(ordenConPeriodo('consumo semana')).toEqual({ pestana: 'consumo', periodo: 'semana' })
+    expect(ordenConPeriodo('consumo todo')).toEqual({ pestana: 'consumo', periodo: 'todo' })
+    expect(ordenConPeriodo('inicio mes')).toBeNull()
+    expect(ordenConPeriodo('agentes mes')).toBeNull()
+    expect(ordenConPeriodo('consumo ayer')).toBeNull()
+    expect(ordenConPeriodo('consumo')).toBeNull()
+    expect(ordenConPeriodo('consumo mes extra')).toBeNull()
+    expect(ordenConPeriodo('carpeta mes')).toBeNull()
+  })
+
+  test('/panel consumo mes abre Consumo en Mes y guarda el periodo', async ($, on) => {
+    const { guardados } = preparar(on)
+
+    const r = await $.command.run({ command: 'panel', args: 'consumo mes' })
+    expect(r.text).toBe('Panel de uso abierto.')
+    expect(guardados.get('prefs:pestana')).toBe('consumo')
+    expect(guardados.get('prefs:periodo')).toBe('mes')
+    await esperar()
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect((await ui.find({ type: 'Button', key: 'pestana-consumo' }))?.props.variant).toBe('primary')
+    expect((await ui.find({ type: 'Button', key: 'periodo-mes' }))?.props.variant).toBe('primary')
+    expect((await ui.find({ type: 'Button', key: 'periodo-semana' }))?.props.variant).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('/panel flujos año abre Flujos en Año', async ($, on) => {
+    const primero = preparar(on)
+    const r = await $.command.run({ command: 'panel', args: 'flujos año' })
+    expect(r.text).toBe('Panel de uso abierto.')
+    expect(primero.guardados.get('prefs:pestana')).toBe('flujos')
+    expect(primero.guardados.get('prefs:periodo')).toBe('anio')
+    await esperar()
+
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    expect((await ui.find({ type: 'Button', key: 'pestana-flujos' }))?.props.variant).toBe('primary')
+    expect((await ui.find({ type: 'Button', key: 'periodo-anio' }))?.props.variant).toBe('primary')
+    await ui.unmount()
+  })
+
+  test('/panel flujos anio abre Flujos en Año', async ($, on) => {
+    const { guardados } = preparar(on, { 'prefs:periodo': 'semana' })
+
+    const r = await $.command.run({ command: 'panel', args: 'flujos anio' })
+    expect(r.text).toBe('Panel de uso abierto.')
+    expect(guardados.get('prefs:pestana')).toBe('flujos')
+    expect(guardados.get('prefs:periodo')).toBe('anio')
+    await esperar()
+  })
+
+  test('/panel consumo ayer e /panel inicio mes avisan y no cambian pestaña ni periodo', async ($, on) => {
+    const { guardados, abiertos } = preparar(on, { 'prefs:pestana': 'flujos', 'prefs:periodo': 'semana' })
+    const aviso = (args: string) =>
+      `No conozco «${args}». Usa /panel, /panel inicio, /panel consumo, /panel flujos, /panel agentes, /panel carpeta o /panel recuperar. Consumo y flujos aceptan un periodo: hoy, semana, mes, año o todo.`
+
+    expect((await $.command.run({ command: 'panel', args: 'consumo ayer' })).text).toBe(aviso('consumo ayer'))
+    expect((await $.command.run({ command: 'panel', args: 'inicio mes' })).text).toBe(aviso('inicio mes'))
+    expect(abiertos).toEqual([])
+    expect(guardados.get('prefs:pestana')).toBe('flujos')
+    expect(guardados.get('prefs:periodo')).toBe('semana')
+  })
+
+  test('/panel consumo conserva el periodo guardado', async ($, on) => {
+    const { guardados } = preparar(on, { 'prefs:periodo': 'mes' })
+
+    const r = await $.command.run({ command: 'panel', args: 'consumo' })
+    expect(r.text).toBe('Panel de uso abierto.')
+    expect(guardados.get('prefs:periodo')).toBe('mes')
+    await esperar()
+  })
+
+  test('/panel consumo mes no cambia el periodo guardado si abrir falla', async ($, on) => {
+    const { guardados } = preparar(on, { 'prefs:pestana': 'flujos', 'prefs:periodo': 'semana' }, () => {
+      throw new Error('sin panel')
+    })
+
+    const r = await $.command.run({ command: 'panel', args: 'consumo mes' })
+    expect(r.text).toBe('No se pudo abrir el panel de uso. Vuelve a escribir /panel.')
+    expect(guardados.get('prefs:pestana')).toBe('flujos')
+    expect(guardados.get('prefs:periodo')).toBe('semana')
   })
 
   test('/panel agentes sin agentes avisa y no abre ni cambia la pestaña', async ($, on) => {

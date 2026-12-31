@@ -131,11 +131,38 @@ describe('agentes de opencode (puro)', () => {
     const resultado = resumenAgentes(claude, [], 10_000, 40, [viejo])
 
     expect(resultado.agentes).toHaveLength(40)
-    expect(resultado.resumen).toBe('40 agentes · 1 corriendo · 0 herramientas')
+    expect(resultado.resumen).toBe('40 de 41 agentes · 1 corriendo · 0 herramientas')
     expect(resultado.agentes.some(a => a.rol === 'corriendo-viejo')).toBe(true)
     expect(resultado.agentes.some(a => a.descripcion === 'd1')).toBe(false)
     expect(resultado.agentes.some(a => a.descripcion === 'd2')).toBe(true)
     expect(resultado.agentes.some(a => a.rol === 'corriendo-viejo' && a.glifo === '●' && a.color === 'success')).toBe(true)
+  })
+
+  test('resumenAgentes: con 45 agentes de opencode muestra 40 filas y cuenta los 3 fallidos recortados', () => {
+    const agentes: AgenteOpencode[] = Array.from({ length: 45 }, (_, i) => {
+      const viejo = i < 3
+
+      return opencode({
+        id: `o${i}`,
+        titulo: `T${i}`,
+        desde: i + 1,
+        ...(viejo ? { estado: 'fallo' as const, fin: i + 10 } : { estado: 'listo' as const, fin: i + 100 }),
+      })
+    })
+    const resultado = resumenAgentes([], [], 10_000, 40, agentes)
+
+    expect(resultado.agentes).toHaveLength(40)
+    expect(resultado.resumen).toBe('40 de 45 agentes · 0 corriendo · 3 con fallo')
+    expect(resultado.agentes.map(a => a.rol)).not.toContain('T0')
+    expect(resultado.agentes.map(a => a.rol)).toContain('T44')
+  })
+
+  test('resumenAgentes: con exactamente 40 agentes no indica recorte', () => {
+    const agentes = Array.from({ length: 40 }, (_, i) => opencode({ id: `o${i}`, titulo: `T${i}`, desde: i + 1, estado: 'listo', fin: i + 100 }))
+    const resultado = resumenAgentes([], [], 10_000, 40, agentes)
+
+    expect(resultado.agentes).toHaveLength(40)
+    expect(resultado.resumen).toBe('40 agentes · 0 corriendo')
   })
 
   test('resumenAgentes: el detalle de opencode cabe en 40 columnas; el de Claude sale entero a 40', () => {

@@ -125,7 +125,7 @@ describe('carpeta', () => {
     const { corridas } = motorCarpeta(on, 'D:\\GitHub-Personal\\mods-claude')
 
     const r = await $.command.run({ command: 'panel', args: 'recupera' })
-    expect(r.text).toBe('No conozco «recupera». Usa /panel, /panel inicio, /panel consumo, /panel flujos, /panel agentes, /panel carpeta o /panel recuperar.')
+    expect(r.text).toBe('No conozco «recupera». Usa /panel, /panel inicio, /panel consumo, /panel flujos, /panel agentes, /panel carpeta o /panel recuperar. Consumo y flujos aceptan un periodo: hoy, semana, mes, año o todo.')
     expect(abiertos).toEqual([])
     expect(corridas).toEqual([])
   })

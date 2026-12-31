@@ -29,6 +29,7 @@ import {
   aDesglose,
   aMedida,
   objeto,
+  ordenConPeriodo,
   periodoValido,
   pestanaDeOrden,
   pestanaValida,
@@ -773,7 +774,7 @@ export const register: Register = on => {
     try {
       await $.command.register({
         name: 'panel',
-        description: 'Abre el panel de contexto, límites de uso y esfuerzo; «inicio», «consumo», «flujos» y «agentes» lo abren en esa pestaña, «carpeta» abre la carpeta del proyecto y «recuperar» importa el consumo de los transcripts',
+        description: 'Abre el panel de contexto, límites de uso y esfuerzo; «inicio», «consumo», «flujos» y «agentes» lo abren en esa pestaña, «consumo» y «flujos» aceptan un periodo (hoy, semana, mes, año o todo), «carpeta» abre la carpeta del proyecto y «recuperar» importa el consumo de los transcripts',
       })
     } catch {
       // Sin el comando el panel se abre igual.
@@ -882,8 +883,9 @@ export const register: Register = on => {
       return { text: await recuperarConsumo($, { carpetaPersonal: () => carpetaPersonal($), avisar: texto => avisar($, texto), releer: () => releerConsumo($) }) }
     }
     const pestanaPedida = pestanaDeOrden(orden)
-    if (orden !== '' && pestanaPedida === null) {
-      return { text: `No conozco «${args}». Usa /panel, /panel inicio, /panel consumo, /panel flujos, /panel agentes, /panel carpeta o /panel recuperar.` }
+    const conPeriodo = pestanaPedida === null ? ordenConPeriodo(orden) : null
+    if (orden !== '' && pestanaPedida === null && conPeriodo === null) {
+      return { text: `No conozco «${args}». Usa /panel, /panel inicio, /panel consumo, /panel flujos, /panel agentes, /panel carpeta o /panel recuperar. Consumo y flujos aceptan un periodo: hoy, semana, mes, año o todo.` }
     }
 
     if (pestanaPedida === 'agentes') {
@@ -907,7 +909,10 @@ export const register: Register = on => {
     } catch {
       return { text: 'No se pudo abrir el panel de uso. Vuelve a escribir /panel.' }
     }
-    if (pestanaPedida !== null) await elegirPestana($, pestanaPedida)
+    if (conPeriodo !== null) {
+      await elegirPeriodo($, conPeriodo.periodo)
+      await elegirPestana($, conPeriodo.pestana)
+    } else if (pestanaPedida !== null) await elegirPestana($, pestanaPedida)
 
     return { text: isPlaced ? 'Panel de uso abierto.' : 'Panel de uso: ensancha la terminal para verlo.' }
   })
