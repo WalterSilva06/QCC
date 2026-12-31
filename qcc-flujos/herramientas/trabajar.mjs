@@ -124,7 +124,8 @@ const SHELL = /^(bash|shell)$/
 /**
  * Comandos de shell que escriben en git o crean o modifican archivos, mirados al principio de cada tramo del comando
  * (tras `|`, `;`, `&&`, `||`, `&`, `(`, una comilla invertida o un salto de línea, sin los `PREFIJOS`), para que una
- * ruta o un texto con esas palabras no cuente. Las opciones de git que llevan su valor tras un espacio van primero: lo
+ * ruta o un texto con esas palabras no cuente. También es un tramo lo que sigue a `-exec`, `-execdir`, `-ok` u `-okdir` de
+ * `find`. Las opciones de git que llevan su valor tras un espacio van primero: lo
  * que sigue a otra es el subcomando. En git, `branch` cuenta si borra, renombra o fuerza (aunque vaya tras otras opciones, sin
  * contar el valor de las que lo llevan tras un espacio), `tag` si no es `-l` ni `--list`, `worktree` si no es `list`,
  * `reflog` si expira o borra, `remote` si agrega, quita o cambia uno, y `config` si da un valor a una clave, borra o edita
@@ -138,7 +139,7 @@ const PROHIBIDOS = [
   // Python: los módulos de verificación y la versión no cuentan; un script, `-c` u otro módulo sí.
   /^python\d*(\.\d+)?(?!\s+(?:-m\s+(?:pytest|unittest|mypy)|--version|-V)(?=\s|$))(\s|$)/,
   /^perl(?:\s+(?:-[acfnlpsStTuUwWX\d]*[eE]\s+\S+|(?!-[acfnlpsStTuUwWX\d]*[eE]\s)-\S+))*\s+-[acfnlpsStTuUwWX\d]*i/,
-  /^sed\b.*\s(-i|--in-place)/,
+  /^sed\b.*\s(-[nErsuz]*i|--in-place)/,
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
   // Comandos de cmd y alias de PowerShell que crean, borran, mueven o copian; admite opciones pegadas como del/q.
   /^(del|erase|rd|rmdir|ren|move|copy|ri|ni|sc|ac|mi|cpi|clc)(?=[\s/]|$)/i,
@@ -228,7 +229,7 @@ export const prohibido = (cmd) => {
   if (!cmd) return false
   const { limpio, textos } = sinComillas(cmd)
   const partir = (texto) => texto.split(/\|\|?|&&?|;|\n|\(|`/).map((t) => t.trim().replace(PREFIJOS, ''))
-  const tramos = partir(limpio)
+  const tramos = [...partir(limpio), ...partir(limpio.replace(/\s-(?:exec|ok)(?:dir)?\s/g, ' ; '))]
   if (/(^|[^\w.-])\.env/.test(cmd)) return true
   const sinEntorno = cmd.replace(/\b(?:process|import\.meta|Bun|Deno)\.env\b/g, '')
   if (/[\w-]\.env(?![\w.-])/.test(sinEntorno)) return true
