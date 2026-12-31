@@ -128,6 +128,49 @@ describe('actividad en el panel', () => {
     await ui.unmount()
   })
 
+  test('en línea: el glifo de estado va al principio, en ○ subtle en reposo, ● success en vuelo y ◐ warning al pedir herramienta', async ($, on) => {
+    const motor = preparar(on)
+    await $.session.measure(MEDIDA)
+    await paso($, 'claude-opus-5-5', 'high')
+
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' }, surface: 'terminal' })
+    const linea = () => ui.find({ type: 'Text', text: /^[●◐○] ctx / })
+    const colorDelGlifo = async (glifo: string) =>
+      (await ui.findAll({})).find(n => n.type === 'Text' && n.text === glifo)?.props.color
+
+    expect((await linea())?.text).toMatch(/^○ ctx /)
+    expect(await colorDelGlifo('○')).toBe('subtle')
+
+    const abrir = motor.detener('principal')
+    const enCurso = paso($, 'claude-opus-5-5', 'high')
+    await esperar()
+    expect((await linea())?.text).toMatch(/^● ctx /)
+    expect(await colorDelGlifo('●')).toBe('success')
+
+    abrir()
+    await enCurso
+    expect((await linea())?.text).toMatch(/^○ ctx /)
+    expect(await colorDelGlifo('○')).toBe('subtle')
+
+    motor.pidenHerramienta.add('principal')
+    await paso($, 'claude-opus-5-5', 'high')
+    expect((await linea())?.text).toMatch(/^◐ ctx /)
+    expect(await colorDelGlifo('◐')).toBe('warning')
+
+    motor.pidenHerramienta.delete('principal')
+    const abrir2 = motor.detener('principal')
+    const siguiente = paso($, 'claude-opus-5-5', 'high')
+    await esperar()
+    expect((await linea())?.text).toMatch(/^● ctx /)
+    expect(await colorDelGlifo('●')).toBe('success')
+
+    abrir2()
+    await siguiente
+    expect((await linea())?.text).toMatch(/^○ ctx /)
+    expect(await colorDelGlifo('○')).toBe('subtle')
+    await ui.unmount()
+  })
+
   test('si next lanza, el error llega intacto, la fila queda gris y el panel sigue vivo', async ($, on) => {
     const motor = preparar(on)
     await $.session.measure(MEDIDA)

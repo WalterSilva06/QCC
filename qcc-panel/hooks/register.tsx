@@ -1209,7 +1209,7 @@ export const register: Register = on => {
     const nivel = esf === null ? '—' : esf.nivel
 
     if (e.props.placement === 'inline') {
-      return dibujarEnLinea({ Text }, { d, m, limites, nivel, t })
+      return dibujarEnLinea({ Text }, { d, m, limites, nivel, t, act, corriendoOpencode, COLOR_ACTIVIDAD })
     }
 
     const {

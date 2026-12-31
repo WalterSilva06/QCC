@@ -7,19 +7,27 @@ import { estadoDeFila } from './consumo'
 import { falta, lineaLimite, nombreCorto, repartir, resumenContexto, tono, tonoCompactacion, yaReinicio } from './formato'
 import type { Ui } from './pestanas'
 
-/** El estado de toda la sesión en la cabecera del panel: el de la petición más activa de la sesión, tenga o no fila. */
+/** El estado de toda la sesión en la cabecera del panel y, solo su glifo, en la vista en línea: el de la petición más activa de la sesión, tenga o no fila. */
 const TEXTO_ACTIVIDAD = { activo: '● trabajando', espera: '◐ esperando', inactivo: '○ en reposo' } as const
+
+/** El estado de toda la sesión: activo con algún agente de opencode en curso; si no, el de su petición más activa. */
+function estadoDeSesion(act: Actividad, corriendoOpencode: number, t: number) {
+  return corriendoOpencode > 0 ? 'activo' : estadoDeFila(act ?? {}, Object.keys(act ?? {}), t)
+}
 
 type UiLinea = Pick<Ui, 'Text'>
 type UiMarco = Ui & Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Button'>
 
-/** Lo que dibuja la vista inline: el contexto, los límites y el esfuerzo. */
+/** Lo que dibuja la vista inline: el estado de la sesión, el contexto, los límites y el esfuerzo. */
 export type DatosEnLinea = {
   d: Desglose | null
   m: Medida | null
   limites: Ventana[]
   nivel: string
   t: number
+  act: Actividad
+  corriendoOpencode: number
+  COLOR_ACTIVIDAD: { activo: 'success'; espera: 'warning'; inactivo: 'subtle' }
 }
 
 /** Lo que dibuja el marco del panel: los datos leídos y las piezas ya armadas. */
@@ -43,15 +51,22 @@ export type DatosMarco = {
   alElegirPeriodo: (p: Periodo) => Promise<void>
 }
 
-/** La vista inline del panel: el contexto, los límites de uso y el esfuerzo en una línea. */
-export function dibujarEnLinea({ Text }: UiLinea, { d, m, limites, nivel, t }: DatosEnLinea) {
+/** La vista inline del panel: el glifo del estado de la sesión, el contexto, los límites de uso y el esfuerzo en una línea. */
+export function dibujarEnLinea(
+  { Text }: UiLinea,
+  { d, m, limites, nivel, t, act, corriendoOpencode, COLOR_ACTIVIDAD }: DatosEnLinea,
+) {
+  const estado = estadoDeSesion(act, corriendoOpencode, t)
   const r = d === null ? null : resumenContexto(d)
   const compacta = r !== null && r.compacta
   const pctCtx = compacta ? r.porcentaje : m?.porcentaje
 
   return (
     <Text wrap="truncate-end">
-      {'ctx '}
+      <Text key="linea-estado" color={COLOR_ACTIVIDAD[estado]}>
+        {TEXTO_ACTIVIDAD[estado].slice(0, 1)}
+      </Text>
+      {' ctx '}
       <Text key="linea-ctx" color={pctCtx === undefined ? 'subtle' : compacta ? tonoCompactacion(pctCtx) : tono(pctCtx)}>
         {pctCtx === undefined ? '—' : `${pctCtx}%`}
       </Text>
@@ -166,7 +181,7 @@ export function dibujarMarco(
     </Box>
   )
 
-  const estadoSesion = corriendoOpencode > 0 ? 'activo' : estadoDeFila(act ?? {}, Object.keys(act ?? {}), t)
+  const estadoSesion = estadoDeSesion(act, corriendoOpencode, t)
 
   /** La cabecera del panel, en todas las vistas: el nombre y el estado de la sesión (el de su petición más activa, tenga o no fila). */
   const cabeceraPanel = (
