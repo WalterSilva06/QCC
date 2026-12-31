@@ -443,7 +443,7 @@ export const falla = (texto) => {
   return [primera, total].filter(Boolean).join(' · ') || ultima(texto)
 }
 
-/** Cómo matar cada proceso de `correr` que sigue vivo, con sus hijos: lo usa la cola al parar antes de tiempo. */
+/** Cómo matar cada proceso de `correr` que sigue vivo, con sus hijos: lo usa la cola al parar antes de tiempo y, al recibir una señal, en frentes, roles y cola. */
 const vivos = new Set()
 
 /**
@@ -1090,6 +1090,13 @@ export function preflight(correr = (arg) => spawnSync(`opencode ${arg}`, { shell
   return `OPENCODE: ${v.stdout.trim()} · ${MODELO}`
 }
 
+/** Mata los opencode vivos y sale con 128 más la señal al recibir SIGINT, SIGTERM o SIGHUP. */
+function matarAlCortar() {
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.once(s, () => { for (const matar of vivos) matar(); process.exit(128 + os.constants.signals[s]) })
+  }
+}
+
 async function main(argv) {
   if (argv[0] === '--preflight') {
     console.log(preflight())
@@ -1099,6 +1106,7 @@ async function main(argv) {
     const enCola = argv.includes('--cola')
     if (argv[0] === '--cola-proceso') {
       try {
+        matarAlCortar()
         return await procesoCola()
       } catch (e) {
         console.error(e.message)
@@ -1136,6 +1144,7 @@ async function main(argv) {
       if (texto) console.log(`PEDIDO EN: ${archivo}`)
       else if (!nuevas.every(traePedido)) throw new Error('sin el pedido de la corrida (no está en el transcript): escribe «PEDIDO: <literal>» en cada parte nueva, como primera línea')
     }
+    matarAlCortar()
     console.log(await (enCola ? lanzarCola(argv, entrada, pedido) : (argv.includes('--lote') ? lote : trabajar)(argv, entrada)))
   } catch (e) {
     console.error(e.message)

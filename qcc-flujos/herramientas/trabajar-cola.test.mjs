@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cola, cortaLimite, limiteDe, trabajar, COLA_MAX, MODELO } from './trabajar.mjs'
 
@@ -245,7 +245,7 @@ console.log(JSON.stringify({ type: 'text', sessionID: 'ses_' + process.pid, part
   const env = { ...process.env, [clave]: `${bin}${path.delimiter}${process.env[clave]}` }
   const correr = (script, args, input = '') => spawnSync(process.execPath, [script, ...args], { cwd: bin, env, input, encoding: 'utf8', timeout: 60_000 })
   const pids = () => (fs.existsSync(path.join(bin, 'pids')) ? fs.readFileSync(path.join(bin, 'pids'), 'utf8').trim().split('\n').map(Number) : [])
-  return { correr, pids }
+  return { correr, pids, env, bin }
 }
 const ENTRADA = '>>> 1\nPEDIDO: x\nÁREA: src/a\n>>> 2\nPEDIDO: x\nÁREA: src/b\n>>> 3\nPEDIDO: x\nÁREA: src/c'
 const vive = (pid) => {
@@ -377,4 +377,15 @@ test('--cola rechaza un uso inválido sin lanzar nada', () => {
     assert.match(r.stderr, error, args.join(' '))
   }
   assert.deepEqual(pids(), [])
+})
+
+test('SIGTERM mata los opencode vivos y sale con 143', { skip: process.platform === 'win32' }, async () => {
+  const { pids, env, bin } = entorno(30_000)
+  const p = spawn(process.execPath, [SCRIPT, '--rol', 'inspector', '--frente', '1'], { cwd: bin, env, stdio: ['pipe', 'ignore', 'ignore'] })
+  p.stdin.end('PEDIDO: x\nÁREA: src/a')
+  await hasta(() => pids().length === 1)
+  p.kill('SIGTERM')
+  const codigo = await new Promise((resolve) => p.on('close', resolve))
+  assert.equal(codigo, 143)
+  await hasta(() => !pids().some(vive))
 })
