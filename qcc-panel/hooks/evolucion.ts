@@ -13,6 +13,8 @@ export type Evolucion = {
   maximo: number
   /** Posición (índice de carácter, `[ini, fin)`) de las columnas del tramo actual, o `null`. */
   actual: { ini: number; fin: number } | null
+  /** Posición del rótulo del tramo actual dentro de `eje`, o `null` si ese tramo no lleva rótulo dibujado. */
+  ejeActual: { ini: number; fin: number } | null
 }
 
 const INICIALES_MES = 'EFMAMJJASOND'
@@ -96,7 +98,7 @@ function marcasDe(tramos: readonly Tramo[], unidad: Unidad, grosor: number): Mar
  * Gráfico de evolución del periodo: `alto` filas de columnas y un eje de marcas, ambos de exactamente
  * `ancho` caracteres. Agrupa los tramos en `ancho` columnas si son más que el ancho, y cada columna
  * agrupada muestra el mayor de sus tramos; `actual` marca las columnas del último tramo cuyo `inicio`
- * es anterior o igual a `ahora`.
+ * es anterior o igual a `ahora` y `ejeActual` da la posición de su rótulo en `eje` si se dibujó.
  */
 export function evolucion(
   tramos: readonly Tramo[],
@@ -113,25 +115,27 @@ export function evolucion(
   const marcas = marcasDe(tramos, unidad, grosor)
   const eje = Array.from({ length: Math.max(0, ancho) }, () => ' ')
   const hueco = unidad === 'dia' && n === 8 ? 1 : 0
-  let finAnterior = -1
-  for (const marca of marcas) {
-    const columna = columnaDe(marca.indice, n, ancho)
-    const pos = izq + columna * grosor
-    if (pos < finAnterior + hueco || pos + marca.texto.length > ancho) continue
-    for (let k = 0; k < marca.texto.length; k++) eje[pos + k] = marca.texto[k] ?? ' '
-    finAnterior = pos + marca.texto.length
-  }
-
   let indiceActual = -1
   for (let i = 0; i < n; i++) {
     const t = tramos[i]
     if (t !== undefined && t.inicio <= ahora) indiceActual = i
   }
+  let finAnterior = -1
+  let ejeActual: Evolucion['ejeActual'] = null
+  for (const marca of marcas) {
+    const columna = columnaDe(marca.indice, n, ancho)
+    const pos = izq + columna * grosor
+    if (pos < finAnterior + hueco || pos + marca.texto.length > ancho) continue
+    for (let k = 0; k < marca.texto.length; k++) eje[pos + k] = marca.texto[k] ?? ' '
+    if (marca.indice === indiceActual) ejeActual = { ini: pos, fin: pos + marca.texto.length }
+    finAnterior = pos + marca.texto.length
+  }
+
   let actual: Evolucion['actual'] = null
   if (indiceActual >= 0) {
     const ini = izq + columnaDe(indiceActual, n, ancho) * grosor
     actual = { ini, fin: ini + grosor }
   }
 
-  return { filas, eje: eje.join(''), maximo, actual }
+  return { filas, eje: eje.join(''), maximo, actual, ejeActual }
 }

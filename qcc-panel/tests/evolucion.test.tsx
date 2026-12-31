@@ -40,6 +40,17 @@ describe('evolución en el tiempo', () => {
       expect(ev.eje.slice(pos, pos + 3)).toBe(dia)
     })
     expect(ev.actual).toEqual({ ini: 32, fin: 37 })
+    expect(ev.ejeActual).toEqual({ ini: 32, fin: 35 })
+    expect(ev.eje.slice(ev.ejeActual.ini, ev.ejeActual.fin)).toBe('mar')
+  })
+
+  test('7 días en 40 columnas con el último día sin consumo: resalta su rótulo', () => {
+    const fechas = Array.from({ length: 7 }, (_, d) => new Date(2026, 5, 17 + d, 12))
+    const totales = [10, 30, 20, 50, 40, 60, 0]
+    const ev = evolucion(tramosDe(fechas, totales), 'dia', 40, 4, new Date(2026, 5, 23, 12).getTime())
+
+    expect(ev.ejeActual).toEqual({ ini: 32, fin: 35 })
+    expect(ev.eje.slice(ev.ejeActual.ini, ev.ejeActual.fin)).toBe('mar')
   })
 
   test('8 días en 40 columnas: grosor 5, eje con los 8 días sin solaparse y maximo', () => {
@@ -68,6 +79,20 @@ describe('evolución en el tiempo', () => {
     for (const fila of ev.filas) expect(fila).toHaveLength(28)
     expect(ev.eje).toBe('  mi ju vi sá do lu ma mi   ')
     expect(ev.actual).toEqual({ ini: 23, fin: 26 })
+    expect(ev.ejeActual).toEqual({ ini: 23, fin: 25 })
+    expect(ev.eje.slice(ev.ejeActual.ini, ev.ejeActual.fin)).toBe('mi')
+  })
+
+  test('horas: ejeActual solo cuando el tramo actual tiene rótulo dibujado', () => {
+    const fechas = Array.from({ length: 24 }, (_, h) => new Date(2026, 5, 17, h))
+    const tramos = tramosDe(fechas, fechas.map((_, h) => h + 1))
+
+    const aLasCatorce = evolucion(tramos, 'hora', 40, 4, new Date(2026, 5, 17, 14).getTime())
+    expect(aLasCatorce.ejeActual).toBeNull()
+
+    const aLasDoce = evolucion(tramos, 'hora', 40, 4, new Date(2026, 5, 17, 12).getTime())
+    expect(aLasDoce.ejeActual).toEqual({ ini: 20, fin: 23 })
+    expect(aLasDoce.eje.slice(aLasDoce.ejeActual.ini, aLasDoce.ejeActual.fin)).toBe('12h')
   })
 
   test('8 días en 14 y 15 columnas: los rótulos no se pegan; se omite el último', () => {
@@ -143,6 +168,7 @@ describe('evolución en el tiempo', () => {
     expect(ev.eje).toBe(' '.repeat(40))
     expect(ev.maximo).toBe(0)
     expect(ev.actual).toBeNull()
+    expect(ev.ejeActual).toBeNull()
   })
 
   test('actual null si ahora es anterior al primer tramo', () => {

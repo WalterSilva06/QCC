@@ -67,6 +67,10 @@ describe('tramos', () => {
       for (let k = 0; k < texto.length; k++) eje[pos + k] = texto[k] ?? ' '
     }
     expect(textos).toContain(eje.join(''))
+    const diaUltimo = new Date(ahoraLocal.getFullYear(), ahoraLocal.getMonth(), ahoraLocal.getDate()).getTime()
+    const rotuloUltimo = etiquetaDia(diaUltimo).split(' ')[0] ?? ''
+    const nodos = await ui.findAll({ type: 'Text' })
+    expect(nodos.some(n => n.text === rotuloUltimo && n.props.color === 'claude')).toBe(true)
 
     // Volver a Inicio lo quita.
     await ui.press({ key: 'pestana-inicio' })

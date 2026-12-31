@@ -261,7 +261,15 @@ export function dibujarConsumo({ Box, Text }: Ui, datos: DatosConsumo) {
                       </Text>
                     )
                   })}
-                  <Text dimColor>{ev.eje}</Text>
+                  {ev.ejeActual === null ? (
+                    <Text dimColor>{ev.eje}</Text>
+                  ) : (
+                    <Text key="evolucion-eje">
+                      <Text dimColor>{ev.eje.slice(0, ev.ejeActual.ini)}</Text>
+                      <Text color="claude">{ev.eje.slice(ev.ejeActual.ini, ev.ejeActual.fin)}</Text>
+                      <Text dimColor>{ev.eje.slice(ev.ejeActual.fin)}</Text>
+                    </Text>
+                  )}
                 </Box>
               )}
               <Box key="consumo-modelos" flexDirection="column" marginTop={1}>
