@@ -358,6 +358,24 @@ test('archivosDe lee ARCHIVOS separados por coma o uno por línea', () => {
   assert.deepEqual(archivosDe('ARCHIVOS:\nsrc/a.mjs — nuevo\n- docs/B.md\nTAREA: y'), ['src/a.mjs', 'docs/B.md'])
   assert.deepEqual(archivosDe('ANTERIOR: falta x\nARCHIVOS: c.mjs'), ['c.mjs'])
   assert.deepEqual(archivosDe('ANTERIOR: falta x'), [])
+  assert.deepEqual(archivosDe('ARCHIVOS: src/a.mjs (nuevo, con test), src/b.mjs:10-50, c.mjs:7\nTAREA: y'), ['src/a.mjs', 'src/b.mjs', 'c.mjs'])
+  assert.deepEqual(archivosDe('ARCHIVOS:\n- `src/a.mjs` (nuevo)\n- `src/b.mjs:3` — ajusta x\nTAREA: y'), ['src/a.mjs', 'src/b.mjs'])
+  assert.deepEqual(archivosDe('ARCHIVOS: src/(app)/page.tsx, (app)/x.ts, copia (1).ts\nTAREA: y'), ['src/(app)/page.tsx', '(app)/x.ts', 'copia (1).ts'])
+  assert.deepEqual(archivosDe('ARCHIVOS: Makefile (copia)\nTAREA: y'), ['Makefile'])
+})
+
+test('trabajar no marca fuera de frente lo editado en ARCHIVOS con paréntesis o rango, y sí lo que de verdad queda fuera', async () => {
+  const tmp = temporal('archivos-comentario')
+  process.env.QCC_IMPL_TMP = tmp
+  process.env.CLAUDE_CODE_SESSION_ID = 'sesion-ac'
+  const ejecutar = (salida) => async () => ({ salida, error: '', codigo: 0, vencida: false })
+  const uno = await trabajar(['--frente', '1'], 'PEDIDO: x\nFRENTE: 1 · a\nARCHIVOS: src/a.mjs (nuevo), src/b.mjs:10-50\nTAREA: y', ejecutar(jsonl(herramienta('write', { path: 'src/a.mjs' }), herramienta('edit', { filePath: 'src/b.mjs' }), texto(BLOQUE), paso(1, 1, 0, 0, 0, 0))))
+  assert.match(uno, /^ESTADO: HECHO\n/)
+  assert.match(uno, /\nFUERA DE FRENTE: nada\n/)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sesion-ac.opencode-1.json'), 'utf8')).archivos, ['src/a.mjs', 'src/b.mjs'])
+  const fuera = await trabajar(['--frente', '2'], 'PEDIDO: x\nFRENTE: 2 · a\nARCHIVOS: src/a.mjs (nuevo)\nTAREA: y', ejecutar(jsonl(herramienta('write', { path: 'src/a.mjs' }), herramienta('write', { path: 'src/c.mjs' }), texto(BLOQUE), paso(1, 1, 0, 0, 0, 0))))
+  assert.match(fuera, /^ESTADO: BLOQUEADO\n/)
+  assert.match(fuera, /\nFUERA DE FRENTE:\n- src\/c\.mjs\n/)
 })
 
 test('trabajar corre el frente, guarda su estado y --corregir sigue su sesión con los ARCHIVOS sumados', async () => {
@@ -545,6 +563,8 @@ test('trabajar corre los TESTS de un frente cortado por tiempo, también en una 
   assert.equal(linea(await trabajar(['--frente', '5'], encargo('ninguno'), ejecutar(jsonl(texto('sigo')), cortado), undefined, nadie)), igual)
   assert.equal('tests' in estado(5), false)
   assert.equal(linea(await trabajar(['--frente', '5', '--corregir'], anterior, ejecutar('', cortado), undefined, nadie)), igual)
+  assert.equal(linea(await trabajar(['--frente', '7'], encargo('ninguno (solo documentación)'), ejecutar(jsonl(texto('sigo')), cortado), undefined, nadie)), igual)
+  assert.equal('tests' in estado(7), false)
   assert.equal(linea(await trabajar(['--frente', '6'], 'PEDIDO: x\nFRENTE: 6 · a\nARCHIVOS: src/a.mjs\nTAREA: y', ejecutar('', cortado), undefined, nadie)), igual)
   assert.match(await trabajar(['--rol', 'explorador'], `PEDIDO: x\nTESTS: ${cmd}`, ejecutar('', cortado), undefined, nadie), /^SIN RESPUESTA: se pasó de 6 min y se cortó\n/)
 })
@@ -1307,28 +1327,49 @@ test('trabajar conserva el parcial y guarda el estado si el cierre rechaza', asy
   assert.equal(estado.costo, 0.001)
 })
 
+/** Comprueba que un aviso de preflight ocupa una sola línea y tiene la forma `OPENCODE: no (<motivo>; <qué hacer>)`. */
+const assertAvisoPreflight = (r) => {
+  assert.match(r, /^OPENCODE: no \(.+; .+\)$/)
+  assert.doesNotMatch(r, /\n/)
+}
+
 test('preflight pide que opencode corra y liste flash, sin pedir pro', () => {
   const correr = (version, modelos) => (arg) => (arg === '--version' ? version : modelos)
   assert.equal(preflight(correr({ status: 0, stdout: 'opencode v2.4.3\n' }, { status: 0, stdout: `otro/modelo\r\n${MODELO}\r\n` })), `OPENCODE: opencode v2.4.3 · ${MODELO}`)
-  assert.equal(preflight(correr({ status: 0, stdout: 'opencode v2.4.3' }, { status: 0, stdout: 'opencode/deepseek-v4.1-flash-free' })), `OPENCODE: no (opencode models no lista ${MODELO})`)
-  assert.equal(preflight(correr({ status: 0, stdout: 'opencode v2.4.3' }, { status: 0, stdout: 'deepseek/deepseek-flash\r\nopencode-go/deepseek-v4-pro' })), `OPENCODE: no (opencode models no lista ${MODELO})`)
-  assert.equal(preflight(correr({ status: null, error: new Error('spawn opencode ENOENT') }, {})), 'OPENCODE: no (opencode --version no corrió: spawn opencode ENOENT)')
+  const sinLista1 = preflight(correr({ status: 0, stdout: 'opencode v2.4.3' }, { status: 0, stdout: 'opencode/deepseek-v4.1-flash-free' }))
+  assert.equal(sinLista1, `OPENCODE: no (opencode models no lista ${MODELO}; revisa que la suscripción OpenCode Go esté activa y conectada en opencode)`)
+  assertAvisoPreflight(sinLista1)
+  const sinLista2 = preflight(correr({ status: 0, stdout: 'opencode v2.4.3' }, { status: 0, stdout: 'deepseek/deepseek-flash\r\nopencode-go/deepseek-v4-pro' }))
+  assert.equal(sinLista2, `OPENCODE: no (opencode models no lista ${MODELO}; revisa que la suscripción OpenCode Go esté activa y conectada en opencode)`)
+  assertAvisoPreflight(sinLista2)
+  const sinVersion = preflight(correr({ status: null, error: new Error('spawn opencode ENOENT') }, {}))
+  assert.equal(sinVersion, 'OPENCODE: no (opencode --version no corrió: spawn opencode ENOENT; instala opencode o prueba «opencode --version» en la terminal)')
+  assertAvisoPreflight(sinVersion)
 })
 
 test('preflight da la causa real cuando opencode models falla o vence', () => {
   const correr = (version, modelos) => (arg) => (arg === '--version' ? version : modelos)
   const bien = { status: 0, stdout: 'opencode v2.4.3' }
-  assert.equal(preflight(correr(bien, { status: 1, stdout: '', stderr: 'Error: sin red\n' })), 'OPENCODE: no (opencode models no corrió: Error: sin red)')
-  assert.equal(preflight(correr(bien, { status: null, error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) })), 'OPENCODE: no (opencode models no corrió: tardó más de 60 s)')
-  assert.equal(preflight(correr(bien, { status: 1, stdout: '', stderr: '' })), 'OPENCODE: no (opencode models no corrió)')
-  assert.equal(preflight(correr(bien, { status: 1, stdout: '', stderr: 'x'.repeat(300) })), `OPENCODE: no (opencode models no corrió: ${'x'.repeat(200)})`)
+  const sinRed = preflight(correr(bien, { status: 1, stdout: '', stderr: 'Error: sin red\n' }))
+  assert.equal(sinRed, 'OPENCODE: no (opencode models no corrió: Error: sin red; prueba «opencode models» en la terminal)')
+  assertAvisoPreflight(sinRed)
+  const vencido = preflight(correr(bien, { status: null, error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }) }))
+  assert.equal(vencido, 'OPENCODE: no (opencode models no corrió: tardó más de 60 s; prueba «opencode models» en la terminal)')
+  assertAvisoPreflight(vencido)
+  const sinCausa = preflight(correr(bien, { status: 1, stdout: '', stderr: '' }))
+  assert.equal(sinCausa, 'OPENCODE: no (opencode models no corrió; prueba «opencode models» en la terminal)')
+  assertAvisoPreflight(sinCausa)
+  const recortado = preflight(correr(bien, { status: 1, stdout: '', stderr: 'x'.repeat(300) }))
+  assert.equal(recortado, `OPENCODE: no (opencode models no corrió: ${'x'.repeat(200)}; prueba «opencode models» en la terminal)`)
+  assertAvisoPreflight(recortado)
 })
 
 test('preflight junta en una línea el stderr de --version con dos líneas', () => {
   const correr = (arg) => (arg === '--version' ? { status: 1, stdout: '', stderr: 'primera\nsegunda\n' } : {})
   const r = preflight(correr)
   assert.match(r, /opencode --version no corrió: primera segunda/)
-  assert.doesNotMatch(r, /\n/)
+  assert.equal(r, 'OPENCODE: no (opencode --version no corrió: primera segunda; instala opencode o prueba «opencode --version» en la terminal)')
+  assertAvisoPreflight(r)
 })
 
 test('el vínculo anota la sesión de opencode de un frente apenas llega su primer evento', async () => {
@@ -1852,7 +1893,9 @@ test('la línea de comandos con --preflight y opencode falso que falla en --vers
     process.env.PATH = `${bin}${path.delimiter}${previoPath ?? ''}`
     const r = spawnSync(process.execPath, [SCRIPT, '--preflight'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } })
     assert.equal(r.status, 0)
-    assert.equal(r.stdout, 'OPENCODE: no (opencode --version no corrió)\n')
+    assert.equal(r.stdout, 'OPENCODE: no (opencode --version no corrió; instala opencode o prueba «opencode --version» en la terminal)\n')
+    assert.deepEqual(r.stdout.trimEnd().split('\n'), [r.stdout.trimEnd()])
+    assert.match(r.stdout.trimEnd(), /^OPENCODE: no \(.*\)$/)
   } finally {
     if (previoPath === undefined) delete process.env.PATH
     else process.env.PATH = previoPath
@@ -1861,7 +1904,10 @@ test('la línea de comandos con --preflight y opencode falso que falla en --vers
 
 test('preflight sin stdout en models dice que no lista MODELO', () => {
   const correr = (arg) => (arg === '--version' ? { status: 0, stdout: '1.0' } : {})
-  assert.equal(preflight(correr), `OPENCODE: no (opencode models no lista ${MODELO})`)
+  const r = preflight(correr)
+  assert.equal(r, `OPENCODE: no (opencode models no lista ${MODELO}; revisa que la suscripción OpenCode Go esté activa y conectada en opencode)`)
+  assert.match(r, /^OPENCODE: no \(.*; .*\)$/)
+  assert.doesNotMatch(r, /\n/)
 })
 
 test('analizar tolera toolCalls, textos y cifras con forma mala y conserva lo sano', () => {

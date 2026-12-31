@@ -238,17 +238,23 @@ export const prohibido = (cmd) => {
 /** El valor de una etiqueta del encargo (`ARCHIVOS: …`), hasta la etiqueta siguiente. */
 const campo = (texto, nombre) => texto.match(new RegExp(`^${nombre}:([\\s\\S]*?)(?=^[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ]*:|(?![\\s\\S]))`, 'm'))?.[1] ?? ''
 
-/** Las rutas de `ARCHIVOS`, separadas por coma o una por línea, sin comillas invertidas ni comentarios tras «—». */
+/**
+ * Las rutas de `ARCHIVOS`, separadas por coma o una por línea, sin comillas invertidas, sin el comentario final tras
+ * «—» o entre paréntesis ni el rango de líneas `:n` o `:n-m`: `Makefile (copia)` y `Makefile`, o `x:10` y `x`, dan la
+ * misma ruta.
+ */
 export const archivosDe = (encargo) =>
-  campo(encargo, 'ARCHIVOS').split(/[,\n]/).map((s) => s.replace(/`/g, '').replace(/\s+—.*$/, '').replace(/^\s*-\s+/, '').trim()).filter(Boolean)
+  campo(encargo, 'ARCHIVOS').replace(/`/g, '').replace(/[ \t]+\([^()\n]*\)(?=\s*(?:,|—|$))/gm, '').split(/[,\n]/)
+    .map((s) => s.replace(/\s+—.*$/, '').replace(/^\s*-\s+/, '').trim().replace(/:\d+(?:-\d+)?$/, '')).filter(Boolean)
 
 /**
  * El comando de `TESTS` del encargo: el de su última línea `TESTS:` (una anterior puede ser una cita de la `TAREA` o del
- * pedido), sin las comillas invertidas que lo envuelvan; sin la etiqueta o con `ninguno`, vacío.
+ * pedido), sin las comillas invertidas que lo envuelvan; sin la etiqueta o con `ninguno` (que admite un comentario
+ * final, entre paréntesis o tras «—»), vacío.
  */
 const testsDe = (encargo) => {
   const cmd = [...encargo.matchAll(/^TESTS:(.*)$/gm)].at(-1)?.[1].trim().replace(/^`(.*)`$/, '$1') ?? ''
-  return /^ninguno\.?$/i.test(cmd) ? '' : cmd
+  return /^ninguno\.?(?:\s+(?:\(.*\)|—.*))?$/i.test(cmd) ? '' : cmd
 }
 
 /** La ruta relativa a `cwd` con `/`; en Windows, en minúsculas para comparar. */
@@ -1033,20 +1039,20 @@ function causa(r) {
   return String(r.stderr ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
 }
 
-/** `OPENCODE: <versión> · <modelo>` si opencode corre y lista `MODELO`; si no, `OPENCODE: no (<motivo>)`. */
+/** `OPENCODE: <versión> · <modelo>` si opencode corre y lista `MODELO`; si no, `OPENCODE: no (<motivo>; <qué hacer>)`. */
 export function preflight(correr = (arg) => spawnSync(`opencode ${arg}`, { shell: true, encoding: 'utf8', timeout: 60_000, windowsHide: true })) {
   const v = correr('--version')
   if (v.status !== 0) {
     const c = causa(v)
-    return `OPENCODE: no (opencode --version no corrió${c ? `: ${c}` : ''})`
+    return `OPENCODE: no (opencode --version no corrió${c ? `: ${c}` : ''}; instala opencode o prueba «opencode --version» en la terminal)`
   }
   const m = correr('models')
   if (m.error || m.status) {
     const c = causa(m)
-    return `OPENCODE: no (opencode models no corrió${c ? `: ${c}` : ''})`
+    return `OPENCODE: no (opencode models no corrió${c ? `: ${c}` : ''}; prueba «opencode models» en la terminal)`
   }
   const modelos = String(m.stdout ?? '').split(/\r?\n/).map((l) => l.trim())
-  if (!modelos.includes(MODELO)) return `OPENCODE: no (opencode models no lista ${MODELO})`
+  if (!modelos.includes(MODELO)) return `OPENCODE: no (opencode models no lista ${MODELO}; revisa que la suscripción OpenCode Go esté activa y conectada en opencode)`
   return `OPENCODE: ${v.stdout.trim()} · ${MODELO}`
 }
 
