@@ -185,15 +185,34 @@ export function dibujarMarco(
    * Los límites, bajo la fila de pestañas y en todas las vistas: una línea por límite
    * (etiqueta, mini barra, % y cuánto falta; barra y % con el tono del %). Sin límites, un aviso dim.
    * El borde lleva el tono del límite vigente más gastado, o `subtle` si no hay ninguno; un límite
-   * cuyo reinicio ya llegó va en `subtle`.
+   * cuyo reinicio ya llegó va en `subtle`. El título lleva «reinicia en», tenue, encima de los tiempos;
+   * se omite si ningún límite vigente muestra el suyo o si no cabe junto a «LÍMITES».
    */
   const vigentes = limites.filter(l => !yaReinicio(l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt), t))
   const colorLimites: Color = vigentes.length === 0 ? 'subtle' : tono(Math.max(...vigentes.map(l => l.percentUsed)))
+  const lineasLimites = limites.map(l => {
+    const reinicio = l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt)
+
+    return { l, vencido: yaReinicio(reinicio, t), linea: lineaLimite(l.kind, l.percentUsed, reinicio, t, interior) }
+  })
+  const anchoFilas = Math.max(
+    0,
+    ...lineasLimites.map(({ linea }) => linea.etiqueta.length + 1 + linea.barra.length + linea.cifra.length + linea.cola.length),
+  )
+  // 19 = «LÍMITES», un espacio y «reinicia en».
+  const anchoTitulo = Math.min(interior, Math.max(19, anchoFilas))
+  const conRotulo = interior >= 19 && lineasLimites.some(x => !x.vencido && x.linea.cola !== '')
   const bloqueLimites = tarjeta(
     'tarjeta-limites',
     colorLimites,
     <Box key="limites" flexDirection="column">
-      {tituloTarjeta('LÍMITES', colorLimites)}
+      {conRotulo ? (
+        <Box key="limites-titulo" flexDirection="column" width={anchoTitulo}>
+          {tituloTarjeta('LÍMITES', colorLimites, 'reinicia en')}
+        </Box>
+      ) : (
+        tituloTarjeta('LÍMITES', colorLimites)
+      )}
       {limites.length === 0 ? (
         <Text dimColor wrap="wrap">
           {m?.tokens !== undefined
@@ -201,10 +220,8 @@ export function dibujarMarco(
             : 'límites tras la 1.ª respuesta'}
         </Text>
       ) : (
-        limites.map(l => {
-          const reinicio = l.resetsAt === undefined ? undefined : Date.parse(l.resetsAt)
-          const linea = lineaLimite(l.kind, l.percentUsed, reinicio, t, interior)
-          const color = yaReinicio(reinicio, t) ? 'subtle' : tono(l.percentUsed)
+        lineasLimites.map(({ l, vencido, linea }) => {
+          const color = vencido ? 'subtle' : tono(l.percentUsed)
 
           return (
             <Box key={`limite-${l.kind}`}>

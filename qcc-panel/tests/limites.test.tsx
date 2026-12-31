@@ -145,6 +145,7 @@ describe('límites', () => {
     expect(filaSemana.find(n => n.text === ' 20%')?.props.color).toBe('success')
     expect(filaSemana.some(n => n.text === ' 1 d 21 h')).toBe(true)
     expect(arbol.find(n => n.type === 'Text' && n.text === 'LÍMITES')?.props.color).toBe('success')
+    expect(arbol.find(n => n.type === 'Text' && n.text === 'reinicia en')?.props.dimColor).toBe(true)
     expect(arbol.find(n => n.type === 'Box' && n.key === 'tarjeta-limites')?.props.borderColor).toBe('success')
     await ui.unmount()
   })
@@ -163,8 +164,27 @@ describe('límites', () => {
     const arbol = await ui.findAll({})
 
     expect(arbol.find(n => n.type === 'Text' && n.text === 'LÍMITES')?.props.color).toBe('subtle')
+    expect(arbol.some(n => n.type === 'Text' && n.text === 'reinicia en')).toBe(false)
     expect(arbol.find(n => n.type === 'Box' && n.key === 'tarjeta-limites')?.props.borderColor).toBe('subtle')
     expect(arbol.filter(n => n.type === 'Text' && n.text === '   —').every(n => n.props.color === 'subtle')).toBe(true)
+    await ui.unmount()
+  })
+
+  test('sin resetsAt el título no lleva «reinicia en»', async ($, on) => {
+    motorLimites(on)
+    await $.session.measure({
+      ...MEDIDA,
+      rateLimits: [
+        { kind: 'five_hour', percentUsed: 40 },
+        { kind: 'seven_day', percentUsed: 20 },
+      ],
+    })
+
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    const arbol = await ui.findAll({})
+
+    expect(arbol.find(n => n.type === 'Text' && n.text === 'LÍMITES')).toBeDefined()
+    expect(arbol.some(n => n.type === 'Text' && n.text === 'reinicia en')).toBe(false)
     await ui.unmount()
   })
 
