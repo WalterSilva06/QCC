@@ -227,7 +227,7 @@ test('analizar sin git toma la carpeta de la sesión como raíz', () => {
 })
 
 test('prohibido marca git que escribe, .env, redirecciones y comandos que crean o modifican archivos', () => {
-  for (const cmd of ['git commit -m x', 'git -C . add a.txt', 'git -c user.name=x commit -m y', 'git push', 'git stash', 'cat .env', 'type config\\.env.local', 'echo hola > a.txt', 'ls >> log.txt', 'pnpm test 2> err.txt', 'echo x > nul-x.txt', 'node -e "1"', 'sed -i s/a/b/ a.txt', 'python3 x.py', 'cat a | tee b', 'rm -rf dist', 'cd src && rm a.txt', 'mv a b', 'Set-Content a.txt hola', 'bash -c "git commit -m x"', "sh -c 'rm -rf dist'", 'powershell -NoProfile -Command "Set-Content a.txt hola"', 'cmd /c "echo x > a.txt"', 'env git commit -m x', 'bash -lc "git commit -m x"', 'powershell -ExecutionPolicy Bypass -Command "Set-Content a.txt x"', 'sudo bash -c "rm -rf dist"', 'env bash -c "git push"', 'timeout 60 bash -c "rm a"', 'timeout 60 rm a', 'nohup rm a', 'echo $(bash -c "rm a")', '(cd src && bash -c "rm a")']) {
+  for (const cmd of ['git commit -m x', 'git -C . add a.txt', 'git -c user.name=x commit -m y', 'git push', 'git stash', 'cat .env', 'type config\\.env.local', 'echo hola > a.txt', 'ls >> log.txt', 'pnpm test 2> err.txt', 'echo x > nul-x.txt', 'node -e "1"', 'sed -i s/a/b/ a.txt', 'python', 'python x.py', 'python3 x.py', "python -c \"open('a','w')\"", 'python -m pip install x', 'python -m pytest_otro', 'python -m pytest > a.txt', 'python -m pytest && rm a', 'python -m pytest --env-file .env', 'cat a | tee b', 'rm -rf dist', 'cd src && rm a.txt', 'mv a b', 'Set-Content a.txt hola', 'bash -c "git commit -m x"', "sh -c 'rm -rf dist'", 'powershell -NoProfile -Command "Set-Content a.txt hola"', 'cmd /c "echo x > a.txt"', 'env git commit -m x', 'bash -lc "git commit -m x"', 'powershell -ExecutionPolicy Bypass -Command "Set-Content a.txt x"', 'sudo bash -c "rm -rf dist"', 'env bash -c "git push"', 'timeout 60 bash -c "rm a"', 'timeout 60 rm a', 'nohup rm a', 'echo $(bash -c "rm a")', '(cd src && bash -c "rm a")']) {
     assert.equal(prohibido(cmd), true, cmd)
   }
   for (const cmd of ['git stash pop', 'git stash push -m x', 'git stash -u', 'git stash drop']) {
@@ -251,7 +251,7 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   for (const cmd of ['env -u X git status', 'sudo -u x ls', 'env -i A=b git log', 'sudo -E git diff', 'sudo -uroot ls']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
-  for (const cmd of ['node --test "qcc-flujos/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test']) {
+  for (const cmd of ['node --test "qcc-flujos/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test', 'python -m pytest', 'python3 -m pytest tests/test_a.py -q', 'python3.12 -m unittest discover', 'python -m mypy src', 'python --version', 'python -V', 'PYTHONPATH=src python -m pytest', 'bash -c "python -m pytest"', 'cd api && python -m pytest']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
   for (const cmd of ['node --input-type=module -e "console.log(1)"', 'node -p 1', 'node --eval=1', 'bash -c "node -e 1"']) {
@@ -266,6 +266,10 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   const r = analizar(jsonl(herramienta('shell', { command: 'git commit -m "listo"\n', workdir: CWD }), herramienta('bash', { command: 'git status' }), texto(BLOQUE)), [], CWD)
   assert.deepEqual(r.prohibidos, ['git commit -m "listo"'])
   assert.match(reporte(r), /^ESTADO: BLOQUEADO\n[\s\S]*\nCOMANDOS PROHIBIDOS:\n- git commit -m "listo"$/)
+  const p = analizar(jsonl(herramienta('shell', { command: 'python -m pytest\n', workdir: CWD }), texto(BLOQUE)), [], CWD)
+  assert.deepEqual(p.prohibidos, [])
+  assert.match(reporte(p), /^ESTADO: HECHO\n/)
+  assert.match(reporte(p), /\nCOMANDOS PROHIBIDOS: nada$/)
   // Los permisos de opencode no niegan las herramientas de worktree: el control las marca.
   const worktree = analizar(jsonl(herramienta('opencode_worktree_remove', { directory: 'otra' }), herramienta('read', { path: 'a.mjs' }), texto(BLOQUE)), [], CWD)
   assert.deepEqual(worktree.prohibidos, ['opencode_worktree_remove {"directory":"otra"}'])

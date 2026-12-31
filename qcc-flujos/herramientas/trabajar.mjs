@@ -134,7 +134,9 @@ const SHELL = /^(bash|shell)$/
  */
 const GIT_ESCRIBE = /^git\b(?:\s+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env|attr-source))\s+\S+|(?!-[Cc]\s|--(?:git-dir|work-tree|namespace|config-env|attr-source)\s)-{1,2}[\w-]+(?:=\S+)?))*\s+(?:(?:commit|add|push|reset|checkout|stash(?!\s+(?:list|show)\b)|restore|clean|rm|mv|merge(?!-base)|rebase|pull|switch|revert|cherry-pick|apply|am|update-ref|gc|prune)\b|reflog\s+(?:expire|delete)\b|remote\s+(?:(?:-v|--verbose)\s+)?(?:add|remove|rm|rename|set-url|set-head|set-branches|prune)\b|config\b(?=(?:\s+(?:(?:-f|--(?:file|blob|type|default|value|comment|url))\s+\S+|(?!(?:-f|--(?:file|blob|type|default|value|comment|url)|-l|--list|--get\S*)(?=\s|$))-[^\s)}]+))*\s+(?:edit(?=[\s)]|$)|(?!(?:get|list)\s|[-#])[^\s)}]+\s+(?!\d*>|[)#}])\S)|(?:[^\s)}]|\s(?!#))*\s(?:-e|--(?:unset|unset-all|add|replace-all|edit|remove-section|rename-section))(?=[\s)]|$))|branch\b(?=(?:\s+(?:--(?:sort|format|contains|no-contains|merged|no-merged|points-at)(?:=\S+|\s+\S+)|(?!(?:--(?:delete|move|force)|--(?:sort|format|contains|no-contains|merged|no-merged|points-at))(?:\s|=|$)|-[A-Za-z]*[dDmMf][A-Za-z]*(?=\s|$))\S+))*\s+(?:--(?:delete|move|force)(?=\s|$)|-[A-Za-z]*[dDmMf][A-Za-z]*(?=\s|$)))|tag\b(?!\s+(?:-l|--list)(?=\s|$))(?=\s+\S)|worktree\b(?!\s+list(?=\s|$))(?=\s+\S))/
 const PROHIBIDOS = [
-  /^(rm|mv|cp|touch|tee|dd|truncate|python\d*(\.\d+)?)(\s|$)/,
+  /^(rm|mv|cp|touch|tee|dd|truncate)(\s|$)/,
+  // Python: los módulos de verificación y la versión no cuentan; un script, `-c` u otro módulo sí.
+  /^python\d*(\.\d+)?(?!\s+(?:-m\s+(?:pytest|unittest|mypy)|--version|-V)(?=\s|$))(\s|$)/,
   /^perl(?:\s+(?:-[acfnlpsStTuUwWX\d]*[eE]\s+\S+|(?!-[acfnlpsStTuUwWX\d]*[eE]\s)-\S+))*\s+-[acfnlpsStTuUwWX\d]*i/,
   /^sed\b.*\s(-i|--in-place)/,
   /^(Set-Content|Add-Content|Out-File|New-Item|Remove-Item|Move-Item|Copy-Item)\b/i,
