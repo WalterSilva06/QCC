@@ -2355,6 +2355,56 @@ describe('/panel recuperar', () => {
     expect(guardados.get('uso:nueva')).toEqual({ [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] } })
   })
 
+  test('si falla el uso repone el archivo mensual previo y al repetir suma los dos días', async ($, on) => {
+    const DIA_PREVIO = new Date(2026, 4, 12).getTime()
+    let falloUso = true
+    const { guardados } = preparar(
+      on,
+      {
+        'recuperando:nueva': true,
+        'archivo:2026-05:nueva': {
+          nueva: { [String(DIA_PREVIO)]: { [K_HAIKU]: [70_000, 0, 0, 0] } },
+        },
+      },
+      undefined,
+      { home: HOME },
+      clave => {
+        if (falloUso && clave === 'uso:nueva') {
+          falloUso = false
+
+          return true
+        }
+
+        return false
+      },
+    )
+    const salida = JSON.stringify({
+      nueva: {
+        [VIEJA]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+        [HORA_ACTUAL]: { [K_HAIKU]: [200_000, 0, 0, 0] },
+      },
+    })
+    motorRecuperar(on, salida)
+
+    const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(fallo.text).toBe('No se pudo guardar el consumo recuperado. Repite /panel recuperar: no duplica nada.')
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: { [String(DIA_PREVIO)]: { [K_HAIKU]: [70_000, 0, 0, 0] } },
+    })
+    expect(guardados.get('recuperando:nueva')).toBe(true)
+    expect(guardados.has('uso:nueva')).toBe(false)
+
+    const reintento = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(reintento.text).toBe('Recuperada 1 sesión · 300k tokens.')
+    expect(guardados.get('archivo:2026-05:nueva')).toEqual({
+      nueva: {
+        [String(DIA_PREVIO)]: { [K_HAIKU]: [70_000, 0, 0, 0] },
+        [String(DIA_VIEJO)]: { [K_HAIKU]: [100_000, 0, 0, 0] },
+      },
+    })
+    expect(guardados.has('recuperando:nueva')).toBe(false)
+  })
+
   test('con marca y uso: ya anotado suma solo las horas anteriores, informa lo escrito y repetir no duplica', async ($, on) => {
     let falloUso = true
     const { guardados } = preparar(on, {}, undefined, { home: HOME }, clave => {
