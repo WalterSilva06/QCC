@@ -1272,7 +1272,7 @@ export const register: Register = on => {
           {tarjeta(
             'tarjeta-flujos',
             'claude',
-            dibujarFlujos({ Box, Text }, { periodos, corridasFlujos, fallaLeida, lista, cabeceraF, ancho, t }),
+            dibujarFlujos({ Box, Text }, { periodos, corridasFlujos, fallaLeida, lista, cabeceraF, ancho, t, pintarBarra }),
           )}
         </Box>
       )

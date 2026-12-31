@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { cabeceraFlujos, CODIGO, comando, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
-import { tokens } from '../hooks/formato'
+import { barraFlujo, cabeceraFlujos, CODIGO, comando, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
+import { barra, tokens } from '../hooks/formato'
 import { fechaCorta } from '../hooks/graficos'
 import type { CorridaFlujo } from '../types'
 
@@ -276,5 +276,42 @@ describe('cabeceraFlujos', () => {
         }
       }
     }
+  })
+})
+
+describe('barraFlujo', () => {
+  test('75 de 100 en ancho 25: barra de 20 celdas con 15 llenas y cifra 75%', () => {
+    const b = barraFlujo(75, 100, 25)
+
+    expect(b.barra).toBe(barra(75, 20))
+    expect(b.barra).toHaveLength(20)
+    expect([...b.barra].filter(c => c === '█')).toHaveLength(15)
+    expect(b.cifra).toBe('  75%')
+    expect(b.barra.length + b.cifra.length).toBe(25)
+  })
+
+  test('1 de 1000 en ancho 25: cifra <1% y barra vacía', () => {
+    const b = barraFlujo(1, 1000, 25)
+
+    expect(b.cifra).toBe('  <1%')
+    expect(b.barra).toBe(barra(0, 20))
+    expect(b.barra.length + b.cifra.length).toBe(25)
+  })
+
+  test('con el total entero en ancho 25: cifra 100% y barra llena', () => {
+    const b = barraFlujo(100, 100, 25)
+
+    expect(b.cifra).toBe(' 100%')
+    expect(b.barra).toBe(barra(100, 20))
+    expect(b.barra.length + b.cifra.length).toBe(25)
+  })
+
+  test('con total 0: cifra 0% y barra sin celdas llenas', () => {
+    const b = barraFlujo(0, 0, 25)
+
+    expect(b.cifra).toBe('   0%')
+    expect(b.barra).toBe(barra(0, 20))
+    expect(b.barra).not.toContain('█')
+    expect(b.barra.length + b.cifra.length).toBe(25)
   })
 })

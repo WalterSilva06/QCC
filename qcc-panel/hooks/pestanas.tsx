@@ -4,7 +4,7 @@ import type { Color, EngineInterface } from 'claude-code'
 
 import type { CorridaFlujo } from '../types'
 import { TOPE_ARCHIVOS, resumenAgentes } from './agentes'
-import { haceCuanto, lineasFlujo, partirFallo } from './flujos'
+import { barraFlujo, haceCuanto, lineasFlujo, partirFallo } from './flujos'
 import type { ResumenFlujo } from './flujos'
 
 export type Ui = Pick<ReturnType<EngineInterface['ui']['resolve']>, 'Box' | 'Text'>
@@ -15,7 +15,7 @@ type Tarjeta = (clave: string, color: Color, contenido: JSX.Element) => JSX.Elem
 /** Lo que dibuja la pestaña «Agentes»: el resumen de `resumenAgentes` y el total de archivos tocados. */
 export type DatosAgentes = ReturnType<typeof resumenAgentes> & { totalArchivos: number }
 
-/** Lo que dibuja la pestaña «Flujos»: la fila de periodos, las corridas leídas y su resumen. */
+/** Lo que dibuja la pestaña «Flujos»: la fila de periodos, las corridas leídas, su resumen y la pieza que pinta las barras. */
 export type DatosFlujos = {
   periodos: JSX.Element
   corridasFlujos: CorridaFlujo[] | 'error' | null
@@ -24,6 +24,7 @@ export type DatosFlujos = {
   cabeceraF: string[]
   ancho: number
   t: number
+  pintarBarra: (clave: string, texto: string, color: Color | undefined) => JSX.Element[]
 }
 
 /**
@@ -93,10 +94,15 @@ export function dibujarAgentes(ui: Ui, tarjeta: Tarjeta, datos: DatosAgentes) {
   )
 }
 
-/** La pestaña «Flujos»: los botones de periodo, la cabecera del periodo y las corridas por flujo, o su aviso si no hay. */
+/**
+ * La pestaña «Flujos»: los botones de periodo, la cabecera del periodo y las corridas por flujo, o su aviso si no hay.
+ * Con dos o más flujos con tokens, cada uno de ellos lleva entre sus dos líneas una barra con su parte de los tokens del periodo.
+ */
 export function dibujarFlujos(ui: Ui, datos: DatosFlujos) {
   const { Box, Text } = ui
-  const { periodos, corridasFlujos, fallaLeida, lista, cabeceraF, ancho, t } = datos
+  const { periodos, corridasFlujos, fallaLeida, lista, cabeceraF, ancho, t, pintarBarra } = datos
+  const total = lista.reduce((s, f) => s + f.tokens, 0)
+  const comparar = lista.filter(f => f.tokens > 0).length > 1
 
   return (
     <Box key="flujos" flexDirection="column">
@@ -145,6 +151,7 @@ export function dibujarFlujos(ui: Ui, datos: DatosFlujos) {
             const [resto, fallo] = partirFallo(segunda, f.errores)
             const cuando = haceCuanto(f.ultima, t)
             const cabe = primera.length + 1 + cuando.length <= ancho
+            const b = barraFlujo(f.tokens, total, ancho)
 
             return (
               <Box key={`flujo-${f.flujo}`} flexDirection="column" marginTop={i === 0 && fallaLeida === null ? 0 : 1}>
@@ -158,6 +165,12 @@ export function dibujarFlujos(ui: Ui, datos: DatosFlujos) {
                     <Text key={`flujo-${f.flujo}-cuando`} dimColor>{` ${cuando}`}</Text>
                   )}
                 </Box>
+                {comparar && f.tokens > 0 && (
+                  <Box key={`flujo-${f.flujo}-barra`}>
+                    {pintarBarra('barra', b.barra, 'claude')}
+                    <Text key={`flujo-${f.flujo}-pct`} dimColor>{b.cifra}</Text>
+                  </Box>
+                )}
                 {fallo === '' ? (
                   <Text key={`flujo-${f.flujo}-2`} dimColor wrap="truncate-end">
                     {segunda}

@@ -3091,4 +3091,59 @@ describe('pestaña Flujos', () => {
     expect(procesos).toEqual([comando(REGISTROS)])
     await ui.unmount()
   })
+
+  test('con dos o más flujos con tokens, cada uno lleva su barra y su porcentaje; commit no', async ($, on) => {
+    const corridas: CorridaFlujo[] = [
+      { flujo: 'impl-n', t: AHORA - 60_000, tokens: 90_000_000, minutos: 40, aprobado: true, commits: 0, error: false },
+      { flujo: 'auditar-n', t: AHORA - 30_000, tokens: 30_000_000, minutos: 10, aprobado: null, commits: 0, error: false },
+      { flujo: 'commit', t: AHORA - 10_000, tokens: 0, minutos: 0, aprobado: null, commits: 2, error: false },
+    ]
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    motorFlujos(on, corridas)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, 'auditar-n · 1 corrida · 30M')
+
+    /** Los nodos que siguen a la caja `clave` hasta la siguiente caja: los hijos de la barra de un flujo. */
+    const hijosDeBarra = (clave: string): Nodo[] => {
+      const i = nodos.findIndex(n => n.type === 'Box' && n.key === clave)
+      expect(i).toBeGreaterThan(-1)
+      const siguiente = nodos.findIndex((n, j) => j > i && n.type === 'Box')
+
+      return nodos.slice(i + 1, siguiente === -1 ? undefined : siguiente)
+    }
+
+    const implHijos = hijosDeBarra('flujo-impl-n-barra')
+    const auditarHijos = hijosDeBarra('flujo-auditar-n-barra')
+    expect(nodos.some(n => n.key === 'flujo-commit-barra')).toBe(false)
+
+    const pct = (hijos: Nodo[]) => hijos.find(n => n.type === 'Text' && n.props.dimColor === true && n.text.trimEnd().endsWith('%'))
+    const implPct = pct(implHijos)
+    const auditarPct = pct(auditarHijos)
+    expect(implPct?.text).toBe('  75%')
+    expect(auditarPct?.text).toBe('  25%')
+    expect(implPct?.props.dimColor).toBe(true)
+    expect(auditarPct?.props.dimColor).toBe(true)
+
+    const llenoImpl = implHijos.find(n => n.type === 'Text' && n.props.color === 'claude')
+    const llenoAuditar = auditarHijos.find(n => n.type === 'Text' && n.props.color === 'claude')
+    expect(llenoImpl?.text.length).toBeGreaterThan(0)
+    expect(llenoImpl?.text).toMatch(/^█+$/)
+    expect(llenoAuditar?.text.length).toBeGreaterThan(0)
+    expect(llenoAuditar?.text).toMatch(/^█+$/)
+    await ui.unmount()
+  })
+
+  test('con un solo flujo con tokens no sale ninguna barra', async ($, on) => {
+    preparar(on, USO, undefined, { home: 'C:\\Users\\x' })
+    motorFlujos(on)
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { pulsar: false })
+    await ui.press({ key: 'pestana-flujos' })
+    const nodos = await conTexto(ui, 'impl-n · 1 corrida · 120M')
+
+    expect(nodos.some(n => String(n.key).startsWith('flujo-') && String(n.key).endsWith('-barra'))).toBe(false)
+    await ui.unmount()
+  })
 })

@@ -4,7 +4,7 @@
 
 import type { CorridaFlujo, Periodo } from '../types'
 
-import { duracion, tokens } from './formato'
+import { barra, duracion, tokens } from './formato'
 import { fechaCorta, TITULOS } from './graficos'
 
 function unir(base: string, ...partes: string[]): string {
@@ -209,6 +209,17 @@ export function cabeceraFlujos(corridas: readonly CorridaFlujo[], periodo: Perio
   }
 
   return [recortar(primera, interior), recortar(segunda, interior)]
+}
+
+/** Barra y cifra de la parte de `tokensFlujo` sobre `total` en `ancho` columnas: la cifra ocupa 5 (con `padStart(5)`) y la barra el resto; con total 0, barra vacía y `   0%`. */
+export function barraFlujo(tokensFlujo: number, total: number, ancho: number): { barra: string; cifra: string } {
+  if (total <= 0) return { barra: barra(0, Math.max(1, ancho - 5)), cifra: '0%'.padStart(5) }
+
+  const pct = (tokensFlujo / total) * 100
+  const redondeado = Math.round(pct)
+  const cifra = (pct > 0 && redondeado === 0 ? '<1%' : `${redondeado}%`).padStart(5)
+
+  return { barra: barra(pct, Math.max(1, ancho - 5)), cifra }
 }
 
 /** Las dos líneas de un flujo en el panel: nombre, corridas y tokens; debajo, su tiempo, su resultado y, en impl, las corridas detenidas. Con detenidas, si no cabe, el tiempo se suelta antes que el aviso. */
