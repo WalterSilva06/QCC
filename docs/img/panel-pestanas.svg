@@ -21,7 +21,7 @@
   <text x="372" y="28" class="dim fin">○ en reposo</text>
   <text x="20" y="50"><tspan class="dim">[ Inicio ]</tspan><tspan class="claude b">[ Consumo ]</tspan><tspan class="dim">[ Flujos ]</tspan></text>
   <rect x="14" y="62" width="364" height="74" rx="10" fill="none" stroke="#e0a43a" stroke-width="1.5"/>
-  <text x="28" y="82" class="warn b">LÍMITES</text>
+  <text x="28" y="82" class="warn b">LÍMITES</text><text x="230" y="82" class="dim">reinicia en</text>
   <text x="28" y="102">5h</text>
   <rect x="70" y="93" width="80" height="10" class="warn"/><rect x="150" y="93" width="40" height="10" class="vacio"/>
   <text x="222" y="102" class="warn b fin">64%</text><text x="230" y="102" class="dim">1 h 40 min</text>
@@ -79,7 +79,7 @@
   <text x="780" y="28" class="ok fin">● trabajando</text>
   <text x="428" y="50"><tspan class="dim">[ Inicio ][ Consumo ][ Flujos ]</tspan><tspan class="claude b">[ Agentes ]</tspan></text>
   <rect x="422" y="62" width="364" height="74" rx="10" fill="none" stroke="#e0a43a" stroke-width="1.5"/>
-  <text x="436" y="82" class="warn b">LÍMITES</text>
+  <text x="436" y="82" class="warn b">LÍMITES</text><text x="638" y="82" class="dim">reinicia en</text>
   <text x="436" y="102">5h</text>
   <rect x="478" y="93" width="80" height="10" class="warn"/><rect x="558" y="93" width="40" height="10" class="vacio"/>
   <text x="630" y="102" class="warn b fin">64%</text><text x="638" y="102" class="dim">1 h 40 min</text>
@@ -90,13 +90,13 @@
   <rect x="422" y="146" width="364" height="248" rx="10" fill="none" stroke="#7aa2f7" stroke-width="1.5"/>
   <text x="436" y="168" class="azul b">4 agentes · 1 corriendo · 1 con fallo · 29</text>
   <text x="436" y="184" class="azul b">herramientas</text>
-  <text x="436" y="208"><tspan class="warn">▸ </tspan><tspan class="b">revisor</tspan></text><text x="772" y="208" class="dim fin">1 min 12 s · 6 herr.</text>
+  <text x="436" y="208"><tspan class="ok">● </tspan><tspan class="b">revisor</tspan></text><text x="772" y="208" class="dim fin">1 min 12 s · 6 herr.</text>
   <text x="436" y="224" class="dim">  Revisar el cambio</text>
   <text x="436" y="240" class="dim">  sal 2,1k · total 240k · Opus 5.5 xhigh</text>
-  <text x="436" y="260"><tspan class="ok">✓ </tspan><tspan class="b">asesor</tspan></text><text x="772" y="260" class="dim fin">53 s · 11 herr.</text>
+  <text x="436" y="260"><tspan class="dim">✓ </tspan><tspan class="b">asesor</tspan></text><text x="772" y="260" class="dim fin">53 s · 11 herr.</text>
   <text x="436" y="276" class="dim">  Asesorar el enfoque</text>
   <text x="436" y="292" class="dim">  sal 3k · total 410k · Opus 5.5 high</text>
-  <text x="436" y="312"><tspan class="ok">✓ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="312" class="dim fin">41 s · 11 herr.</text>
+  <text x="436" y="312"><tspan class="dim">✓ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="312" class="dim fin">41 s · 11 herr.</text>
   <text x="436" y="328" class="dim">  Explorar qcc-commit</text>
   <text x="436" y="344" class="dim">  sal 1,9k · total 180k · Haiku 5.5 low</text>
   <text x="436" y="364"><tspan class="error">✗ </tspan><tspan class="b">explorador</tspan></text><text x="772" y="364" class="dim fin">8 s · 1 herr.</text>

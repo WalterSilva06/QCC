@@ -35,6 +35,7 @@
   <!-- LÍMITES -->
   <rect x="16" y="106" width="468" height="108" rx="10" fill="none" stroke="#e0a43a" stroke-width="1.5"/>
   <text x="32" y="130" class="warn b">LÍMITES</text>
+  <text x="250" y="130" class="dim">reinicia en</text>
   <text x="32" y="156">5h</text>
   <g class="warn">
     <rect x="82" y="146" width="9" height="12"/><rect x="92" y="146" width="9" height="12"/><rect x="102" y="146" width="9" height="12"/><rect x="112" y="146" width="9" height="12"/>
