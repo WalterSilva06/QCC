@@ -254,6 +254,12 @@ test('prohibido marca git que escribe, .env, redirecciones y comandos que crean 
   for (const cmd of ['node --test "qcc-flujos/herramientas/*.test.mjs"', 'claude plugin test qcc-panel 2>&1 | grep -vE pass | tail -n 150', 'git status --short', 'git diff -- a.mjs', 'ls 2>/dev/null', 'dir > nul', 'grep -n "process.env" a.mjs', 'echo "(a) => a"', 'pnpm test', 'pnpm test src/validar-cp.test.ts', 'node --test tests/rm.test.mjs', 'git diff -- add.mjs', 'git --no-pager log --oneline', 'pnpm vitest run -t "renders <Button>"', "git log --format='%h > %s'", 'echo x > nul', 'bash -c "pnpm test -t \'a > b\'"', 'sh -c "git status"', 'echo "x; bash -c \'rm a\'"', 'bash -lc "pnpm test"', 'timeout 60 pnpm test', 'python -m pytest', 'python3 -m pytest tests/test_a.py -q', 'python3.12 -m unittest discover', 'python -m mypy src', 'python --version', 'python -V', 'PYTHONPATH=src python -m pytest', 'bash -c "python -m pytest"', 'cd api && python -m pytest']) {
     assert.equal(prohibido(cmd), false, cmd)
   }
+  for (const cmd of ['Get-Content a > $null.txt', 'Get-Content a > $nullx', 'Get-Content a 2>$null > salida.txt', 'Remove-Item a.mjs 2>$null']) {
+    assert.equal(prohibido(cmd), true, cmd)
+  }
+  for (const cmd of ['Get-ChildItem src 2>$null', 'Get-Content a.mjs *>$null', 'node --test a.test.mjs > $null', 'Get-ChildItem x 2>$null | Select-Object -First 5', 'pwsh -Command "Get-ChildItem x 2>$null"']) {
+    assert.equal(prohibido(cmd), false, cmd)
+  }
   for (const cmd of ['node --input-type=module -e "console.log(1)"', 'node -p 1', 'node --eval=1', 'bash -c "node -e 1"']) {
     assert.equal(prohibido(cmd), true, cmd)
   }

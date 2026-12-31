@@ -218,8 +218,8 @@ const escribeGit = (tramo) => [() => '$', aLaVista].some((cambio) => GIT_ESCRIBE
 const RE_ENVUELTO = /^(?:(?:ba|z)?sh|pwsh|powershell|cmd)(?:\.exe)?(?:\s+\S+)*?\s+(?:-\w*c|-command|\/c|\/k)\s+"(\d+)"/i
 const envuelto = (tramo, textos) => textos[tramo.match(RE_ENVUELTO)?.[1]]?.slice(1, -1).replace(/\\(["\\])/g, '$1')
 
-/** Una redirección a archivo: `>` o `>>`, sin contar `2>&1`, `>/dev/null`, `> nul`, `=>`, `->` ni `>=`. */
-const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|nul)(?=[\s|;&)]|$)/gi, '').replace(/[-=]>|>=/g, ''))
+/** Una redirección a archivo: `>` o `>>`, sin contar `2>&1`, `>/dev/null`, `> nul`, `> $null`, `=>`, `->` ni `>=`. */
+const redirige = (cmd) => />/.test(cmd.replace(/\d*>>?\s*(&\d|\/dev\/null|\$null|nul)(?=[\s|;&)]|$)/gi, '').replace(/[-=]>|>=/g, ''))
 
 /**
  * Un comando que escribe en git, toca `.env*` o `<nombre>.env` (en cualquier parte) o crea o modifica archivos.
