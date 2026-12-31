@@ -32,6 +32,16 @@ test('deducir omite scripts peligrosos por texto y por llamar a otro peligroso',
   assert.deepEqual(cmds(r), [])
   assert.deepEqual(r.omitidos, ['typecheck: «--watch»', 'lint: «--fix»', 'test: «watch»', 'build: «deploy»'])
   assert.deepEqual(cmds(deducir({ scripts: { test: 'jest --watchAll=false' } }, LOCK)), ['pnpm test'])
+  for (const test of ['ng test --watch=false', 'jest --watch=false', 'vitest --watch=false']) {
+    assert.deepEqual(cmds(deducir({ scripts: { test } }, LOCK)), ['pnpm test'], test)
+  }
+  for (const test of ['jest --watch=true', 'jest --watch=false && jest --watch']) {
+    const r = deducir({ scripts: { test } }, LOCK)
+    assert.deepEqual([cmds(r), r.omitidos], [[], ['test: «--watch»']], test)
+  }
+  const execWatch = deducir({ scripts: { test: 'npm exec vitest --watch=false' } }, NPM)
+  assert.deepEqual([cmds(execWatch), execWatch.omitidos], [[], ['test: vitest sin run con npm exec sin --']])
+  assert.deepEqual(cmds(deducir({ scripts: { test: 'npm exec -- vitest --watch=false' } }, NPM)), ['npm run test'])
   assert.deepEqual(cmds(deducir({ scripts: { test: 'vitest', build: 'vite build --mode .env.production', lint: 'pnpm db' , db: 'prisma migrate dev' } }, LOCK)), ['pnpm test --run'])
   assert.deepEqual(deducir({ scripts: { build: 'node --env-file=.env.local build.mjs', test: 'vitest run --env-file=.env' } }, LOCK).omitidos, ['test: «--env-file»', 'build: «--env-file»'])
 })

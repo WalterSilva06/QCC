@@ -2,7 +2,7 @@
 export const PASOS = ['typecheck', 'lint', 'test', 'build']
 
 /** Textos que vuelven peligroso un script: servidores, watch, deploys, escrituras fuera del repo o de la base, o el test vacío de npm. */
-const PELIGROSO = /(--watch\b|--watchAll\b(?!=false)|\s-w\b|\bwatch\b|\bserve\b|\bdeploy\b|\bvercel\b|\bnetlify\b|\bwrangler\b|gh-pages|firebase|\bpublish\b|\brelease\b|--fix\b|\bmigrate\b|db push|--env-file|\.env\b|\b(?:next\s+(?:dev|start)|vite\s+(?:dev|preview)|astro\s+(?:dev|preview)|nuxt\s+dev)\b|no test specified)/
+const PELIGROSO = /(--watch\b(?!=false)|--watchAll\b(?!=false)|\s-w\b|\bwatch\b(?!=false)|\bserve\b|\bdeploy\b|\bvercel\b|\bnetlify\b|\bwrangler\b|gh-pages|firebase|\bpublish\b|\brelease\b|--fix\b|\bmigrate\b|db push|--env-file|\.env\b|\b(?:next\s+(?:dev|start)|vite\s+(?:dev|preview)|astro\s+(?:dev|preview)|nuxt\s+dev)\b|no test specified)/
 
 /** Un archivo de test por su nombre, también con comodines: `test/serve.test.mjs` no levanta un servidor. */
 const ARCHIVO_TEST = /[\w./*-]+\.(?:test|spec)\.[cm]?[jt]sx?\b/g
@@ -100,8 +100,8 @@ function palabras(texto) {
   return salida
 }
 
-/** Quita de los argumentos de `npm exec` o `npm x` los `--run` y `--run=…` que npm se queda antes de `--`, con o sin comillas alrededor del flag. */
-function quitarRunDeNpmExec(texto) {
+/** Quita de los argumentos de `npm exec` o `npm x` los `--run`, `--run=…` y `--watch=false` que npm se queda antes de `--`, con o sin comillas alrededor del flag. */
+function quitarFlagsDeNpmExec(texto) {
   let despuesDeGuion = false
   const partes = []
   for (const p of palabras(texto)) {
@@ -112,23 +112,23 @@ function quitarRunDeNpmExec(texto) {
     }
     const comilla = p[0]
     const desnudo = (comilla === '"' || comilla === "'") && p.length >= 2 && p.endsWith(comilla) ? p.slice(1, -1) : p
-    if (!despuesDeGuion && (desnudo === '--run' || desnudo.startsWith('--run='))) continue
+    if (!despuesDeGuion && (desnudo === '--run' || desnudo.startsWith('--run=') || desnudo === '--watch=false')) continue
     partes.push(p)
   }
   return ` ${partes.join(' ')}`
 }
 
-/** Deja cada `npm exec` o `npm x` sin los `--run` que se queda npm, para mirar si vitest queda sin run. */
-const sinRunDeNpmExec = (cmd) => cmd.replace(NPM_EXEC, (m, resto) => `npm exec${quitarRunDeNpmExec(resto)}`)
+/** Deja cada `npm exec` o `npm x` sin los `--run` y `--watch=false` que se queda npm, para mirar si vitest queda sin run. */
+const sinFlagsDeNpmExec = (cmd) => cmd.replace(NPM_EXEC, (m, resto) => `npm exec${quitarFlagsDeNpmExec(resto)}`)
 
 /** Si `cmd` corre vitest o `vp test` sin run, sin contar los nombres de scripts llamados. */
-const correVitest = (cmd, scripts) => VITEST_WATCH.test(sinRunDeNpmExec(quitarLlamadas(cmd, scripts)))
+const correVitest = (cmd, scripts) => VITEST_WATCH.test(sinFlagsDeNpmExec(quitarLlamadas(cmd, scripts)))
 
-/** Si `cmd` corre vitest o `vp test` sin run con `npm exec` o `npm x` sin `--`, que se quedaría con el `--run`. */
+/** Si `cmd` corre vitest o `vp test` sin run con `npm exec` o `npm x` sin `--`, que se quedaría con el `--run` o el `--watch=false`. */
 function vitestExecSinGuion(cmd, scripts) {
   for (const m of quitarLlamadas(cmd, scripts).matchAll(NPM_EXEC)) {
     if (/(?:^|\s)--(?:\s|$)/.test(m[1])) continue
-    if (VITEST_WATCH.test(quitarRunDeNpmExec(m[1]))) return true
+    if (VITEST_WATCH.test(quitarFlagsDeNpmExec(m[1]))) return true
   }
   return false
 }
