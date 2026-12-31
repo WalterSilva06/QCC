@@ -45,9 +45,9 @@ export type DatosOpencode = {
 declare module 'claude-code' {
   interface PluginState {
     'panel-opencode': {
-      /** La última lectura de la base de opencode; `null` si aún no se leyó o si no se pudo leer (sin base, sin node:sqlite, otra estructura o salida inválida). */
+      /** La última lectura buena de la base de opencode; un fallo conserva esa lectura hasta 5 min y después la deja en `null`. Es `null` si aún no se leyó, si un fallo ocurre sin lectura buena previa en la sesión, o si ya vencieron los 5 min desde la última buena (sin base, sin node:sqlite, otra estructura o salida inválida). */
       datos: DatosOpencode | null
-      /** Por qué falló la última lectura; `null` si salió bien o aún no se leyó; también puede venir con `datos` presentes cuando no se pudo leer el archivo de vínculos; falta con una extensión sin este dato. */
+      /** Por qué falló la última lectura; `null` si salió bien o aún no se leyó. Puede venir con `datos` presentes cuando un fallo conserva la última lectura buena, con el motivo seguido de `; se muestra la última lectura`, o cuando no se pudo leer el archivo de vínculos, en una lectura buena y sin sufijo; falta con una extensión sin este dato. */
       aviso?: string | null
     }
   }

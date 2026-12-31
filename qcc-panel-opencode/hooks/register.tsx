@@ -16,6 +16,8 @@ const REFRESCO_DIAS_MS = 600_000
 const ESPERA_CLEAR_MS = 1_000
 /** Tope del proceso que lee la base de opencode. */
 const TIMEOUT_MS = 20_000
+/** Cuánto se conserva la última lectura buena si las siguientes fallan. */
+const VIGENCIA_MS = 300_000
 /** Aviso cuando no se puede encontrar la carpeta personal para ubicar la base. */
 const SIN_CARPETA = 'opencode: no se encontró la carpeta personal (USERPROFILE o HOME)'
 
@@ -34,6 +36,8 @@ let dias: RegistroOpencode | null = null
 let diasEn: number | null = null
 /** La última lectura buena trajo algún agente corriendo */
 let activos = false
+/** Hora de la última lectura buena de esta sesión. */
+let buenaEn: number | null = null
 
 /** Copia de los datos sin `porDia`, para no publicar como completo un historial ausente o de solo dos días. */
 function sinPorDia(datos: DatosOpencode): DatosOpencode {
@@ -71,21 +75,44 @@ async function pedir($: EngineInterface, claude: string, conDias: boolean): Prom
   return { datos: leidos, aviso: avisoDeVinculos(r.stderr ?? '') }
 }
 
+/** Deja el aviso de una lectura fallida; conserva la última lectura buena hasta `VIGENCIA_MS`. */
+async function dejarFallo($: EngineInterface, motivo: string, t: number | null) {
+  const mia = epoca
+  activos = false
+  const conserva = t !== null && buenaEn !== null && t - buenaEn < VIGENCIA_MS
+  if (!conserva) {
+    try {
+      await update($, datos, () => null)
+    } catch {
+      // Sin estado no hay nada que corregir.
+    }
+  }
+  if (mia !== epoca) return
+  try {
+    await update($, aviso, () => conserva ? `${motivo}; se muestra la última lectura` : motivo)
+  } catch {
+    // Sin estado no hay nada que corregir.
+  }
+}
+
 /**
  * Una sola lectura a la vez (la de `/clear` o `/resume` no espera a otra: la sesión nueva no puede quedar
  * con datos de la anterior). El historial completo por día se pide cada 10 min; las lecturas
  * rápidas releen solo ayer y hoy y los ponen encima del último completo. Si la lectura con
  * historial falla, se repite sin él y se conserva el último completo. Nunca rechaza ni muestra
- * toasts: si fallan las dos, deja los datos en null y el aviso correspondiente.
+ * toasts: si fallan las dos, conserva la última lectura buena hasta 5 min y después deja los datos
+ * en null y el aviso correspondiente (el tope evita que un agente quede «corriendo» para siempre).
  */
 async function leer($: EngineInterface, trasLimpiar = false) {
   if (!trasLimpiar && (enVuelo > 0 || limpiando)) return
   if (trasLimpiar) limpiando = false
   const mia = epoca
+  let t: number | null = null
   enVuelo++
   try {
-    const t = await $.clock.now()
-    const conDias = diasEn === null || t - diasEn >= REFRESCO_DIAS_MS
+    const ahora = await $.clock.now()
+    t = ahora
+    const conDias = diasEn === null || ahora - diasEn >= REFRESCO_DIAS_MS
     const claude = await $.session.id()
     let conHistorial = conDias
     let nuevos: { datos: DatosOpencode | null; aviso: string | null } | null = null
@@ -103,27 +130,15 @@ async function leer($: EngineInterface, trasLimpiar = false) {
       }
     }
     if (nuevos === null || nuevos.datos === null) {
-      if (mia === epoca) {
-        activos = false
-        try {
-          await update($, datos, () => null)
-        } catch {
-          // Sin estado no hay nada que corregir.
-        }
-        try {
-          await update($, aviso, () => nuevos?.aviso ?? FALLO_LECTURA)
-        } catch {
-          // Sin estado no hay nada que corregir.
-        }
-      }
+      if (mia === epoca) await dejarFallo($, nuevos?.aviso ?? FALLO_LECTURA, t)
       return
     }
     if (mia === epoca) {
       if (conHistorial) {
         dias = nuevos.datos.porDia ?? {}
-        diasEn = t
+        diasEn = ahora
       } else if (conDias) {
-        diasEn = t
+        diasEn = ahora
       }
       let valor: DatosOpencode
       if (conHistorial) valor = nuevos.datos
@@ -133,7 +148,10 @@ async function leer($: EngineInterface, trasLimpiar = false) {
         valor = { ...nuevos.datos, porDia: dias }
       }
       await update($, datos, () => valor)
-      if (mia === epoca) activos = valor.agentes.some(a => a.estado === 'corriendo')
+      if (mia === epoca) {
+        buenaEn = t
+        activos = valor.agentes.some(a => a.estado === 'corriendo')
+      }
       try {
         await update($, aviso, () => nuevos.aviso)
       } catch {
@@ -141,21 +159,7 @@ async function leer($: EngineInterface, trasLimpiar = false) {
       }
     }
   } catch {
-    if (mia === epoca) {
-      activos = false
-      try {
-        await update($, datos, () => null)
-      } catch {
-        // Sin estado no hay nada que corregir.
-      }
-    }
-    if (mia === epoca) {
-      try {
-        await update($, aviso, () => FALLO_LECTURA)
-      } catch {
-        // Sin estado no hay nada que corregir.
-      }
-    }
+    if (mia === epoca) await dejarFallo($, FALLO_LECTURA, t)
   } finally {
     enVuelo--
   }
@@ -181,6 +185,7 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear' || e.reason === 'resume') {
       epoca++
+      buenaEn = null
       activos = false
       limpiando = true
       try {

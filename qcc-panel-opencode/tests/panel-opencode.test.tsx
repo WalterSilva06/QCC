@@ -49,6 +49,19 @@ const DATOS: DatosOpencode = {
   }],
   horas: HORAS_REGISTRO,
 }
+const DATOS_ACTIVA: DatosOpencode = {
+  ...DATOS,
+  agentes: [{
+    id: 'ses_a',
+    titulo: 'Uno',
+    modelo: 'DeepSeek 4.1',
+    esfuerzo: 'low',
+    desde: 100,
+    estado: 'corriendo',
+    salida: 5,
+    total: 50,
+  }],
+}
 
 type Estado = {
   id: string
@@ -465,45 +478,47 @@ describe('panel-opencode', () => {
     expect(datos(m)).toEqual(DATOS)
   })
 
-  test('JSON roto o proceso con código 1 sin pista: datos en null y aviso de lectura', async ($, on) => {
+  test('JSON roto o proceso con código 1 sin pista: conserva los datos y avisa de lectura', async ($, on) => {
     const m = motor(on)
     await abrir($)
     await m.reloj.settle()
     expect(datos(m)).toEqual(DATOS)
     m.estado.stdout = 'esto no es json'
     await m.reloj.advance(60_000)
-    expect(datos(m)).toBeNull()
-    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto; se muestra la última lectura')
     m.estado.stdout = SALIDA
     m.estado.exitCode = 1
     await m.reloj.advance(60_000)
-    expect(datos(m)).toBeNull()
-    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto')
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe('opencode: no se pudo leer su base; se reintenta cada minuto; se muestra la última lectura')
     expect(m.avisos).toEqual([])
   })
 
-  test('proceso rechazado: datos en null y aviso de proceso', async ($, on) => {
+  test('proceso rechazado tras una buena: conserva los datos y avisa de proceso', async ($, on) => {
     const m = motor(on)
     await abrir($)
     await m.reloj.settle()
     m.estado.falla = true
     await m.reloj.advance(60_000)
-    expect(datos(m)).toBeNull()
-    expect(aviso(m)).toBe('opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal')
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe('opencode: node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal; se muestra la última lectura')
     expect(m.avisos).toEqual([])
   })
 
-  test('una lectura fallida tras una buena deja null y la siguiente buena lo recupera', async ($, on) => {
+  test('una lectura fallida tras una buena conserva los datos y la siguiente buena los renueva', async ($, on) => {
     const m = motor(on)
     await abrir($)
     await m.reloj.settle()
     expect(datos(m)).toEqual(DATOS)
     m.estado.exitCode = 1
     await m.reloj.advance(60_000)
-    expect(datos(m)).toBeNull()
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe(`${FALLO_LECTURA}; se muestra la última lectura`)
     m.estado.exitCode = 0
     await m.reloj.advance(60_000)
     expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBeNull()
   })
 
   test('sin carpeta personal no corre nada y deja su aviso', async ($, on) => {
@@ -615,12 +630,72 @@ describe('panel-opencode', () => {
     expect(aviso(m)).toBeNull()
   })
 
-  test('un error inesperado en la lectura deja los datos en null y el aviso de lectura', async ($, on) => {
+  test('un error inesperado en la lectura conserva los datos y avisa de lectura', async ($, on) => {
     const m = motor(on)
     await abrir($)
     await m.reloj.settle()
     expect(datos(m)).toEqual(DATOS)
     m.estado.fallaSesion = true
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe(`${FALLO_LECTURA}; se muestra la última lectura`)
+  })
+
+  test('con fallos seguidos conserva la última lectura buena hasta 5 min y después la deja en null', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    m.estado.exitCode = 1
+    for (let minuto = 1; minuto <= 4; minuto++) {
+      await m.reloj.advance(60_000)
+      await m.reloj.settle()
+      expect(datos(m)).toEqual(DATOS)
+      expect(aviso(m)).toBe(`${FALLO_LECTURA}; se muestra la última lectura`)
+    }
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe(FALLO_LECTURA)
+  })
+
+  test('tras /clear, si la lectura de la sesión nueva falla, no conserva la lectura anterior', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    m.estado.id = 's2'
+    m.estado.exitCode = 1
+    await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+    expect(datos(m)).toBeNull()
+    await m.reloj.advance(1_000)
+    await m.reloj.settle()
+    expect(datos(m)).toBeNull()
+    expect(aviso(m)).toBe(FALLO_LECTURA)
+  })
+
+  test('una lectura buena renueva los 5 min de vigencia de la última lectura', async ($, on) => {
+    const m = motor(on)
+    await abrir($)
+    await m.reloj.settle()
+    m.estado.exitCode = 1
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBe(`${FALLO_LECTURA}; se muestra la última lectura`)
+    m.estado.exitCode = 0
+    await m.reloj.advance(60_000)
+    await m.reloj.settle()
+    expect(datos(m)).toEqual(DATOS)
+    expect(aviso(m)).toBeNull()
+    m.estado.exitCode = 1
+    for (let minuto = 3; minuto <= 6; minuto++) {
+      await m.reloj.advance(60_000)
+      await m.reloj.settle()
+      expect(datos(m)).toEqual(DATOS)
+      expect(aviso(m)).toBe(`${FALLO_LECTURA}; se muestra la última lectura`)
+    }
     await m.reloj.advance(60_000)
     await m.reloj.settle()
     expect(datos(m)).toBeNull()
@@ -693,7 +768,8 @@ describe('panel-opencode', () => {
     await m.reloj.advance(15_000)
     await m.reloj.settle()
     expect(m.corridas.length).toBe(2)
-    expect(datos(m)).toBeNull()
+    expect(datos(m)).toEqual(DATOS_ACTIVA)
+    expect(aviso(m)).toBe(`${FALLO_LECTURA}; se muestra la última lectura`)
     await m.reloj.advance(15_000)
     await m.reloj.settle()
     await m.reloj.advance(15_000)
