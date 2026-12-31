@@ -80,16 +80,20 @@ export async function recuperarConsumo($: EngineInterface, { carpetaPersonal, av
     } catch {
       return `No se pudo recuperar el consumo: no se pudo escribir ${ruta}. Revisa los permisos de esa carpeta y repite /panel recuperar.`
     }
-    const textoNode = 'No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.'
     avisar('Recuperando el consumo de los transcripts: puede tardar hasta 2 min.')
     let r: { exitCode: number; stdout?: string; stderr?: string }
     try {
       r = await $.process.run(comandoRecuperar(carpetas, ruta), { timeoutMs: 120_000 })
     } catch {
-      return textoNode
+      return 'No se pudo recuperar el consumo: node no arrancó o tardó más de 2 min. Prueba «node -v» en la terminal y repite /panel recuperar.'
     }
-    const recuperado = r.exitCode === 0 ? leerRecuperado(r.stdout ?? '') : null
-    if (recuperado === null) return textoNode
+    if (r.exitCode !== 0) {
+      const linea = /^\w*Error\b.*$/m.exec(r.stderr ?? '')?.[0].slice(0, 160) ?? `código ${r.exitCode}`
+
+      return `No se pudo recuperar el consumo: node falló al leer los transcripts (${linea}). Repite /panel recuperar.`
+    }
+    const recuperado = leerRecuperado(r.stdout ?? '')
+    if (recuperado === null) return 'No se pudo recuperar el consumo: la salida de node no es válida. Repite /panel recuperar.'
     const texto = r.stderr?.trim() ?? ''
     if (/^[1-9]\d*$/.test(texto)) {
       aviso = texto === '1' ? ' 1 transcript o carpeta no se pudo leer.' : ` ${texto} transcripts o carpetas no se pudieron leer.`

@@ -190,7 +190,7 @@ describe('carpeta', () => {
     const { corridas } = motorCarpeta(on, 'D:\\GitHub-Personal\\mods-claude')
 
     const r = await $.command.run({ command: 'panel', args: 'RECUPERAR' })
-    expect(r.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
+    expect(r.text).toBe('No se pudo recuperar el consumo: node no arrancó o tardó más de 2 min. Prueba «node -v» en la terminal y repite /panel recuperar.')
     expect(abiertos).toEqual([])
     expect(corridas).toEqual([])
   })

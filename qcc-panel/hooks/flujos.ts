@@ -38,7 +38,7 @@ const filas = nombre => {
     texto = fs.readFileSync(path.join(carpeta, nombre), 'utf8')
   } catch (e) {
     if (e.code === 'ENOENT') return []
-    throw e
+    throw new Error('registro-ilegible ' + nombre + ' ' + e.code)
   }
   const lista = []
   for (const linea of texto.split(/\r?\n/)) {
@@ -115,6 +115,16 @@ process.stdout.write(JSON.stringify(corridas))
 /** Argumentos de `node -e` que leen los registros de los flujos con el código de `CODIGO`. */
 export function comando(carpeta: string): string[] {
   return ['node', '-e', CODIGO, carpeta]
+}
+
+/** Motivo legible cuando falla la lectura de los registros de los flujos: nombra el archivo ilegible y su código de error, o deja el texto genérico. */
+export function motivoRegistros(stderr: string, carpeta: string): string {
+  const m = /Error: registro-ilegible ((?:impl|auditar|commit)\.jsonl) ([A-Z]+)/.exec(stderr)
+  if (m === null) return `revisa los .jsonl de ${carpeta}`
+  const [, archivo, codigo] = m
+  if (codigo === 'EACCES' || codigo === 'EPERM') return `no se pudo leer ${archivo} (${codigo}); revisa sus permisos en ${carpeta}`
+
+  return `no se pudo leer ${archivo} (${codigo}); revísalo en ${carpeta}`
 }
 
 function esNumero(valor: unknown): valor is number {

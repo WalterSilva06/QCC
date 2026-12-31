@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { barraFlujo, cabeceraFlujos, CODIGO, comando, haceCuanto, leerCorridas, lineasFlujo, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
+import { barraFlujo, cabeceraFlujos, CODIGO, comando, haceCuanto, leerCorridas, lineasFlujo, motivoRegistros, partirFallo, resumenFlujos, rutaRegistros } from '../hooks/flujos'
 import { barra, tokens } from '../hooks/formato'
 import { fechaCorta } from '../hooks/graficos'
 import type { CorridaFlujo } from '../types'
@@ -28,6 +28,13 @@ describe('resumen de corridas de los flujos', () => {
     expect(CODIGO.includes('commit.jsonl')).toBe(true)
     expect(CODIGO.includes("endsWith('APROBADO')")).toBe(true)
     expect(CODIGO.includes('"/reg"')).toBe(false)
+  })
+
+  test('motivoRegistros nombra el archivo ilegible y su código, o deja el genérico', () => {
+    expect(motivoRegistros('Error: registro-ilegible impl.jsonl EACCES', 'C:/x')).toBe('no se pudo leer impl.jsonl (EACCES); revisa sus permisos en C:/x')
+    expect(motivoRegistros('Error: registro-ilegible auditar.jsonl EPERM', 'C:/x')).toBe('no se pudo leer auditar.jsonl (EPERM); revisa sus permisos en C:/x')
+    expect(motivoRegistros('Error: registro-ilegible commit.jsonl EISDIR', 'C:/x')).toBe('no se pudo leer commit.jsonl (EISDIR); revísalo en C:/x')
+    expect(motivoRegistros('', 'C:/x')).toBe('revisa los .jsonl de C:/x')
   })
 
   test('leerCorridas valida un resultado correcto y conserva solo la forma conocida', () => {

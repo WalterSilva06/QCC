@@ -275,6 +275,7 @@ test('flujos: un registro que existe y no se puede leer termina con error', () =
   const r = spawnSync(node, args, { encoding: 'utf8' })
   assert.notEqual(r.status, 0)
   assert.equal(r.stdout, '')
+  assert.match(r.stderr, /Error: registro-ilegible impl\.jsonl EISDIR/)
 })
 
 const codigoHijo = `

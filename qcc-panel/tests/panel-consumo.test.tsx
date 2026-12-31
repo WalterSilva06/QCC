@@ -2243,13 +2243,13 @@ describe('/panel recuperar', () => {
     const { escritos, estado } = motorRecuperar(on, '', 1)
 
     const fallo = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(fallo.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
+    expect(fallo.text).toBe('No se pudo recuperar el consumo: node falló al leer los transcripts (código 1). Repite /panel recuperar.')
     expect(guardados.size).toBe(0)
 
     estado.exitCode = 0
     estado.salida = 'no es json'
     const invalida = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(invalida.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
+    expect(invalida.text).toBe('No se pudo recuperar el consumo: la salida de node no es válida. Repite /panel recuperar.')
 
     estado.salida = '{}'
     const vacia = await $.command.run({ command: 'panel', args: 'recuperar' })
@@ -2648,12 +2648,30 @@ describe('/panel recuperar', () => {
     ])
   })
 
-  test('si process.run rechaza dice que node no terminó de leer los transcripts', async ($, on) => {
+  test('si process.run rechaza dice que node no arrancó o tardó más de 2 min', async ($, on) => {
     preparar(on, {}, undefined, { home: HOME })
     motorRecuperar(on, '', 0, undefined, { correrRechaza: true })
 
     const r = await $.command.run({ command: 'panel', args: 'recuperar' })
-    expect(r.text).toBe('No se pudo recuperar el consumo: node no terminó de leer los transcripts (tope de 2 min). Comprueba que «node» funcione en la terminal y repite /panel recuperar.')
+    expect(r.text).toBe('No se pudo recuperar el consumo: node no arrancó o tardó más de 2 min. Prueba «node -v» en la terminal y repite /panel recuperar.')
+  })
+
+  test('si node sale con error muestra la primera línea de Error de stderr como causa', async ($, on) => {
+    const { guardados } = preparar(on, {}, undefined, { home: HOME })
+    motorRecuperar(on, '', 1, undefined, { stderr: 'node:internal/fs\nError: EACCES: permission denied\n    at Object.openSync' })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe('No se pudo recuperar el consumo: node falló al leer los transcripts (Error: EACCES: permission denied). Repite /panel recuperar.')
+    expect(guardados.size).toBe(0)
+  })
+
+  test('si la línea de Error de stderr es larga se recorta a 160 caracteres', async ($, on) => {
+    preparar(on, {}, undefined, { home: HOME })
+    const larga = `Error: ${'x'.repeat(200)}`
+    motorRecuperar(on, '', 1, undefined, { stderr: larga })
+
+    const r = await $.command.run({ command: 'panel', args: 'recuperar' })
+    expect(r.text).toBe(`No se pudo recuperar el consumo: node falló al leer los transcripts (${larga.slice(0, 160)}). Repite /panel recuperar.`)
   })
 
   test('sin CLAUDE_CONFIG_DIR ni carpeta personal dice que no encontró la carpeta de Claude y no escribe ni corre', async ($, on) => {
@@ -2719,10 +2737,10 @@ describe('pestaña Flujos', () => {
     { flujo: 'commit', t: AHORA - 30_000, tokens: 0, minutos: 0, aprobado: null, commits: 2, error: false },
   ]
 
-  /** `process.run` de la lectura de registros: anota las corridas y responde `estado.corridas` (o `estado.stdout`) con `estado.exitCode`; con `estado.lanza`, falla al arrancar. */
+  /** `process.run` de la lectura de registros: anota las corridas y responde `estado.corridas` (o `estado.stdout`) y `estado.stderr` con `estado.exitCode`; con `estado.lanza`, falla al arrancar. */
   function motorFlujos(on: On, corridas: CorridaFlujo[] = CORRIDAS) {
     const procesos: string[][] = []
-    const estado: { corridas: CorridaFlujo[]; exitCode: number; stdout?: string; lanza?: boolean } = { corridas, exitCode: 0 }
+    const estado: { corridas: CorridaFlujo[]; exitCode: number; stdout?: string; stderr?: string; lanza?: boolean } = { corridas, exitCode: 0 }
     on('env.get', () => ({ value: REGISTROS }))
     on('process.run', (_$, e) => {
       procesos.push([...e.argv])
@@ -2732,7 +2750,7 @@ describe('pestaña Flujos', () => {
         value: {
           exitCode: estado.exitCode,
           stdout: estado.stdout ?? JSON.stringify(estado.corridas),
-          stderr: '',
+          stderr: estado.stderr ?? '',
           isStdoutTruncated: false,
           isStderrTruncated: false,
         },
@@ -2892,8 +2910,9 @@ describe('pestaña Flujos', () => {
   const MOTIVO_NODE = 'node no arrancó o tardó más de 20 s; prueba «node -v» en la terminal'
   const MOTIVO_CASA = 'no se encontró la carpeta personal; se reintenta solo, o define FLUJOS_REGISTROS y abre otra sesión'
   const MOTIVO_NODE_5S = 'node no arrancó o tardó más de 5 s; prueba «node -v» en la terminal'
-  const FALLOS: [string, { exitCode?: number; stdout?: string; lanza?: boolean }, string][] = [
+  const FALLOS: [string, { exitCode?: number; stdout?: string; stderr?: string; lanza?: boolean }, string][] = [
     ['un proceso con código de error', { exitCode: 1 }, MOTIVO_JSONL],
+    ['un registro que no se puede leer', { exitCode: 1, stderr: 'Error: registro-ilegible impl.jsonl EISDIR\n    at filas' }, `no se pudo leer impl.jsonl (EISDIR); revísalo en ${REGISTROS}`],
     ['una salida que no es JSON', { stdout: 'no es json' }, MOTIVO_JSONL],
     ['un proceso que no arranca', { lanza: true }, MOTIVO_NODE],
   ]
@@ -2916,7 +2935,7 @@ describe('pestaña Flujos', () => {
       expect(nodos.some(n => n.text === 'sin corridas en este periodo')).toBe(false)
       expect(procesos).toEqual([comando(REGISTROS)])
 
-      Object.assign(estado, { exitCode: 0, stdout: undefined, lanza: false })
+      Object.assign(estado, { exitCode: 0, stdout: undefined, stderr: undefined, lanza: false })
       await reloj.advance(30_000)
       await reloj.settle()
       const despues = await conTexto(ui, 'impl-n · 1 corrida · 120M')

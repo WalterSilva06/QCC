@@ -58,7 +58,7 @@ import {
   terminarPeticion,
 } from './consumo'
 import type { Registro } from './consumo'
-import { cabeceraFlujos, comando as comandoFlujos, leerCorridas, resumenFlujos, rutaRegistros } from './flujos'
+import { cabeceraFlujos, comando as comandoFlujos, leerCorridas, motivoRegistros, resumenFlujos, rutaRegistros } from './flujos'
 import {
   PREFIJO_META,
   comoMeta,
@@ -363,7 +363,7 @@ async function releerFlujos($: EngineInterface) {
     if (carpeta === null) {
       motivo = motivoCarpetaPersonal()
     } else {
-      let r: { exitCode: number; stdout?: string } | null = null
+      let r: { exitCode: number; stdout?: string; stderr?: string } | null = null
       try {
         r = await $.process.run(comandoFlujos(carpeta), { timeoutMs: 20_000 })
       } catch {
@@ -374,7 +374,7 @@ async function releerFlujos($: EngineInterface) {
           corridas = leerCorridas(r.stdout ?? '')
           motivo = corridas === null ? `revisa los .jsonl de ${carpeta}` : ''
         } else {
-          motivo = `revisa los .jsonl de ${carpeta}`
+          motivo = motivoRegistros(r.stderr ?? '', carpeta)
         }
       }
     }
