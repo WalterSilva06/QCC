@@ -75,12 +75,13 @@ test('en /auditar-o:o --sospechas junta los inspectores de opencode, --informe e
   estado('inspector1', { respuesta: 'Leo.\nSOSPECHAS\n- a.js:1 · bug — cita NO MIRADO — y\nNO MIRADO\n- b.js — generado' })
   estado('inspector2', {})
   estado('inspector3', { respuesta: 7 })
+  estado('inspector4', { respuesta: 'No encontré nada raro.' })
   estado('explorador1', { rol: 'explorador', respuesta: 'SOSPECHAS\n- z.js:1 · bug — ajena — y' })
   // La cola también deja su estado: no es de ningún agente.
   fs.writeFileSync(path.join(tmp, 'sesion-a.opencode-cola.estado'), JSON.stringify({ pid: 1, hechas: [], fin: {} }))
   agente('f1', 'inspector-flujos', 'SOSPECHAS\n- c.js:3 · riesgo — x — y\nNO MIRADO\n- nada')
   const archivo = path.join(tmp, 'sesion-a.sospechas.md')
-  assert.equal(correr(['--sospechas']), `SOSPECHAS EN: ${archivo}\nBLOQUES: 2 de 4 inspectores`)
+  assert.equal(correr(['--sospechas']), `SOSPECHAS EN: ${archivo}\nBLOQUES: 2 de 5 inspectores`)
   assert.equal(fs.readFileSync(archivo, 'utf8'), 'SOSPECHAS\n- c.js:3 · riesgo — x — y\n\nSOSPECHAS\n- a.js:1 · bug — cita NO MIRADO — y\n')
   agente('v1', 'verificador', 'CONTEOS: 1 confirmados · 0 sin confirmar · 1 descartados\n## Confirmados\n1. x')
   const salida = correr(['--informe', '--areas'], '- b.js — generado\n')
@@ -95,7 +96,7 @@ test('en /auditar-o:o --sospechas junta los inspectores de opencode, --informe e
   assert.deepEqual(fila.hallazgos, { confirmados: 1, sinConfirmar: 0, descartados: 1 })
   assert.equal('inspector' in fila.roles, false)
   assert.equal(fila.roles['inspector-flujos'].agentes, 1)
-  const inspector = { agentes: 3, pedidos: 6, tokens: { entrada: 30, leidos: 300, escritos: 0, salida: 21 }, costo: 0 }
+  const inspector = { agentes: 4, pedidos: 8, tokens: { entrada: 40, leidos: 400, escritos: 0, salida: 28 }, costo: 0 }
   assert.deepEqual(fila.roles.opencode, { ...inspector, roles: { inspector } })
 })
 
