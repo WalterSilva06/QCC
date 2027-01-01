@@ -122,7 +122,7 @@ test('rama nueva: con HEAD suelto, si el primer commit falla, vuelve al mismo co
   assert.equal(git(dir, 'diff', '--cached', '--name-only'), 'a.txt')
 })
 
-test('rama nueva en repo sin commits: si el primer commit falla, vuelve a main', () => {
+test('rama nueva en repo sin commits: si el primer commit falla, vuelve a main sin avisar de la rama, que no llegó a existir', () => {
   const { dir } = repoSinCommits()
   const hook = path.join(dir, '.git/hooks/pre-commit')
   fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n')
@@ -132,6 +132,7 @@ test('rama nueva en repo sin commits: si el primer commit falla, vuelve a main',
   const r = correr(dir, 'rama', respuesta({ rama: 'feat/x', commits: [[['a.txt'], 'Agrega a']] }))
   assert.equal(r.status, 1, r.stdout + r.stderr)
   assert.equal(git(dir, 'symbolic-ref', 'HEAD'), 'refs/heads/main')
+  assert.doesNotMatch(r.stdout, /quedó la rama/)
 })
 
 test('rama nueva: si falla el segundo commit, conserva la rama nueva con el primer commit', () => {

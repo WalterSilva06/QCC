@@ -250,6 +250,15 @@ test('solo EXCLUIDOS con un archivo modificado sin commit sale con 2, lo nombra 
   assert.deepEqual(fila.excluidos, ['.env'])
 })
 
+test('solo EXCLUIDOS con un renombre en stage a un secreto nombra el archivo borrado y sale con 2', () => {
+  const { dir } = repo()
+  git(dir, 'mv', 'base.txt', 'prod.env')
+  const r = correr(dir, 'solo', 'ALCANCE: todo (1 archivos)\nEXCLUIDOS:\n- prod.env\nNOTA: ninguna')
+  assert.equal(r.status, 2, r.stdout + r.stderr)
+  assert.match(r.stdout, /pero hay archivos sin commit: base\.txt\./)
+  assert.equal(git(dir, 'status', '--short'), 'R  base.txt -> prod.env')
+})
+
 test('solo EXCLUIDOS con solo el secreto excluido sale con 0 y el cierre actual', () => {
   const { dir } = repo()
   escribir(dir, '.env', 'CLAVE=secreto\n')

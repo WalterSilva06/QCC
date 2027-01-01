@@ -60,10 +60,10 @@ test('un <nombre>.env no entra aunque esté en una carpeta de ARCHIVOS; su plant
 
 test('un .npmrc con un token literal no entra; con una variable, sin token o borrado, sí', () => {
   const { dir } = repo()
-  const conToken = { 'a/.npmrc': '//registry.npmjs.org/:_authToken=ficticio\n', 'b/.npmrc': '_auth = "ficticio"\n', 'c/.npmrc': '//r.example/:_password=ficticio\n' }
+  const conToken = { 'a/.npmrc': '//registry.npmjs.org/:_authToken=ficticio\n', 'b/.npmrc': '_auth = "ficticio"\n', 'c/.npmrc': '//r.example/:_password=ficticio\n', 'g/.NPMRC': '//registry.npmjs.org/:_authToken=ficticio\n' }
   const sinToken = { 'd/.npmrc': '//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n', 'e/.npmrc': '_authToken = "${NPM_TOKEN}"\n', 'f/.npmrc': '_authToken=\nalways-auth=true\n' }
   for (const [f, texto] of Object.entries({ ...conToken, ...sinToken })) escribir(dir, f, texto)
-  const r = correr(dir, 'solo', respuesta({ commits: [[['a/', 'b/', 'c/.npmrc', 'd/', 'e/', 'f/'], 'Agrega los npmrc']] }))
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a/', 'b/', 'c/.npmrc', 'd/', 'e/', 'f/', 'g/'], 'Agrega los npmrc']] }))
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.equal(git(dir, 'show', '--name-only', '--format='), Object.keys(sinToken).join('\n'))
   const linea = r.stdout.split('\n').find((l) => l.startsWith('Sin commit (posibles secretos): ')) ?? ''

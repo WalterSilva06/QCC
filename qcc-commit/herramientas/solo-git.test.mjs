@@ -259,6 +259,16 @@ test('reposAnidados: las carpetas con su propio .git ignoradas o dentro de una i
   assert.deepEqual(reposAnidados(os.tmpdir()), [])
 })
 
+test('reposAnidados encuentra un repo a tres niveles dentro de una carpeta ignorada', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qcc-solo-git-hondo-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const hondo = path.join(dir, 'ignorados', 'a', 'b', 'repo')
+  fs.mkdirSync(hondo, { recursive: true })
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'ignorados/\n')
+  for (const cwd of [dir, hondo]) spawnSync('git', ['init', '-q'], { cwd })
+  assert.deepEqual(reposAnidados(dir), ['ignorados/a/b/repo'])
+})
+
 test('motivoDe acepta git -C <repo anidado>, relativo o absoluto, en Bash y PowerShell', () => {
   const absoluta = path.join(PADRE, 'anidado').replace(/\\/g, '/')
   for (const [comando, herramienta = 'Bash'] of [

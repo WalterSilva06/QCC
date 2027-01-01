@@ -21,6 +21,19 @@ test('una marca con el pid de este test bloquea otra corrida sin tocar git', () 
   assert.match(r.stdout, /otro \/commit está corriendo/)
 })
 
+test('una marca reciente con JSON ilegible bloquea otra corrida y se conserva', () => {
+  const { dir } = repo()
+  escribir(dir, 'a.txt', 'a\n')
+  const marca = path.join(dir, '.git', 'qcc-commit.json')
+  fs.writeFileSync(marca, '{')
+  const head = git(dir, 'rev-parse', 'HEAD')
+  const r = correr(dir, 'solo', respuesta({ commits: [[['a.txt'], 'Agrega a']] }))
+  assert.equal(r.status, 1, r.stdout + r.stderr)
+  assert.match(r.stdout, /otro \/commit está corriendo/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+  assert.equal(fs.readFileSync(marca, 'utf8'), '{')
+})
+
 test('una marca viva con más de dos horas no bloquea', () => {
   const { dir } = repo()
   escribir(dir, 'a.txt', 'a\n')

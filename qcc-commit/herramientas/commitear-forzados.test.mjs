@@ -156,17 +156,18 @@ test('una carpeta cuyo único archivo agregado al stage se borró del disco se s
   assert.equal(git(dir, 'log', '--format=%s'), 'Cambia la base\nBase')
 })
 
-test('un archivo ignorado agregado con git add -f entra en su commit si está en ARCHIVOS', () => {
+test('un archivo ignorado agregado con git add -f entra en su commit si está en ARCHIVOS, también junto a otra ruta', () => {
   const { dir } = repo()
   escribir(dir, '.gitignore', 'dist/\n')
   git(dir, 'add', '.gitignore')
   git(dir, 'commit', '-q', '-m', 'Ignora dist')
   escribir(dir, 'dist/x.js', 'x\n')
   escribir(dir, 'dist/otro.js', 'otro\n')
+  escribir(dir, 'base.txt', 'cambiada\n')
   git(dir, 'add', '-f', '--', 'dist/x.js')
-  const r = correr(dir, 'solo', respuesta({ commits: [[['dist/x.js'], 'Agrega dist/x.js']] }))
+  const r = correr(dir, 'solo', respuesta({ commits: [[['dist/x.js', 'base.txt'], 'Agrega dist/x.js']] }))
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'dist/x.js')
+  assert.equal(git(dir, 'show', '--name-only', '--format=', 'HEAD'), 'base.txt\ndist/x.js')
 })
 
 test('un archivo ignorado agregado con git add -f entra solo él en su commit si ARCHIVOS pide la carpeta', () => {
