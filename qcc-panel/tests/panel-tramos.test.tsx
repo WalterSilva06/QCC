@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { clave, etiquetaDia } from '../hooks/consumo'
 import {
   AHORA,
+  MARCO,
   MEDIDA,
   PANE,
   PANE_ANCHO,
@@ -130,16 +131,17 @@ describe('leyenda de colores en el panel', () => {
     expect(indices.map(i => trozo[i]?.props.color)).toEqual(['claude', 'purple_FOR_SUBAGENTS_ONLY'])
     expect(indices.map(i => (trozo[i + 1]?.text ?? '').trim())).toEqual(['directo', 'subagentes'])
     expect(indices.map(i => trozo[i + 1]?.props.dimColor)).toEqual([true, true])
+    expect((await ui.find({ type: 'Box', key: 'leyenda-0' }))?.text).toBe('■ directo  ■ subagentes')
     await ui.unmount()
   })
 
-  test('leyenda: directo y subagentes, en una sola fila desde 32 columnas y ninguna de más de 40', async ($, on) => {
+  test('leyenda: directo y subagentes, en una sola fila desde 32 columnas, en dos a 20 y ninguna de más de 40', async ($, on) => {
     preparar(on)
     await $.session.measure(MEDIDA)
     await paso($, 'claude-opus-5-5', 'high')
 
-    for (const pane of [PANE, PANE_40, PANE_ANCHO]) {
-      const ui = await $.ui.mount({ ...pane, surface: 'terminal' })
+    for (const columnas of [20, 32, 40, 49]) {
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: columnas + MARCO }, surface: 'terminal' })
       const arbol = await ui.findAll({})
       const leyenda = arbol.findIndex(n => n.type === 'Box' && n.key === 'leyenda')
       // El árbol es plano: cada fila de la leyenda es un Box `leyenda-N` seguido de sus Text hasta el siguiente Box.
@@ -153,8 +155,8 @@ describe('leyenda de colores en el panel', () => {
       expect(leyenda).toBeGreaterThanOrEqual(0)
       expect(filas.flat().filter(t => t !== '■' && t.trim() !== '').map(t => t.trim())).toEqual(['directo', 'subagentes'])
       // Las dos entradas miden 23: caben en una fila a 32, y el tope de 40 por fila rige también con 49.
-      expect(filas.length).toBe(1)
-      for (const fila of filas) expect(fila.join('').length).toBeLessThanOrEqual(Math.min(40, pane.props.bodyColumns))
+      expect(filas.length).toBe(columnas === 20 ? 2 : 1)
+      for (const fila of filas) expect(fila.join('').length).toBeLessThanOrEqual(Math.min(40, columnas))
       await ui.unmount()
     }
   })

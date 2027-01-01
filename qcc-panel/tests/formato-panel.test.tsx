@@ -1,7 +1,7 @@
 import type { SessionContextBreakdown } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor, yaReinicio } from '../hooks/formato'
+import { aDesglose, barra, barraPartida, conPulso, cuotaUsado, desgloseTramos, duracion, etiquetasAlineadas, falta, lineaContexto, lineaLimite, marcador, ordenar, ordenLeyenda, pct, pctParte, pestanaValida, relleno, repartir, resumenContexto, tokens, tono, tonoCompactacion, totalConSalida, tramos, unirPorColor, yaReinicio } from '../hooks/formato'
 import type { Desglose, Parte } from '../types'
 
 const DESGLOSE: SessionContextBreakdown = {
@@ -155,6 +155,12 @@ describe('formato', () => {
     expect(desgloseTramos(f, 20)).toBe('directo 9,9M·sub 3M')
     expect(desgloseTramos(f, 10)).toBe('directo 9…')
     expect(desgloseTramos(f, 0)).toBe('…')
+  })
+
+  test('ordenar: 5 h, semana y después los demás límites', async () => {
+    const limites = ['spend_limit', 'seven_day', 'five_hour'].map(kind => ({ kind }))
+
+    expect(ordenar(limites).map(l => l.kind)).toEqual(['five_hour', 'seven_day', 'spend_limit'])
   })
 
   test('lineaLimite: cabe en 32, 40 y 49 y suelta la cola si no cabe', async () => {

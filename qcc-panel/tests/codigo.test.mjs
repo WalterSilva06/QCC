@@ -68,13 +68,22 @@ function conocidas(nombre, lista) {
   return ruta
 }
 
-test('recuperar: dedupe por message.id entre dos carpetas y gana el de más tokens', () => {
+test('recuperar: dedupe por message.id entre dos carpetas y gana el de más tokens, llegue antes o después', () => {
   const a = carpeta('rec-a')
   const b = carpeta('rec-b')
-  escribir(path.join(a, 'x.jsonl'), [entrada({ id: 'm1', t: H0 + 10, uso: [1, 0, 0, 0] })])
-  escribir(path.join(b, 'y.jsonl'), [entrada({ id: 'm1', t: H0 + 20, uso: [5, 1, 0, 0] })])
+  escribir(path.join(a, 'x.jsonl'), [
+    entrada({ id: 'm1', t: H0 + 10, uso: [1, 0, 0, 0] }),
+    entrada({ id: 'm2', sesion: 's2', t: H0 + 10, uso: [7, 1, 0, 0] }),
+  ])
+  escribir(path.join(b, 'y.jsonl'), [
+    entrada({ id: 'm1', t: H0 + 20, uso: [5, 1, 0, 0] }),
+    entrada({ id: 'm2', sesion: 's2', t: H0 + 20, uso: [2, 0, 0, 0] }),
+  ])
   const datos = JSON.parse(correr(comandoRecuperar([a, b], conocidas('rec-dedupe.json', []))))
-  assert.deepEqual(datos, { s1: { [String(H0)]: { 'claude-opus-4|': [5, 1, 0, 0] } } })
+  assert.deepEqual(datos, {
+    s1: { [String(H0)]: { 'claude-opus-4|': [5, 1, 0, 0] } },
+    s2: { [String(H0)]: { 'claude-opus-4|': [7, 1, 0, 0] } },
+  })
 })
 
 test('recuperar: ignora <synthetic> y suma subagents/ en la clave modelo||sub', () => {

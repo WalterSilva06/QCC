@@ -595,6 +595,18 @@ describe('pestaña Consumo: leyenda de colores de la composición', () => {
     expect(nodosSin.some(n => n.type === 'Box' && /^colores-origen/.test(String(n.key)))).toBe(false)
   })
 
+  test('las barras de origen y de tokens llevan cada una los colores de su leyenda', async ($, on) => {
+    preparar(on, USO, datos({ registro: OPENCODE }))
+    await $.session.measure(MEDIDA)
+    const ui = await montar($, { columnas: 40 })
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+    const colores = (key: string) => textosDeFila(nodos, key).filter(n => /^[█▒░▓]+$/.test(n.text)).map(n => n.props.color)
+
+    expect(colores('composicion-origen')).toEqual(['claude', 'permission'])
+    expect(colores('composicion-tokens')).toEqual(['claude', 'success'])
+  })
+
   test('sin datos no hay leyenda de colores de tokens ni de origen', async ($, on) => {
     preparar(on, {})
     await $.session.measure(MEDIDA)
@@ -887,6 +899,38 @@ describe('pestaña Consumo con opencode', () => {
     })
   }
 
+  test('a 40 columnas una etiqueta de 20 sale entera y sin la columna sal', async ($, on) => {
+    preparar(on, {}, datos({ registro: { [HORA_ACTUAL]: { 'DeepSeek V4.1|medium': [300_000, 100_000, 0, 0] } } }))
+    await $.session.measure(MEDIDA)
+    const ui = await montar($)
+    const nodos = await nodosDe(ui)
+    await ui.unmount()
+
+    expect(filaDe(nodos, 'DeepSeek V4.1')?.text.startsWith('DeepSeek V4.1 medium')).toBe(true)
+    expect(nodos.some(n => n.type === 'Text' && n.text === '   sal')).toBe(false)
+  })
+
+  test('a 32 columnas la segunda fila de pestañas, con Agentes, quita una fila de modelos', async ($, on) => {
+    const modelos = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+    const esfuerzos = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+    const porClave = Object.fromEntries(
+      modelos.flatMap((m, i) => esfuerzos.map((e, j) => [clave(m, e), [100_000 * (i * 5 + j + 1), 0, 0, 0]])),
+    )
+    const { extension } = preparar(on, { 'uso:s1': { [HORA_ACTUAL]: porClave } }, datos())
+    await $.session.measure(MEDIDA)
+    const cuantas = async () => {
+      const ui = await montar($, { columnas: 32, bodyRows: 40 })
+      const filas = filasModelos(await nodosDe(ui))
+      await ui.unmount()
+
+      return filas.length
+    }
+
+    expect(await cuantas()).toBe(7)
+    extension.valor = datos({ agentes: [agenteEnMarcha(0, 'listo')] })
+    expect(await cuantas()).toBe(6)
+  })
+
   test('con un agente de opencode DeepSeek xhigh corriendo a 40 columnas salen títulos total y % y no sal', async ($, on) => {
     preparar(on, USO, datos({ registro: REGISTRO_DEEPSEEK(), agentes: [agenteEnMarcha(0)] }))
     await $.session.measure(MEDIDA)
@@ -899,8 +943,11 @@ describe('pestaña Consumo con opencode', () => {
     expect(textos.some(n => n.text === ' total')).toBe(true)
     expect(textos.some(n => n.text === '   %')).toBe(true)
     expect(textos.some(n => n.text === '   sal')).toBe(false)
-    const filaTitulos = nodos.find(n => n.type === 'Box' && n.key === 'leyenda-0')
-    expect(filaTitulos?.text.endsWith(' total   %')).toBe(true)
+    const filaTitulos = nodos.findIndex(n => n.type === 'Box' && n.key === 'leyenda-0')
+    expect(nodos[filaTitulos]?.text.endsWith(' total   %')).toBe(true)
+    // Un hueco flexible antes de los títulos los lleva al borde derecho, sobre sus columnas.
+    const titulos = nodos.findIndex(n => n.type === 'Box' && n.key === 'titulos')
+    expect(nodos.slice(filaTitulos, titulos).some(n => n.type === 'Box' && n.props.flexGrow === 1)).toBe(true)
 
     const lineas = [
       ...textos.map(n => n.text),

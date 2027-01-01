@@ -178,6 +178,13 @@ describe('evolución en el tiempo', () => {
     expect(ev.actual).toBeNull()
   })
 
+  test('actual en el primer tramo: a las 0:30 marca la columna de las 0h', () => {
+    const fechas = Array.from({ length: 24 }, (_, h) => new Date(2026, 5, 17, h))
+    const ev = evolucion(tramosDe(fechas, fechas.map(() => 1)), 'hora', 40, 4, new Date(2026, 5, 17, 0, 30).getTime())
+
+    expect(ev.actual).toEqual({ ini: 8, fin: 9 })
+  })
+
   test('día con grosor menor a 3: solo primero, del medio y último', () => {
     const fechas = Array.from({ length: 7 }, (_, d) => new Date(2026, 5, 17 + d, 12))
     const ev = evolucion(tramosDe(fechas, fechas.map(() => 1)), 'dia', 16, 2, new Date(2026, 5, 17).getTime())

@@ -56,6 +56,11 @@ describe('historial puro de metadatos por sesión', () => {
     })
   })
 
+  test('comoMeta: sin respuestas o con un arreglo quedan vacías', () => {
+    expect(comoMeta({ cuenta: 'c1' })?.respuestas).toEqual({})
+    expect(comoMeta({ cuenta: 'c1', respuestas: [2, 3] })?.respuestas).toEqual({})
+  })
+
   test('anotarRespuesta: dos en la misma hora suman y no muta la original', () => {
     const h = 3600000
     const m: Meta = { cuenta: 'vieja', proyecto: 'viejo', respuestas: { [String(h)]: 1 }, limites: [[10, 1, 2]] }

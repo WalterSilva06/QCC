@@ -6,6 +6,7 @@ import {
   compararAnterior,
   conArchivo,
   conOpencode,
+  esConsumoVigente,
   horasAnteriores,
   inicioDeDia,
   inicioDeTramo,
@@ -669,6 +670,16 @@ describe('archivado mensual', () => {
   })
 })
 
+describe('esConsumoVigente', () => {
+  test('una fila sin cuentas, de una versión anterior, no es vigente', () => {
+    const vigente = consumo(10, [fila('Opus 5.5', 10, [10, 0, 0, 0])], [10, 0, 0, 0])
+    const { cuentas: _cuentas, ...vieja } = vigente.filas[0]!
+
+    expect(esConsumoVigente(vigente)).toBe(true)
+    expect(esConsumoVigente({ ...vigente, filas: [vieja as FilaConsumo] })).toBe(false)
+  })
+})
+
 describe('vistaConsumo', () => {
   const ahora = new Date(2026, 5, 17, 12, 0, 0, 0).getTime()
 
@@ -687,6 +698,17 @@ describe('vistaConsumo', () => {
 
     expect(r.vista?.total).toBe(500)
     expect(r.vista?.anterior).toBe(77)
+  })
+
+  test('en año sin datos de opencode no hay origenDesde', () => {
+    const sem: Consumo = {
+      ...consumo(200, [fila('Opus 5.5', 200, [200, 0, 0, 0])], [200, 0, 0, 0]),
+      registroDesde: new Date(2026, 4, 1).getTime(),
+    }
+    const r = vistaConsumo(sem, null, 'anio', [], ahora)
+
+    expect(r.vista?.total).toBe(200)
+    expect(r.vista?.origenDesde).toBeUndefined()
   })
 
   test('en todo suma el porDia de opencode y origenDesde lleva las dos fechas', () => {

@@ -170,6 +170,19 @@ describe('límites', () => {
     await ui.unmount()
   })
 
+  test('el título de LÍMITES mide lo que la fila más larga, para que «reinicia en» quede sobre los tiempos', async ($, on) => {
+    motorLimites(on)
+    await $.session.measure(MEDIDA)
+
+    const ui = await $.ui.mount({ ...PANE_ANCHO, surface: 'terminal' })
+    const cajas = await ui.findAll({ type: 'Box' })
+    const filas = cajas.filter(n => String(n.key).startsWith('limite-')).map(n => (n.text ?? '').length)
+
+    expect(filas).toHaveLength(2)
+    expect(cajas.find(n => n.key === 'limites-titulo')?.props.width).toBe(Math.max(...filas))
+    await ui.unmount()
+  })
+
   test('sin resetsAt el título no lleva «reinicia en»', async ($, on) => {
     motorLimites(on)
     await $.session.measure({
