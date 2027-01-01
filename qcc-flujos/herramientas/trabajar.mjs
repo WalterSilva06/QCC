@@ -31,7 +31,7 @@ export const MODELO = 'opencode-go/deepseek-v4.1-flash'
  * Los roles de solo lectura: el `cuerpo` de su agente, su `esfuerzo`, el `bloque` con que empieza su respuesta y dónde
  * va lo `sinMirar` de su ÁREA.
  */
-const ROLES = {
+export const ROLES = {
   explorador: { cuerpo: '../impl/roles/qcc-explorador.md', esfuerzo: 'low', bloque: /^\W*ARCHIVOS\b/m, sinMirar: 'en DUDAS, como «no explorado»' },
   inspector: {
     cuerpo: '../auditar/roles/qcc-inspector.md',
@@ -1098,7 +1098,7 @@ function matarAlCortar() {
   }
 }
 
-async function main(argv) {
+export async function main(argv) {
   if (argv[0] === '--preflight') {
     console.log(preflight())
     return
