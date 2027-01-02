@@ -183,9 +183,12 @@ Responde «¿qué está mal o se puede mejorar?» sin editar el proyecto ni corr
 /auditar-n:n los permisos de la API
 /auditar-n:n -p el módulo de pagos
 /auditar-o:o --a-la-vez 24
+/auditar-o:o --todo
 ```
 
 `/auditar-o:o` hace lo mismo gastando menos de Claude: los inspectores por área son `deepseek-v4.1-flash` en high, en opencode, con áreas de ~1.000 líneas, sin máximo de áreas y con hasta 8 sospechas en cada una. Corren de a 12 (hasta 24 con `--a-la-vez`) y, si el proveedor frena, espera, reintenta y baja la cantidad a la vez. El inspector de flujos y el verificador siguen siendo Opus.
+
+Audita solo los archivos que cambiaron desde que otra auditoría del mismo pedido los miró; la primera vez, con otro pedido o con `--todo`, todos. Deja fuera documentos, estilos y especificaciones (JSON, YAML), salvo que el pedido los nombre.
 
 > [!WARNING]
 > `/auditar-o:o` manda el código del repo a OpenCode Go: para repos privados, `/auditar-n:n`.
@@ -246,7 +249,7 @@ En un plan de suscripción lo que se agota es el % de la ventana de 5 horas y el
 | `~/.claude/flujos/registros/auditar.jsonl` | Lo mismo, por auditoría; `modo` distingue `/auditar-n:n` (`normal`) de `/auditar-o:o` (`opencode`). |
 | `~/.claude/flujos/registros/commit.jsonl` | Una fila por repo en cada `/commit`: modo, commits, push, error y excluidos. |
 | `~/.claude/flujos/registros/opencode-sesiones.jsonl` | Una línea JSON por sesión nueva de opencode: el vínculo entre la sesión de Claude y la de opencode, que escribe `trabajar.mjs` en `~/.claude/flujos/registros` o en la carpeta de `FLUJOS_REGISTROS`. |
-| `~/.claude/flujos/auditorias/<proyecto>/` | Los informes de `/auditar` y `descartes.jsonl`, lo que descartó, para no repetirlo mientras el código no cambie. |
+| `~/.claude/flujos/auditorias/<proyecto>/` | Los informes de `/auditar`; `descartes.jsonl`, lo que descartó, para no repetirlo mientras el código no cambie, y `vistos.jsonl`, los archivos que miró `/auditar-o:o`, para no volver a leerlos mientras no cambien. |
 | `qcc-limites.json`, en la carpeta de la cuenta (`~/.claude` o `CLAUDE_CONFIG_DIR`) | El último % que vio el panel. |
 
 Los registros se comparten entre cuentas, y la base local de opencode es una sola para todas las cuentas de Claude. Qué mide cada límite y cómo se calcula el % está en [LIMITES.md](LIMITES.md).

@@ -77,6 +77,6 @@ El % se mide por corrida, no por rol: la API da un solo porcentaje por ventana. 
 2. **Compara con los tokens por rol** que trae cada fila (`roles`: sesión, explorador, asesor, trabajador, revisor y, en `/impl-o:o`, opencode): una corrida con más tokens nuevos de un rol que otra y más `5h +%` apunta a ese rol. Separa tokens nuevos (entrada, escritos y salida) de lectura de caché: según la estimación de terceros de arriba, la lectura pesaría mucho menos.
 3. **Aísla un rol** cuando haga falta: dos corridas parecidas que solo difieran en un rol (por ejemplo, con más o menos exploradores) muestran la diferencia de % que pone ese rol.
 
-En `auditar.jsonl`, `modo` separa las corridas de `/auditar-n:n` (`normal`) de las de `/auditar-o:o` (`opencode`): sobre el mismo repo y el mismo pedido, compara su `limites`, sus `hallazgos` y sus `minutos`, y los tokens de `roles.inspector` (Haiku) con los de `roles.opencode.roles.inspector` (DeepSeek).
+En `auditar.jsonl`, `modo` separa las corridas de `/auditar-n:n` (`normal`) de las de `/auditar-o:o` (`opencode`): sobre el mismo repo y el mismo pedido, con `--todo` en `/auditar-o:o` para que no omita lo que no cambió, compara su `limites`, sus `hallazgos` y sus `minutos`, y los tokens de `roles.inspector` (Haiku) con los de `roles.opencode.roles.inspector` (DeepSeek).
 
 Con pocas corridas y porcentajes enteros el ruido es grande: conviene mirar promedios de varias corridas y no una suelta.

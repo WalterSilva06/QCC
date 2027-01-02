@@ -1,7 +1,7 @@
 ---
 name: o
-description: "Flujo /auditar-o:o, /auditar-n:n con DeepSeek en opencode para gastar menos de Claude: audita el proyecto sin editarlo; deepseek-v4.1-flash inspecciona cada área de ~1.000 líneas, sin máximo de áreas (trabajar.mjs, en una cola), un inspector Opus medium sigue los flujos críticos entre archivos, un verificador Opus high confirma o descarta las sospechas, el informe queda fuera del repo, en ~/.claude/flujos/auditorias, con el % de los límites que gastó y una fila en registros/auditar.jsonl. Manda el código del repo a OpenCode Go. Solo cuando el usuario escribe /auditar-o:o; nunca por iniciativa propia."
-argument-hint: "[-p] [--a-la-vez <1-24>] [qué auditar]"
+description: "Flujo /auditar-o:o, /auditar-n:n con DeepSeek en opencode para gastar menos de Claude: audita sin editar el proyecto lo que cambió desde la última auditoría del mismo pedido (con --todo, entero); deepseek-v4.1-flash inspecciona cada área de ~1.000 líneas, sin máximo de áreas (trabajar.mjs, en una cola), un inspector Opus medium sigue los flujos críticos entre archivos, un verificador Opus high confirma o descarta las sospechas, el informe queda fuera del repo, en ~/.claude/flujos/auditorias, con el % de los límites que gastó y una fila en registros/auditar.jsonl. Manda el código del repo a OpenCode Go. Solo cuando el usuario escribe /auditar-o:o; nunca por iniciativa propia."
+argument-hint: "[-p] [--todo] [--a-la-vez <1-24>] [qué auditar]"
 model: opus
 allowed-tools: Read, Glob, Grep, Write, Agent, AskUserQuestion, Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs*), Bash(node *${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs*)
 ---
@@ -20,13 +20,14 @@ Respondes «¿qué está mal o se puede mejorar?» sin editar el proyecto audita
 
 **Opencode:** !`node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs" --preflight || echo "OPENCODE: no (no corrió trabajar.mjs)"`
 
-El `BASE`, el `VERIFICAR` y el árbol no se usan.
+El `BASE`, el `VERIFICAR` y el árbol no se usan. El `MAPA` que repartes es el de `--cambios` (sección 1), no este.
 
 ## Opciones
 
 Van al principio del pedido, en cualquier orden, y las quitas (el pedido es lo que sigue):
 
 - **`--a-la-vez <n>`:** cuántos inspectores de DeepSeek corren a la vez, de 1 a 24; lo pasas a `TRABAJAR --cola`. Sin él, 12.
+- **`--todo`:** audita también lo que no cambió desde la última auditoría del mismo pedido. No lo pasas a ningún comando: `--cambios` lo lee del transcript.
 - **`-p` (sin preguntas):** nunca llamas a AskUserQuestion: nadie va a responder, también bajo `claude -p`. Cualquier duda, la opción que recomendarías. Cada decisión va, una línea, en `Decisiones sin preguntar:` del cierre. En `Fallas del flujo:` va lo que falló o faltó del propio flujo o del entorno (una herramienta, un permiso, un archivo, una instrucción que no se puede cumplir), aunque lo hayas sorteado, y todo paso o comando tuyo fuera de estas instrucciones (p. ej. otra opción de `corrida.mjs`): qué pasó y qué hiciste, nunca un secreto ni el contenido de un archivo.
 
 ## 0. Preflight
@@ -40,14 +41,17 @@ Van al principio del pedido, en cualquier orden, y las quitas (el pedido es lo q
 
 ## 1. Inspección
 
-- Siempre por inspectores, al menos uno, por chico que sea el `MAPA`.
-- **Reparto:** las líneas del `MAPA` que toca el pedido (`todo el repo` = todas), con sus documentos y sin los archivos de test: cada inspector los consulta desde el código que prueban. Los tests se reparten solo si el pedido es sobre los tests mismos (su calidad, su velocidad); «código sin tests» reparte el código. Cada inspector cubre ~1.000 líneas, nunca más de 1.100, con su `ÁREA` por carpeta y sin solapar, y cada área se mira una sola vez; una línea del `MAPA` que pasa de eso se parte por grupos de archivos, con las líneas de cada uno que da `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --archivos '<carpeta>' …` (los nombres del `MAPA`, entre comillas simples; con «… N carpetas más», sin carpetas, que da el repo entero). Un archivo que solo pasa de 1.100 va en rangos `ruta:desde-hasta` de ~1.000 líneas, uno por inspector. Con `MAPA` `s/d`, listas con Glob. No hay máximo de áreas: las que salgan van todas.
+- **Qué se audita:** `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --cambios` da el `MAPA` de lo que ninguna auditoría del mismo pedido miró con su contenido actual, sin las clases que nombra `FUERA`: `tests` (cada inspector los consulta desde el código que prueban), `documentos`, `estilos` y `especificaciones` (JSON y YAML). Solo si el pedido nombra alguna, `--con <clase,…>` la incluye: un pedido sobre los `.md` o las skills, `--con documentos`; sobre los tests mismos (su calidad, su velocidad), `--con tests`; «código sin tests» no la pide.
+  - Con `CAMBIOS: ninguno`, o si nada de ese `MAPA` toca el pedido, no hay inspectores ni informe: cierras `COMPLETO`, con `Hallazgos: 0 confirmados · 0 sin confirmar · 0 descartados` y, en `No mirado:`, las líneas `CAMBIOS` y `FUERA`, que los hallazgos abiertos siguen en los informes anteriores y que `--todo` audita todo.
+  - Con `CAMBIOS: s/d`, repartes el `MAPA` del principio, sin esas clases.
+- **Reparto:** siempre por inspectores, al menos uno: las líneas de ese `MAPA` que toca el pedido (`todo el repo` = todas). Cada inspector cubre ~1.000 líneas, nunca más de 1.100, con su `ÁREA` por carpeta y sin solapar, y cada área se mira una sola vez; una línea del `MAPA` que pasa de eso se parte por grupos de archivos, con las líneas de cada uno que da `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --archivos '<carpeta>' …` (los nombres del `MAPA`, entre comillas simples; con «… N carpetas más», sin carpetas, que da todo lo que se audita). Un archivo que solo pasa de 1.100 va en rangos `ruta:desde-hasta` de ~1.000 líneas, uno por inspector. Con `MAPA` `s/d`, listas con Glob. No hay máximo de áreas: las que salgan van todas.
+- **`ÁREA`:** solo rutas completas separadas por comas, sin llaves, paréntesis ni palabras: archivos (`src/a.ts`), rangos (`src/b.ts:1-1000`) y carpetas (`src/c/`, con todo lo de adentro; `src/c/*`, solo sus archivos sueltos). El inspector lee entera la carpeta que nombras, así que va una carpeta solo con la primera auditoría del pedido o con `--todo`, y si `FUERA` no dejó nada en ella; si no, los archivos uno por uno, de `--archivos`. Un `ÁREA` con otra forma no cuenta como mirada y se audita de nuevo la próxima vez.
 - **La cola:** un solo Bash con todas las áreas, una parte por área, cada una tras una línea que es solo `>>> <n>`. El pedido no lo copias: `TRABAJAR` lo lee del transcript y lo antepone (solo si falla con `sin el pedido de la corrida`, escribes `PEDIDO: <literal>` como primera línea de cada parte).
 
 ```
 node "${CLAUDE_PLUGIN_ROOT}/herramientas/trabajar.mjs" --cola --rol inspector <<'FIN'
 >>> <n>
-ÁREA: <carpetas, archivos o un rango ruta:desde-hasta>
+ÁREA: <rutas separadas por comas>
 REGLAS: <la ruta del explorador en REGLAS | ninguna>
 DESCARTES: <la ruta de DESCARTES, sin el conteo | ninguno>
 FIN
@@ -58,7 +62,7 @@ FIN
 
 ```
 PEDIDO: <literal, sin opciones | todo el repo>
-ÁREA: <todas las carpetas repartidas>
+ÁREA: <todo lo repartido, con las mismas rutas>
 REGLAS: <la ruta del explorador en REGLAS | ninguna>
 DESCARTES: <la ruta de DESCARTES, sin el conteo | ninguno>
 ```
@@ -83,7 +87,7 @@ SOSPECHAS EN: <la ruta que imprimió --sospechas>
 
 ## 3. Informe
 
-- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --informe --areas <<'FIN'`, con las áreas no miradas por heredoc (una por línea, `- <ruta — por qué>`, del `NO MIRADO` de la cola y del inspector de flujos y lo que quedó sin repartir, también los tests, en una línea: `- tests — solo consultados desde el código`; `- ninguna` si no hay), cerrado por `FIN`, escribe el informe con la respuesta del verificador e imprime `INFORME: <ruta>`. Va antes que `--fin`, en otro mensaje: `--fin` borra lo que necesita. Guarda además los descartes para las próximas auditorías; si imprime `DESCARTES: no (…)`, el informe vale igual y lo dices como una falla del flujo.
+- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --informe --areas <<'FIN'`, con las áreas no miradas por heredoc (una por línea, `- <ruta — por qué>`, del `NO MIRADO` de la cola y del inspector de flujos y lo que quedó sin repartir: `- <la línea CAMBIOS, si omitió archivos> — sus hallazgos abiertos siguen en los informes anteriores` y `- <la línea FUERA> — los tests, solo consultados desde el código`; `- ninguna` si no hay), cerrado por `FIN`, escribe el informe con la respuesta del verificador e imprime `INFORME: <ruta>`. Va antes que `--fin`, en otro mensaje: `--fin` borra lo que necesita. Guarda además los descartes para las próximas auditorías; si imprime `DESCARTES: no (…)`, el informe vale igual y lo dices como una falla del flujo.
 - Solo si no hubo verificador o imprime `SIN ESCRIBIR: …`, lo escribes tú con Write, a esa ruta:
 
 ```
@@ -101,7 +105,7 @@ Pedido: <literal | todo el repo>
 
 ## 4. Cierre
 
-- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | DETENIDO>"`: anota la corrida en `registros/auditar.jsonl`, con lo de DeepSeek en `roles.opencode`, y para la cola si sigue viva; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Si imprime `REGISTRO: no (…)`, dilo en `Fallas del flujo:` (sin `-p`, en una línea antes del bloque). Con `-p` y alguna falla, el comando termina en `--fallas <<'FIN'` y las recibe por heredoc, una por línea, cerrado por `FIN`.
+- `node "${CLAUDE_PLUGIN_ROOT}/herramientas/corrida.mjs" --fin --resultado "<COMPLETO | DETENIDO>"`: anota la corrida en `registros/auditar.jsonl`, con lo de DeepSeek en `roles.opencode`, y para la cola si sigue viva; su línea `LÍMITES:` va en `Límites:` tal cual (`s/d` si no hubo dato: no lo estimas). Con `COMPLETO` anota además lo que miraron los inspectores que respondieron sin dejar nada en `NO MIRADO`, que la próxima auditoría del mismo pedido omite si no cambió. Si imprime `REGISTRO: no (…)` o `VISTOS: no (…)`, dilo en `Fallas del flujo:` (sin `-p`, en una línea antes del bloque). Con `-p` y alguna falla, el comando termina en `--fallas <<'FIN'` y las recibe por heredoc, una por línea, cerrado por `FIN`.
 - Los tres números de `Hallazgos:` se copian de la línea `CONTEOS:` del verificador (0, 0 y 0 si no hubo verificador).
 - Luego el bloque, una sola vez y sin texto antes ni después:
 

@@ -23,9 +23,16 @@
 //                                                                   comandos colgados) y, tras anotar la fila, borra la
 //                                                                   lectura inicial, las sospechas (salvo con un resultado
 //                                                                   `DETENIDO`), los descartes y el estado de opencode
+//   node <plugin>/herramientas/corrida.mjs --cambios                /auditar-o:o: imprime `CAMBIOS:`, `FUERA:` y el MAPA de
+//                                          [--con <clase,…>]        lo que no miró una auditoría anterior del mismo pedido
+//                                                                   (con `--todo` en el comando, de todo), sin las clases de
+//                                                                   `CLASES` que `--con` no nombra, y deja ese alcance para
+//                                                                   `--archivos` y `--fin`, que con `COMPLETO` anota lo
+//                                                                   mirado en `vistos.jsonl`, junto a los informes
 //   node <plugin>/herramientas/corrida.mjs --archivos [carpetas]    imprime `<líneas> <ruta>` de cada archivo de texto de la
-//                                                                   `BASE`, solo los de esas carpetas si las hay, con los
-//                                                                   nombres del MAPA (`docs/`, `'src/*'`: solo los sueltos)
+//                                                                   `BASE` (tras `--cambios`, los de su alcance), solo los de
+//                                                                   esas carpetas si las hay, con los nombres del MAPA
+//                                                                   (`docs/`, `'src/*'`: solo los sueltos)
 //   node <plugin>/herramientas/corrida.mjs --sospechas              junta en `qcc-impl/<sesión>.sospechas.md` los bloques
 //                                                                   SOSPECHAS de los inspectores de la corrida e imprime
 //                                                                   `SOSPECHAS EN: <ruta>`; sin bloques o si no puede
@@ -481,13 +488,22 @@ const comandoDe = (eventos, desde) => {
   return invocacionesDe(eventos).filter((i) => i.t <= tope).at(-1)
 }
 
+/** Las opciones con que empieza un `/auditar-o:o`, en cualquier orden. */
+const RE_OPCIONES_O = /^(?:(?:-p|--todo|--a-la-vez\s+\d+)(?:\s+|$)){1,3}/
+
 /**
- * El pedido de una corrida de auditar: los argumentos sin el `-p` inicial ni, en `/auditar-o:o`, el `--a-la-vez <n>` que va
- * delante o detrás de él; `todo el repo` si no queda ninguno.
+ * El pedido de una corrida de auditar: los argumentos sin el `-p` inicial o, en `/auditar-o:o`, sin sus opciones
+ * (`RE_OPCIONES_O`); `todo el repo` si no queda ninguno.
  */
 function pedidoDeAuditar(comando) {
-  const opciones = comando?.skill === 'auditar-o:o' ? /^(?:-p(?:\s+|$)|--a-la-vez\s+\d+(?:\s+|$)){1,2}/ : /^-p(\s+|$)/
+  const opciones = comando?.skill === 'auditar-o:o' ? RE_OPCIONES_O : /^-p(\s+|$)/
   return (comando?.args ?? '').trim().replace(opciones, '') || 'todo el repo'
+}
+
+/** Si el `/auditar-o:o` de la corrida en curso lleva `--todo` entre sus opciones. */
+function pideTodo(ini) {
+  const comando = comandoDe(leerJsonl(transcriptDe(ini)), ini.t)
+  return (comando?.args ?? '').trim().match(RE_OPCIONES_O)?.[0].split(/\s+/).includes('--todo') ?? false
 }
 
 /** La lectura inicial de la corrida en curso; `undefined` sin ella, ilegible o sin `cwd` o `t` válidos. */
@@ -643,13 +659,15 @@ function entradasDe(texto = '') {
   return entradas.filter((e) => !RE_NADA.test(e))
 }
 
+const RE_TITULO_NO_MIRADO = /^[#* \t]*NO MIRADO\**[ \t]*(?:[:—–-]\**[ \t]*|$)/m
+
 /**
  * De la respuesta de un inspector, cuántas `sospechas` da y lo que dejó en `noMirado`, una entrada por línea. Aquí el
  * título NO MIRADO puede llevar su contenido en la misma línea, tras `:` o una raya.
  */
 export function partirInspeccion(respuesta) {
   const texto = respuesta.slice(Math.max(0, respuesta.search(RE_SOSPECHAS))).replace(RE_SOSPECHAS, '')
-  const [sospechas, noMirado] = texto.split(/^[#* \t]*NO MIRADO\**[ \t]*(?:[:—–-]\**[ \t]*|$)/m)
+  const [sospechas, noMirado] = texto.split(RE_TITULO_NO_MIRADO)
   return { sospechas: entradasDe(sospechas).length, noMirado: entradasDe(noMirado) }
 }
 
@@ -915,6 +933,13 @@ function fin(argv) {
     }
     fs.mkdirSync(rutaRegistros(), { recursive: true })
     anexar(path.join(rutaRegistros(), flujo === 'auditar' ? 'auditar.jsonl' : 'impl.jsonl'), JSON.stringify(fila) + '\n')
+    if (resultado.startsWith('COMPLETO')) {
+      try {
+        guardarVistos(ini)
+      } catch (e) {
+        console.log(`VISTOS: no (${e.message})`)
+      }
+    }
     for (const f of estado) borrar(f)
   } catch (e) {
     console.log(`REGISTRO: no (${e.message})`)
@@ -1040,7 +1065,122 @@ function estaEn(ruta, carpeta) {
   return !dir || dir === '.' || ruta === dir || ruta.startsWith(`${dir}/`)
 }
 
-/** Imprime `<líneas> <ruta>` de los archivos de texto de la `BASE` de la corrida, solo los de `carpetas` si las hay. */
+/**
+ * Lo que `--cambios` deja fuera si `--con` no lo nombra; un archivo es de la primera clase que calza. Un SVG va con los
+ * estilos: los inspectores de opencode no los leen.
+ */
+const CLASES = {
+  tests: /(?:^|\/)(?:tests?|__tests__|e2e)\/|[._](?:test|spec)\.(?!json|ya?ml)\w+$|(?:^|\/)test_[^/]*\.py$/i,
+  documentos: /\.(?:mdx?|markdown|rst|adoc|txt)$/i,
+  estilos: /\.(?:css|scss|sass|less|svg)$/i,
+  especificaciones: /\.(?:json[c5]?|ya?ml)$/i,
+}
+const claseDe = (ruta) => Object.keys(CLASES).find((c) => CLASES[c].test(ruta))
+
+/** Lo que miró cada auditoría de `/auditar-o:o`, `{ pedido, archivos: { <ruta>: <blob> } }` por línea. */
+const rutaVistos = () => path.join(dirInformes(), 'vistos.jsonl')
+
+/**
+ * Imprime `CAMBIOS:`, `FUERA:` y el MAPA de los archivos que ninguna auditoría del mismo pedido literal miró con su
+ * contenido actual, y deja ese alcance en la lectura inicial. Con `--todo` en el comando, o sin pedido en el transcript,
+ * van todos. Comparar el blob, como en los descartes, vale con cambios sin commit y separa dos repos con el mismo nombre.
+ */
+function cambios(argv) {
+  const i = argv.indexOf('--con')
+  const con = i < 0 ? [] : (argv[i + 1] ?? '').split(',')
+  if (con.some((c) => !Object.hasOwn(CLASES, c))) {
+    console.error(`--con lleva clases separadas por comas: ${Object.keys(CLASES).join(', ')}`)
+    process.exitCode = 2
+    return
+  }
+  const ini = leerInicio()
+  if (!ini?.base) {
+    console.log(`CAMBIOS: s/d (${ini ? 'sin git' : 'sin lectura inicial'})`)
+    return
+  }
+  try {
+    const pedido = pedidoDe()
+    const todo = pideTodo(ini)
+    const blobs = blobsDe(ini.raiz, ini.base)
+    const vistos = new Set(!pedido || todo ? [] : leerJsonl(rutaVistos())
+      .filter((v) => v.pedido === pedido && v.archivos && typeof v.archivos === 'object')
+      .flatMap((v) => Object.entries(v.archivos).map(([r, b]) => `${b} ${r}`)))
+    const fuera = {}
+    const candidatas = filasDe(ini.raiz, ini.base).filter((f) => {
+      if (!(f.lineas > 0)) return false
+      const clase = claseDe(f.ruta)
+      if (!clase || con.includes(clase)) return true
+      fuera[clase] = (fuera[clase] ?? 0) + 1
+      return false
+    })
+    const filas = candidatas.filter((f) => !vistos.has(`${blobs.get(f.ruta)} ${f.ruta}`))
+    fs.writeFileSync(rutaInicio(), JSON.stringify({ ...ini, alcance: { pedido, archivos: filas.map((f) => f.ruta) } }))
+    const motivo = !pedido ? 'sin el pedido en el transcript: van todos'
+      : todo ? '--todo: van todos'
+      : !vistos.size ? 'ninguna auditoría anterior de este pedido: van todos'
+      : `${candidatas.length - filas.length} sin cambios desde que otra auditoría de este pedido los miró`
+    console.log([
+      `CAMBIOS: ${filas.length || 'ninguno'} de ${candidatas.length} archivos (${motivo})`,
+      `FUERA: ${Object.entries(fuera).map(([c, n]) => `${c} ${n}`).join(' · ') || 'nada'}`,
+      ...(filas.length ? mapa(filas) : []),
+    ].join('\n'))
+  } catch (e) {
+    console.log(`CAMBIOS: s/d (${motivoGit(e)})`)
+  }
+}
+
+/**
+ * De `hechas` (las áreas terminadas de la cola), las rutas de `filas` que un inspector miró enteras. Ante la duda, no
+ * miradas: no cuenta un área sin respuesta, con una parte del `ÁREA` que no es una ruta, una carpeta (`src/`, `src/*`) o
+ * un rango (`ruta:1-900`) de `filas`, o con cualquier línea en NO MIRADO, que es texto libre y no se interpreta. Un
+ * archivo cuenta si lo miró otra área que cuenta y, repartido en rangos, si los de las áreas que cuentan lo cubren.
+ */
+export function miradosDe(hechas, filas) {
+  const enteros = new Set()
+  const rangos = new Map()
+  for (const { area, motivo, noMirado } of hechas) {
+    if (motivo || typeof area !== 'string' || !Array.isArray(noMirado) || noMirado.length) continue
+    const partes = area.split(',').map((p) => p.trim()).filter(Boolean).map((p) => {
+      const [, ruta, desde, hasta] = p.match(/^(.+):(\d+)-(\d+)$/) ?? [, p]
+      return { rutas: filas.filter((f) => (desde ? f.ruta === ruta : estaEn(f.ruta, ruta))).map((f) => f.ruta), desde: Number(desde), hasta: Number(hasta) }
+    })
+    if (partes.some((p) => !p.rutas.length)) continue
+    for (const { rutas, desde, hasta } of partes) {
+      for (const r of rutas) {
+        if (Number.isNaN(desde)) enteros.add(r)
+        else rangos.set(r, [...(rangos.get(r) ?? []), [desde, hasta]])
+      }
+    }
+  }
+  for (const { ruta, lineas } of filas) {
+    let fin = 0
+    for (const [desde, hasta] of (rangos.get(ruta) ?? []).sort(([a], [b]) => a - b)) if (desde <= fin + 1) fin = Math.max(fin, hasta)
+    if (fin >= lineas) enteros.add(ruta)
+  }
+  return [...enteros]
+}
+
+/**
+ * Suma a `vistos.jsonl` lo que la cola de la corrida miró del alcance de `--cambios`; sin él o sin pedido, nada. Una
+ * respuesta sin su título NO MIRADO está cortada o fuera de formato, así que su área no cuenta.
+ */
+function guardarVistos({ raiz, base, alcance }) {
+  const estado = `${prefijoOpencode()}cola.estado`
+  if (!alcance?.pedido || !fs.existsSync(estado)) return
+  const { hechas } = JSON.parse(fs.readFileSync(estado, 'utf8'))
+  const suyos = new Set(alcance.archivos)
+  const enteras = new Set(estadosOpencode().estados.filter((e) => e.rol === 'inspector' && RE_TITULO_NO_MIRADO.test(e.respuesta ?? '')).map((e) => e.frente))
+  const mirados = miradosDe(hechas.filter((h) => enteras.has(h.id)), filasDe(raiz, base)).filter((r) => suyos.has(r))
+  if (!mirados.length) return
+  const blobs = blobsDe(raiz, base)
+  fs.mkdirSync(dirInformes(), { recursive: true })
+  anexar(rutaVistos(), JSON.stringify({ pedido: alcance.pedido, archivos: Object.fromEntries(mirados.map((r) => [r, blobs.get(r)])) }) + '\n')
+}
+
+/**
+ * Imprime `<líneas> <ruta>` de los archivos de texto de la `BASE` de la corrida o, tras `--cambios`, de su alcance, solo los
+ * de `carpetas` si las hay.
+ */
 function archivos(carpetas) {
   const ini = leerInicio()
   if (!ini?.base) {
@@ -1054,7 +1194,8 @@ function archivos(carpetas) {
     console.log(`ARCHIVOS: s/d (git falló con ${ini.base})`)
     return
   }
-  filas = filas.filter((f) => f.lineas > 0 && (!carpetas.length || carpetas.some((c) => estaEn(f.ruta, c))))
+  const alcance = ini.alcance && new Set(ini.alcance.archivos)
+  filas = filas.filter((f) => f.lineas > 0 && (!alcance || alcance.has(f.ruta)) && (!carpetas.length || carpetas.some((c) => estaEn(f.ruta, c))))
   console.log(filas.length ? filas.map((f) => `${f.lineas} ${f.ruta}`).join('\n') : 'ARCHIVOS: ninguno')
 }
 
@@ -1098,6 +1239,7 @@ function main(argv) {
   const arbol = argv.findIndex((a, i) => i > 0 && (rutas < 0 || i < rutas) && /^[0-9a-f]{7,64}$/.test(a))
   if (opcion === '--inicio') inicio(argv)
   else if (opcion === '--fin') fin(argv.slice(1))
+  else if (opcion === '--cambios') cambios(argv)
   else if (opcion === '--archivos') archivos(argv.slice(1))
   else if (opcion === '--sospechas') sospechas()
   else if (opcion === '--informe') informe(argv)
@@ -1119,7 +1261,7 @@ function main(argv) {
       process.exitCode = 1
     }
   } else {
-    console.error('uso: corrida.mjs --inicio [--descartes] | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --archivos [carpetas] | --sospechas | --informe [--areas < áreas]')
+    console.error('uso: corrida.mjs --inicio [--descartes] | --arbol | --diff <árbol> [--stat] [-- <rutas>] | --fin [--resultado <r>] [--fallas < fallas] | --cambios [--con <clase,…>] | --archivos [carpetas] | --sospechas | --informe [--areas < áreas]')
     if (opcion === '--diff') console.error('--diff: falta el árbol: el hash de BASE o el que da --arbol, antes de «--»')
     process.exitCode = 2
   }
